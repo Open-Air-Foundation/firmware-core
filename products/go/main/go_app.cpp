@@ -63,6 +63,10 @@ inline esp_reset_reason_t esp_reset_reason() { return ESP_RST_UNKNOWN; }
 
 static constexpr const char *TAG = "app";
 
+// LAB TEST FIRMWARE: this build is for testing in the lab only (based on
+// go-v1.3.1). The OTA server currently serves 1.1.2 for Go, so a WiFi OTA
+// check on this build downgrades the device from 1.3.1 to 1.1.2.
+
 // HTTP host for WiFi pull OTA. Mirrors AgClient's (private) default cloud
 // domain; keep in sync with the Cloud service host.
 static constexpr const char *OTA_HTTP_DOMAIN = "hw.airgradient.com";
