@@ -2333,7 +2333,7 @@ void Orchestrator::apply_settings_runtime_delta(const GoSettings &previous_setti
 
   if (previous_settings.log_measurements != _settings.log_measurements) {
     if (!_svc.storage_service.finish_measurements()) {
-      _svc.ui_manager.show_snackbar("Logging sync failed");
+      AG_LOGE(TAG, "measurement log settings-change sync failed");
     }
   }
 
