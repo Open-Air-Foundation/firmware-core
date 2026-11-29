@@ -2367,8 +2367,11 @@ bool Orchestrator::clear_data() {
                                    _tracking_state);
   }
 
-  _svc.ui_manager.show_snackbar((routes_cleared && logs_cleared) ? "Data cleared"
-                                                                 : "Data clear failed");
+  if (routes_cleared && logs_cleared) {
+    _svc.ui_manager.show_snackbar("Data cleared");
+  } else {
+    _svc.ui_manager.show_snackbar("Data clear failed");
+  }
   update_display();
 
   return routes_cleared && logs_cleared;
