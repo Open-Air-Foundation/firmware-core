@@ -43,6 +43,8 @@ inline constexpr const char *NOX_RAW = "noxRaw";
 inline constexpr const char *BATT_PERCENT = "battPercent";
 inline constexpr const char *BATT_VOLT = "battVolt";
 inline constexpr const char *CHARGE_VOLT = "chargeVolt";
+inline constexpr const char *PRESSURE = "pressure";                  // hPa
+inline constexpr const char *PRESSURE_ALTITUDE = "pressureAltitude"; // m
 
 // --- Config catalog (GET / PUT /api/v1/config) ---------------------------
 inline constexpr const char *COUNTRY = "country";
