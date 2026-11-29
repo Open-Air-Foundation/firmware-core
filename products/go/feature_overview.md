@@ -65,10 +65,15 @@ combines air quality readings with GPS information and stores them as a route.
 Tracking supports:
 
 - Starting, pausing, resuming, and stopping from the device menu.
+- Optional automatic stop after a selected duration, adjustable during a session.
 - The same controls through a connected phone over BLE.
 - GPS plus sensor data stored together as route points.
 - A session ID identifying each stored tracking session.
 - Exporting stored route history to the phone over BLE.
+
+Start Tracking offers a duration or Off for manual stopping. The timer can be
+changed or cancelled from the Tracking menu. It continues while tracking is
+paused.
 
 Pause stops new sensor/GPS route points while retaining the session. Resume
 continues the same route without filling in the paused interval. Live readings,
@@ -402,6 +407,7 @@ calibration, clearing stored data, and factory reset.
 Updates can be sent through an authenticated Bluetooth connection or checked
 over Wi-Fi while cloud connectivity is enabled. Sleep-cycle broadcasts do not
 accept an update; unlock Go and connect the app for a Bluetooth update.
+Stop tracking before updating firmware, including when tracking is paused.
 
 During a firmware update, normal sensing and data transfer are paused so the
 update can complete safely. During a committed Wi-Fi update, an

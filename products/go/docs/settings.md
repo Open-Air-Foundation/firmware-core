@@ -270,10 +270,29 @@ does not need an `RtcAppState` mirror. Factory reset clears it (default
 
 ## Pending Tracking Start
 
-The `trk_start` NVS boolean carries a one-shot request to start tracking after
-an explicit Start triggers a charger system reset to wake GPS. It does not
-represent an existing route. Boot consumes and clears it before creating the
-new session; factory reset also clears it. See
+Tracking duration is session state, separate from `GoSettings`. The only NVS
+handoff is for an explicit Start that needs a charger system reset to wake GPS:
+
+| NVS Key | Payload | Purpose |
+|---|---|---|
+| `trk_start` | Boolean | One-shot request to create a new session after the reset |
+| `trk_snap` | 36-byte `TrackingStartSnapshot` blob | Eight displayed readings plus the selected duration in minutes |
+
+The snapshot contains CO2, PM2.5, temperature, humidity, TVOC index, NOx index,
+pressure, and altitude (32 bytes), followed by a `uint16_t` duration and two
+alignment bytes. It preserves unavailable-reading sentinels and has no version
+field because it is temporary data for the same firmware across a power reset.
+There is no separate duration key.
+
+`save_pending_tracking_start()` writes the snapshot before setting the latch,
+then commits. `pending_tracking_snapshot()` requires the exact blob size and a
+duration from 0 to 1440 minutes. A missing or invalid snapshot leaves boot with
+unavailable readings and no countdown. Boot clears the latch and erases the
+snapshot before creating the new session; factory reset clears them too.
+
+Restored readings seed presentation only, never raw measurements or route points.
+This handoff does not resume an existing route or persist an active countdown
+across ordinary reboots. See
 [Starting Tracking While GPS Sleeps](gps_service.md#starting-tracking-while-gps-sleeps).
 
 ## Factory Settings

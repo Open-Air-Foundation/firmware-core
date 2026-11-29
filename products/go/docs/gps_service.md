@@ -132,13 +132,23 @@ still tries the expected baud and then the alternate baud.
 
 An explicit Start checks the stopped worker's stable sleep deadline before route
 creation. If GPS needs activation and more than `GPS_RESET_THRESHOLD_MS` remains,
-the orchestrator persists a one-shot tracking-start intent, backs up cache,
-flushes the display, and requests a charger system power reset. This is attempted
-with either battery or USB power.
+the orchestrator returns to Home, shows persistent `Starting tracking...`, and
+flushes the display before requesting a charger system power reset. It closes
+the measurement log and saves the selected duration and current displayed readings
+with the one-shot intent. This is attempted with either battery or USB power.
+The chart cache is not backed up for this reset: RTC RAM does not survive the
+power cycle. The temporary NVS snapshot is described in
+[Pending Tracking Start](settings.md#pending-tracking-start).
 
-The next application boot consumes the intent, suppresses splash, startup buzzer,
-and LED animation, and starts a new route unlocked. The receiver deadline is not
-restored after that power cycle. If execution continues after the reset request,
+The next application boot suppresses splash, startup buzzer, LED animation, and
+initial display refresh. It restores the saved presentation values, consumes the
+intent, and starts a new route unlocked. Once initialization completes, Home
+shows those readings and the existing `Tracking start = NNNNN` snackbar without
+waiting for sensor warmup or a GPS fix. Fresh measurements replace them normally;
+the restored values never become route points. The countdown begins with the new
+session. The receiver deadline is not restored after that power cycle.
+
+If execution continues after the reset request,
 the intent is cleared and tracking starts with the existing receiver wait. A
 failed intent write skips the reset and follows the same clear-and-start path.
 Failure to clear or consume the intent leaves tracking Idle. A wait of one minute
@@ -169,5 +179,7 @@ jobs, retained wake deadlines, stop/wake behavior, and sleep maintenance.
 [`go_gps_driver.tests.cpp`](../tests/go_gps_driver.tests.cpp) covers NMEA parsing,
 CASIC commands, baud changes, aiding data, and transport failures;
 [`go_gps_types.tests.cpp`](../tests/go_gps_types.tests.cpp) covers field validity.
+[Orchestrator tests](../tests/go_orchestrator.tests.cpp) cover reset admission,
+persistence failures, and restoring Home readings before the first measurement.
 See the [host-test workflow](../../../tests/README.md). Receiver sleep, RF fix
 acquisition, and reset behavior still need physical-device verification.

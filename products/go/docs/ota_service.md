@@ -35,6 +35,7 @@ from `OtaStatus`. Both transfers use the same owned `EspOtaImageWriter`.
 | `teardown_ble()` | `void` | Detach OTA write callbacks, latch an abort for any active transfer, and clear local characteristic pointers. Idempotent; does not remove the GATT service or `deinit()` the borrowed server. |
 | `handle_disconnect()` | `void` | Forward a central disconnect so an in-flight `run_ble()` aborts. Runs synchronously in the NimBLE host-task callback. |
 | `is_ble_active()` | `bool` | Start-edge probe: `true` from the moment a valid `START` latches (before `begin()`) until the terminal. |
+| `discard_ble_start()` | `void` | Silently discard a pending BLE START before running it; used by the orchestrator while tracking is Recording or Paused. |
 | `run_ble()` | `OtaStatus` | Drive a phone-initiated BLE transfer to its terminal (wraps `run(0)`). Blocks on the caller (orchestrator) task. |
 | `check_wifi_update() const` | `OtaStatus` | Zero-length Wi-Fi probe on the cloud task; `Ok` means an image is available. Does not touch flash, display, or watchdog. |
 | `run_wifi_check(on_download_started)` | `OtaStatus` | Run the full image GET and transfer. Blocks; can still return `UpToDate` or `Declined` after a successful earlier probe. `on_download_started` fires once, on the first `Downloading` tick. |
@@ -92,7 +93,10 @@ sequenceDiagram
     Orch->>Orch: finish_ota, reboot on Ok or resume as needed
 ```
 
-For BLE, the orchestrator quiesces before `run_ble()`. The shared BLE service
+For BLE, the orchestrator ignores pending START requests while tracking is
+Recording or Paused, without sending an OTA response. Clients must stop tracking
+before requesting an update. See the [client constraints](../go_ble_client.md#115-constraints).
+For an admitted transfer, the orchestrator quiesces before `run_ble()`. The shared BLE service
 drives begin/finish on the caller task, while Data characteristic writes arrive
 on the NimBLE host task. See the component's
 [BLE transfer contract](../../../components/airgradient-ota/README.md).
