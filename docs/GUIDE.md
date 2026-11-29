@@ -53,8 +53,9 @@ document templates; keep their documentation pointers aligned with this guide.
 
 ## Structure and Ownership
 
-Choose the narrowest location that owns the subject. Shared capabilities belong
-with shared components; product wiring and policy belong with the product.
+Shared component code and documentation must remain product-neutral. Document
+reusable capabilities and caller contracts with the component; product wiring,
+behavior, and policy belong under `products/<name>/`.
 
 | Document | Question It Answers | Content It Owns |
 |---|---|---|
@@ -305,8 +306,10 @@ Rules for non-spec docs (READMEs, service docs, ARCHITECTURE):
 - For longer examples, replace the block with a short preview plus a link
   to the source file. Use a relative path:
 
-  For example, see [`go_ble.cpp`](../products/go/main/go_ble.cpp) for the BLE
-  implementation. Adjust the relative path for the document's location.
+  For example, see
+  [`ble_device_information.cpp`](../components/airgradient-ble/services/ble_device_information.cpp)
+  for shared Device Information registration. Adjust the relative path for the
+  document's location and keep examples within its ownership boundary.
 
 - Prefer **method or function signatures** over working call examples when
   the goal is to enumerate the API.
