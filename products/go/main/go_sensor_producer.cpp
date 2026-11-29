@@ -343,6 +343,17 @@ void SensorProducer::handle_measurement(uint32_t notify_value) {
     }
   }
 
+  // The CO2 sensor's pressure compensation uses the pressure just measured
+  // (the S12 has no barometer of its own). Only a valid one is given, and a
+  // failure is logged once until the sensor takes one again.
+  if (has_group(measurement_groups, SensorGroup::Other) && measures.pressure.is_pressure_valid()) {
+    const Co2PressureResult fed = _manager.set_co2_ambient_pressure(measures.pressure);
+    if (fed == Co2PressureResult::Failed && _co2_pressure_fed) {
+      AG_LOGW(TAG, "CO2 sensor did not take the ambient pressure");
+    }
+    _co2_pressure_fed = fed == Co2PressureResult::Success;
+  }
+
   if (has_group(measurement_groups, SensorGroup::Other)) {
     const uint32_t now = static_cast<uint32_t>(RTOS::get_time_ms());
     if (measures.co2.is_valid()) {

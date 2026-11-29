@@ -86,6 +86,24 @@ bool S12::read(CO2Data &out) {
   return true;
 }
 
+bool S12::set_ambient_pressure_hpa(float hpa) {
+  if (!_initialized || _dev_handle == nullptr) {
+    return false;
+  }
+  uint16_t value = 0;
+  if (!s12::pressure_register_value(hpa, value)) {
+    ESP_LOGW(TAG, "Ambient pressure %.1f hPa outside the S12's range, not written", hpa);
+    return false;
+  }
+  const uint8_t frame[] = {s12::REG_BAROMETRIC_PRESSURE_MSB, static_cast<uint8_t>(value >> 8),
+                           static_cast<uint8_t>(value & 0xFF)};
+  if (!_write_bytes(frame, sizeof(frame))) {
+    ESP_LOGE(TAG, "Failed to write the ambient pressure");
+    return false;
+  }
+  return true;
+}
+
 TempHumData S12::temp_hum_data() {
   return TempHumData{MeasuresInvalid::TEMPERATURE, MeasuresInvalid::HUMIDITY};
 }

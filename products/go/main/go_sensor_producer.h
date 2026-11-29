@@ -136,6 +136,9 @@ private:
   /// Last valid CO2 reading, retained across failed measurements.
   static constexpr uint32_t CO2_VALIDITY_MS = 120000;
   CO2Data _last_co2{};
+  /// The last ambient pressure was taken by the CO2 sensor (a failure after
+  /// a success is logged once).
+  bool _co2_pressure_fed = false;
   uint32_t _last_co2_ms = 0;
 
   // A flag that indicate TVOC and NOx sampling enabled or not

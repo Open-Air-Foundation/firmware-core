@@ -50,6 +50,17 @@ public:
     return false;
   }
 
+  /// Return true if the sensor compensates its reading for an ambient pressure
+  /// the host supplies.
+  virtual bool supports_ambient_pressure() const { return false; }
+
+  /// Give the sensor the ambient pressure in hPa for its compensation.
+  /// Returns true when the sensor took it.
+  virtual bool set_ambient_pressure_hpa(float hpa) {
+    (void)hpa;
+    return false;
+  }
+
 private:
 };
 
