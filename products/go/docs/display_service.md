@@ -21,7 +21,7 @@ the new frame is painted by the worker.
 | Dependency | Source | Usage |
 |---|---|---|
 | `u8g2` | `components/u8g2/` | Software rendering (fonts, primitives, framebuffer) |
-| `go_types.h` | product | `Metric`, `OperatingMode`, `LockState` enums |
+| `go_types.h` | product | `Metric`, `TrackingState`, `LockState` enums |
 | `measures_types.h` | `airgradient-common` | `MeasuresInvalid` sentinel values |
 | ESP-IDF SPI driver | ESP-IDF | `spi_device_*` API for EPD communication |
 | ESP-IDF GPIO driver | ESP-IDF | Native CS, DC, RST, BUSY pin control |
@@ -153,11 +153,11 @@ hardware-dependent and excluded from host builds (stubs provided).
 | `ShutdownTemperature` | High-temperature safety shutdown ("Battery overheated" / "Move device to a" / "cooler location") |
 | `ShutdownTemperatureLow` | Low-temperature safety shutdown ("Battery too cold" / "Move device to a" / "warmer location") |
 | `PairingPasskey` | Title-as-header + 3 px divider + large 6-digit BLE passkey + hint; no status bar, no snackbar |
-| `Info` | Generic single-text presentation surface (cold-boot splash, Stationary bring-up narration); no status bar, no snackbar |
-| `Provisioning` | Stationary Wi-Fi provisioning page (QR + status + action rows); no status bar, no snackbar |
+| `Info` | Generic single-text presentation surface (cold-boot splash, Wi-Fi bring-up narration); no status bar, no snackbar |
+| `Provisioning` | Wi-Fi provisioning page (QR + status + action rows); no status bar, no snackbar |
 | `ProvisioningConfirm` | Yes / No confirmation overlay for Provisioning actions; no status bar, no snackbar |
 
-The three Stationary setup screens (`Info`, `Provisioning`,
+The three Wi-Fi setup screens (`Info`, `Provisioning`,
 `ProvisioningConfirm`) form one logical "setup session". They share a
 distinct refresh policy and own the full canvas (no status bar drawn).
 See [Setup Session Refresh Policy](#setup-session-refresh-policy) below.
@@ -363,7 +363,7 @@ Writing both RAM planes ensures that after a Fast refresh, the basemap
 
 - **Crossing the session boundary in either direction forces Full.**
   Any non-session screen entering a session screen, or any session
-  screen returning to Home / Portable, runs a full GC waveform. This
+  screen returning to Home, runs a full GC waveform. This
   prevents the prior layout from ghosting under the new one. The
   menu-cleanup flag is cleared at the boundary; successful Full completion
   resets the counter.
@@ -447,9 +447,8 @@ Screen dispatch:
   hero values remain unhighlighted. See [Home Charts](#home-charts).
 - **MainMenu:** Home screen (metric cleared to None) + overlay at y=162.
   The 2 px-thick 1st grid divider is preserved as the menu top border.
-  Menu rows use full 128 px-wide selection rects. Portable shows Exit Menu,
-  Start Tracking (Idle) / Tracking (Recording or Paused), Operating Mode, and Settings.
-  Stationary and Energy Saving omit the tracking row.
+  Menu rows use full 128 px-wide selection rects. The rows are Exit Menu, Start Tracking
+  (Idle) / Tracking (Recording or Paused), Wi-Fi, and Settings.
 - **TrackingMenu/TrackingStatus/Settings/Operations/DisplayTouch/SettingsChoice/TagList/Confirm/About:** Full-screen list with
   full 128 px-wide selection rects and vertically centered text. A
   separator line between the header rows (Exit/Back) and content rows
@@ -533,11 +532,12 @@ until the normal update supplies them.
 
 ### Status Bar — Wi-Fi Icon
 
-The Wi-Fi icon uses `header.connectivity`. Its `wifi_enabled` flag is true for
-the whole Stationary session, so a dropped link stays visible. `wifi_connected`
-(`WifiService::is_online()`) selects the glyph: connected (57419) when online,
-disconnected (57879) otherwise. In Portable mode the icon is hidden. Header
-comparison includes both flags so connection changes update the status bar.
+The Wi-Fi icon uses `header.connectivity`. `wifi_enabled` is true when Wi-Fi is
+enabled or manufacturing is active. `wifi_connected` (`WifiService::is_online()`)
+selects the connected (57419) or disconnected (57879) glyph. Tracking stops the station but retains the saved
+preference, so the disconnected glyph can remain visible. Wi-Fi and BLE icons can be shown together when an
+unlocked session retains the station. Lock, Wi-Fi, and BLE use consistent gaps;
+header comparison includes both Wi-Fi flags so connection changes repaint it.
 
 ### Status Bar — Battery and Plug Icons
 

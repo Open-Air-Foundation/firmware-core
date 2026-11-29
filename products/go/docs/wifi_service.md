@@ -1,12 +1,10 @@
 # Wi-Fi Service
 
-Product service that owns the Stationary networking lifecycle for AirGradient
-Go: saved-credential STA connect, manufacturing-only factory Wi-Fi, interactive
-provisioning (BLE / Wi-Fi captive portal), post-online disconnect state, and
-credential clearing. It also coordinates the local HTTP listener and mDNS on
-the HTTP server shared with provisioning. The orchestrator owns mode policy and
-event routing; `WifiService` owns the mechanics, deadlines, callback adapters,
-and network endpoint ordering. Active only in `OperatingMode::Stationary`.
+Product service that owns saved-network connections, manufacturing factory
+Wi-Fi, provisioning, and the local HTTP/mDNS endpoint. The orchestrator decides
+when Wi-Fi connections and network services are allowed; `WifiService` owns
+radio lifecycle, deadlines, callback adapters, and endpoint ordering.
+See [connectivity ownership](orchestrator.md#connectivity-ownership) for policy.
 
 ## Files
 
@@ -24,10 +22,10 @@ and network endpoint ordering. Active only in `OperatingMode::Stationary`.
 | `ProvisioningManager` | `airgradient-provisioning` (`services/provisioning_manager.h`) | BLE / Wi-Fi captive portal provisioning transports |
 | `AgBleServer` | `airgradient-ble` (`hal/ble_server.h`) | Borrowed BLE server reused by the BLE provisioning transport |
 | `HttpServer` | `airgradient-http-server` (`hal/http_server.h`) | Borrowed HTTP server used by the Wi-Fi captive portal transport |
-| `LocalServer` | `airgradient-local-server` (`services/local_server.h`) | Borrowed local API route owner installed on the shared HTTP server after Stationary connectivity |
+| `LocalServer` | `airgradient-local-server` (`services/local_server.h`) | Borrowed local API route owner installed on the shared HTTP server after Wi-Fi connectivity |
 | `WifiStaticIpConfig`, `WifiDisconnectReason`, `WifiStaConfig` | `airgradient-wifi` (`types/wifi_types.h`) | Static IP, disconnect reasons, STA config |
 | `ProvisioningTransport`, `ProvisioningEventInfo`, `ProvisioningConfig` | `airgradient-provisioning` (`types/provisioning_types.h`) | Transport selector and event payloads |
-| `Event`, `EventType` | product (`go_events.h`) | Posts `WifiConnected`, `WifiDisconnected`, `ProvisioningStateChanged` to the orchestrator queue |
+| `Event`, `EventType` | product (`go_events.h`) | Posts `WifiConnected`, `WifiDisconnected`, `ProvisioningStateChanged`, and `WifiSuspendComplete` to the orchestrator queue |
 | `RTOS` | `airgradient-common` (`rtos.h`) | Queue send, time query for deadlines |
 
 ## Public API
@@ -35,23 +33,35 @@ and network endpoint ordering. Active only in `OperatingMode::Stationary`.
 `WifiService` is constructed once by `GoApp` at boot, borrows four shared
 network objects via the `Deps` struct, and stays alive for the lifetime of the
 process. Construction installs Wi-Fi callbacks; provisioning is allocated on
-demand. All action methods and lifecycle/deadline queries are orchestrator-task
-only. The atomic online, IP, RSSI, and disconnect mirrors are safe for cross-task
+demand. Lifecycle actions and deadline queries are orchestrator-task only; the
+service delegates suspend work to its persistent worker. The atomic online, IP, RSSI, and disconnect mirrors are safe for cross-task
 reads.
 
 ### Lifecycle and Actions
 
 | Caller Operation | Contract |
 |---|---|
-| Leave Stationary: `shutdown()` | Stop provisioning and the local endpoint, drop STA, turn Wi-Fi off, detach callbacks, and clear retained success, deadlines, and online latches. Saved credentials remain. |
-| Factory reset: `clear_credentials()` | Erase saved networks and reset online latches. Does not itself disconnect STA or cancel deadlines. |
-| Fresh connection: `connect_with_saved_credentials(static_ip)` | Restore callbacks and reset online latches. Apply the supplied static IP, or clear it when null. Results arrive through events; see [saved-credentials connect](#saved-credentials-connect) for rejection and timeout behavior. |
-| Runtime recovery: `schedule_reconnect(static_ip)` | Schedule a delayed attempt through `tick()`, preserving `has_been_online()` and the selected credential source without a startup window. See [runtime reconnect](#runtime-reconnect). |
-| Manufacturing: `try_default_fallback_credentials()` | Start a bounded, single-attempt factory connection without saving credentials. Restricted to the [manufacturing flow](#manufacturing-factory-wi-fi). |
-| Provisioning: start, switch, stop | Starting cancels STA/deadlines and takes endpoint ownership. Switching retains an existing HTTP listener. Stopping an active session includes the post-connect hold after success, deletes its manager, and restores Wi-Fi callbacks; `stop_provisioning(false)` retains HTTP for handoff. See [provisioning start](#provisioning-start) and [transport switching](#transport-switching). |
-| Local endpoint: `ensure_local_http()`, then `ensure_local_mdns()` | Idempotent activation, with HTTP required before mDNS; each returns success/failure. `stop_local_endpoint()` tears down discovery, listener, then routes. See [ordering and rollback](#local-http-and-mdns). |
-| Power preference: `set_power_save_enabled(enabled)` | Retain the preference and apply it live in STA mode outside provisioning, without disconnecting. |
-| Drive deadlines: `next_deadline_ms()` and `tick(now_ms)` | The caller must wake for the next deadline and drive `tick()`; no service task advances timers. See [timer integration](#timer-integration) for timeout and retained-event delivery. |
+| `shutdown()` | Stop provisioning and the local endpoint, drop STA, turn Wi-Fi off, detach callbacks, and clear deadlines and online latches. Saved credentials remain. |
+| `request_suspend(mode)` | Asynchronously clean up after cloud has stopped. `Services` retains STA; `StopWifi` stops the radio; `ReleaseDriver` also deinitializes it. |
+| `complete_suspend(success)` | Acknowledge `WifiSuspendComplete` before further endpoint or lifecycle work. Failed cleanup must be retried. |
+| `resume_station(static_ip, saved_ssid)` | Reuse a retained station, or initialize Wi-Fi and start a bounded saved-network connection. An optional SSID comes from the timer-wake scan. |
+| `clear_credentials()` | Erase saved networks and reset online latches. Does not itself disconnect or cancel deadlines. |
+| `connect_with_saved_credentials(static_ip, retain_for_ble)` | Fresh bounded connection; optionally retain BLE ownership of services. Results arrive as events. |
+| `schedule_reconnect(static_ip)` | Schedule a delayed retry while preserving online history and the credential source. |
+| `try_default_fallback_credentials()` | Single-attempt factory connection without saving credentials; manufacturing only. |
+| Provisioning start, switch, stop | Manage explicit setup transports; see [provisioning start](#provisioning-start). |
+| Attach, handle, finish, detach BLE provisioning | Register the shared provisioning service and service requests on the existing data connection; see [attached BLE provisioning](#attached-ble-provisioning). |
+| `ensure_local_http()`, `ensure_local_mdns()` | Idempotent activation, HTTP before mDNS; each reports success. |
+| `stop_local_endpoint()` | Tear down discovery, listener, then routes. |
+| `set_power_save_enabled(enabled)` | Apply the retained preference in STA outside provisioning without disconnecting. |
+| `next_deadline_ms()`, `tick(now_ms)` | The orchestrator drives service deadlines and retained success-event delivery. |
+
+The cleanup worker is created on the first suspend request and reused across
+handoffs. Task notifications select the suspend operation; completion is an
+event, not a polled flag. `WifiState` records active, suspending, suspended,
+released, and failed-cleanup states, including service-only suspension.
+Service-only suspension keeps station callbacks and bounded retries running.
+Shutdown waits for outstanding worker cleanup before touching its resources.
 
 ### Reading Connection State
 
@@ -72,47 +82,19 @@ See [`go_wifi.h`](../main/go_wifi.h) for full signatures and routine state queri
 
 ## Construction
 
-`GoApp` constructs `WifiService` after the shared radio objects are
-available from the board, alongside `BleService`:
+`GoApp` constructs the service with process-lifetime `WifiManager`,
+`AgBleServer`, `HttpServer`, and `LocalServer` dependencies. Construction only
+installs callbacks; Wi-Fi initialization and provisioning allocation are lazy.
+See [`go_app.cpp`](../main/go_app.cpp) for identity and configuration wiring.
 
-```cpp
-WifiService::Deps deps{
-    _board.wifi_manager(),
-    _board.ble_server(),
-    _board.http_server(),
-    local_server,
-};
-WifiService::Config cfg{};
-cfg.ap_ssid              = "airgradient-<12-hex>";   // built from serial
-cfg.hostname             = "airgradient_<12-hex>";   // local mDNS hostname
-cfg.ble_device_name      = "AirGradient Go <last4>"; // same name as Portable
-cfg.ble_manufacturer_data = "P-1PSG#<12-hex>";       // built from serial
-cfg.ble_model_name        = "P-1PSG";
-// ble_serial_number, ble_firmware_version come from the board
-auto *wifi = new WifiService(event_queue, deps, cfg);
-```
+`BleService` owns the data BLE server and registers attached provisioning before
+advertising. Standalone setup instead gives the provisioning manager ownership
+of BLE initialization, security, advertising, and teardown. Only one manager is
+needed: `WifiService` coordinates both forms of provisioning.
 
-See [`go_app.cpp`](../main/go_app.cpp) for the runtime wiring of both
-interactive and button-wake boot paths.
-
-`BleService` and `WifiService` borrow the same `AgBleServer`. The
-orchestrator enforces mutual exclusion: Portable mode owns the server
-through `BleService`; Stationary provisioning owns it through the
-borrowed `ProvisioningManager`. Mode changes always tear down the
-outgoing owner before bringing up the incoming one.
-
-Stationary provisioning and the local API also borrow the same process-lifetime
-`HttpServer` object. Their routes never overlap. Transport switches retain an
-existing listener; successful portal sessions normally reboot before local API
-activation. A BLE-only session has no listener unless inherited from a portal.
-
-`WifiService` owns the **Stationary** `ProvisioningManager` instance.
-Portable mode has its own separate manager instance inside
-`PortableWifiProvisioner` (the attached transport — see
-[`portable_provisioner.md`](portable_provisioner.md)). The two managers
-never run concurrently (Portable and Stationary never overlap); the only
-cross-mode seam is persisted state (the saved-networks store plus
-`static_ip` / `disable_cloud`).
+Provisioning and the local API share one HTTP server. Their routes do not
+overlap. Transport switches can retain a listener while replacing its routes;
+BLE-only setup does not create a listener.
 
 ## Config
 
@@ -124,7 +106,7 @@ Defaults are listed where they exist; the rest come from `GoApp`.
 | `ap_ssid` | — (required) | Captive-portal AP SSID; `GoApp` builds `"airgradient-<MAC>"` from the device serial |
 | `ap_password` | `"cleanair"` | Captive-portal AP password; also passed into `UIManager::Config::ap_password` so the Provisioning page's Wi-Fi QR (`WIFI:` descriptor) and instruction line use the same string |
 | `ap_channel` | `1` | Captive-portal AP channel |
-| `ble_device_name` | `"AirGradient"` | BLE advertised name during provisioning; `GoApp` overrides it to `"AirGradient Go <last4>"` (via `compute_ble_adv_name()`) so Stationary provisioning matches the Portable name |
+| `ble_device_name` | `"AirGradient"` | BLE advertised name during provisioning; `GoApp` overrides it to `"AirGradient Go <last4>"` (via `compute_ble_adv_name()`) so standalone setup matches the data BLE name |
 | `ble_model_name` | — | DIS Model Number (set by `GoApp` to `"P-1PSG"`) |
 | `ble_serial_number` | — | DIS Serial Number string (board MAC) |
 | `ble_firmware_version` | — | DIS Firmware Revision string |
@@ -139,65 +121,46 @@ Defaults are listed where they exist; the rest come from `GoApp`.
 | `hostname` | — | Local mDNS hostname and provisioning hostname |
 | `http_port` | `80` | Shared provisioning and local API listener port |
 
-The provisioning BLE transport is configured for one-shot Wi-Fi
-onboarding: `NO_INPUT_NO_OUTPUT` IO capability and `AgBleAuth::SC` only
-(no BOND, no MITM). Portable BLE keeps its stronger `DISPLAY_ONLY` +
-`BOND | MITM` configuration; the two transports do not share security
-state, and Stationary provisioning never weakens or replaces an existing
-Portable bond.
+Standalone BLE setup uses `NO_INPUT_NO_OUTPUT` and `AgBleAuth::SC` (Just Works
+Secure Connections, no bonding or MITM). Attached provisioning inherits the data
+server's `DISPLAY_ONLY` and bonded MITM security. Attaching the service does not
+replace security configuration or an existing bond.
 
 ## Behavior
 
 ### Connection Lifecycle
 
-```mermaid
-stateDiagram-v2
-    [*] --> Off
-    Off --> ConnectingSaved: connect_with_saved_credentials
-    Off --> TryingFallback: try_default_fallback_credentials
-    ConnectingSaved --> Online: on_got_ip
-    ConnectingSaved --> Off: shutdown
-    ConnectingSaved --> AwaitPolicy: connect rejected or deadline expires
-    TryingFallback --> Online: on_got_ip
-    TryingFallback --> AwaitPolicy: deadline expires
-    AwaitPolicy --> Provisioning: normal startup policy
-    AwaitPolicy --> Off: manufacturing shutdown and reboot
-    Off --> Provisioning: start_provisioning
-    Provisioning --> Online: Connected, then orchestrator handoff
-    Provisioning --> Off: cancel session, then shutdown
-    Online --> Reconnecting: on_disconnected (runtime)
-    Reconnecting --> Online: on_got_ip
-    Reconnecting --> Reconnecting: reconnect cycle fails
-    Online --> Off: shutdown
-    Reconnecting --> Off: shutdown
-```
+Connection state and service ownership are separate. A connected station can
+remain online while BLE owns interaction and cloud/local HTTP/mDNS are stopped.
+Tracking requires radio shutdown and driver release. Wi-Fi off or exhausted
+connection attempts require radio shutdown; sleep eligibility is product policy.
 
-The service does not store an explicit state enum. State is reconstructed from
-atomic online mirrors plus orchestrator-task-owned provisioning and deadline
-fields. The diagram includes orchestrator policy transitions: deadline expiry
-posts an event without turning the radio off, and provisioning success leaves
-the session active until the orchestrator stops it. A successful portal session
-normally reboots instead of continuing online in the same boot.
+Fresh saved-network attempts have a 30-second connection window. After an online
+session drops, reconnect cycles share a bounded recovery window. Exhaustion
+allows the orchestrator to enter power-saving fallback without changing the
+saved Wi-Fi preference. See [disconnect policy](orchestrator.md#disconnect-policy).
+
+The factory connection and provisioning flows have distinct error handling,
+described below.
 
 ### Saved-Credentials Connect
 
 `connect_with_saved_credentials()` calls `WifiManager::connect()` with an
 empty SSID. The manager interprets that as auto-connect from its saved
-networks. One saved network is connected directly with normal retry/backoff;
-multiple saved networks are scanned, ranked by RSSI, and tried with
-single-attempt failover. The manager returns `WifiStatus::NotFound` when no
+networks. One saved network is connected directly; multiple saved networks
+are scanned, ranked by RSSI, and tried with single-attempt failover. Go sets
+`max_retry_count=0` so link failure reaches product policy promptly. A scan-selected
+SSID passed to `resume_station()` uses `connect_saved_network()` without another
+scan. The manager returns `WifiStatus::NotFound` when no
 networks are saved. `NotFound` is converted to a synthetic
 `WifiDisconnected{no_ap_found}` event so the orchestrator's normal disconnect
 routing applies. Other non-OK statuses post a synthetic
 `WifiDisconnected{unknown}`.
 
-The saved-network initial-connect deadline is armed only when the manager
-accepts the request (returns `Ok`). The deadline is single-writer: only
-`shutdown()`, `connect_with_saved_credentials()`,
-`try_default_fallback_credentials()`, `start_provisioning()`, and `tick()` mutate
-it. The IP callback signals a pending clear via the `_clear_deadline_pending`
-atomic, which the next `tick()` consumes — keeping the deadline write
-off the Wi-Fi event-task thread.
+The initial-connect deadline is armed before calling the manager, including
+when connection is rejected immediately. It is mutated only on the orchestrator
+task. The IP callback sets `_clear_deadline_pending`, which `tick()` consumes to
+clear the window without a cross-task deadline write.
 
 ### Manufacturing Factory Wi-Fi
 
@@ -214,68 +177,37 @@ stops Wi-Fi, paints `Wi-Fi connection failed`, flushes the display, holds the
 message for one second, and reboots to onboarding. Manufacturing entry must be
 triggered again by the operator.
 
-Normal Stationary entry uses saved networks or opens BLE provisioning
-immediately when the store is empty. It never selects factory credentials
-automatically. Provisioning itself is unchanged.
+Normal Wi-Fi entry uses saved networks or opens setup when the store is empty.
+Factory credentials are never selected automatically.
 
 ### Runtime Reconnect
 
-After the first successful IP (`has_been_online()` latched), a disconnect
-is a _runtime_ event: the orchestrator calls `schedule_reconnect()`
-instead of opening provisioning. The service arms a `reconnect_delay_ms`
-(5 s) timer. When `tick()` fires it, the service reuses the credential source
-selected by the initial connection action. Normal sessions use
-`_connect_saved_internal()` even if the saved store becomes empty;
-manufacturing uses `_connect_fallback_internal()` even if saved networks exist.
-Saved-network entry, provisioning start, shutdown, and credential clearing
-reset the factory-credential selection so it cannot leak into a normal session.
-Both paths pass `reset_online_latches = false` and `arm_window = false`.
-Preserving the `has_been_online()` latch keeps subsequent delivered failures
-routing back to the runtime branch (reconnect), never the bring-up provisioning
-branch or the manufacturing startup reboot. The factory path also clears
-static IP and remains transient, so its credentials are never written to the
-saved-network store.
+After the first IP, `schedule_reconnect()` spaces retry cycles by
+`reconnect_delay_ms` (5 seconds). It preserves `has_been_online()` and the
+explicitly selected saved-network or manufacturing credential source. Saved
+network retries share one 30-second recovery window; successful IP clears it.
+Expiry posts `WifiConnectionTimeout` so the orchestrator can give up and enter
+power-saving fallback. Manufacturing retries retain their
+factory-specific behavior.
 
-Within each saved-network reconnect cycle the `WifiManager` applies its own
-retry / backoff for retriable reasons (including `no_ap_found`). A
-fallback-only cycle remains single-attempt (`max_retry_count = 0`). When either
-path emits a terminal disconnect, the orchestrator schedules the next cycle.
-The fixed inter-cycle delay also spaces out instant-fail reasons
-(`auth_failed`, `assoc_failed`, `dhcp_failed`) so they cannot tight-loop the
-radio. Runtime never intentionally gives up or provisions. Ordinary
-connected/disconnected events use non-blocking central-queue sends and are not
-retained, so queue saturation can skip endpoint activation or a reconnect
-schedule.
+Go disables manager-level retries (`max_retry_count=0`) and schedules product
+retries itself. A link loss is delivered immediately rather than keeping the
+online mirror latched through an internal retry sequence. Each saved-network
+retry can select across the saved list; retries do not extend the shared window.
 
-**Tradeoff — delayed failover to a second saved network.** When the
-connected AP dies, `WifiManager` first spends its full
-`STATIONARY_MAX_RETRY_COUNT` (3) retry/backoff budget on the _latched
-winning AP_ before emitting the terminal disconnect that triggers
-`schedule_reconnect()`. Only the reconnect cycle re-scans and ranks all
-saved networks, so a different saved SSID is not considered until that
-budget is spent. The three configured retry delays total 7 seconds; connection
-attempt latency is HAL-dependent, and the product then adds its 5-second
-inter-cycle delay. This still favours recovering the _same_ AP (e.g. a router
-reboot) over fast failover.
-During that window `WifiManager` is reconnecting, but `WifiService` retains its
-online mirror because the manager has not delivered a terminal disconnect.
-The status-bar Wi-Fi icon therefore stays connected and cloud requests can
-fail; both change once the terminal disconnect fires —
-`on_wifi_disconnected()` disarms cloud and repaints the disconnected
-glyph. Surfacing the L2 drop sooner (so the icon and cloud track the
-outage immediately) would need a separate `WifiManager` link-down notification.
+Service-only suspension retains these callbacks and deadlines. Full radio
+suspension cancels them. Ordinary connection events are best-effort central-queue
+sends; provisioning success has explicit retained delivery.
 
-The local routes and listener remain installed across a runtime STA outage.
-`WifiManager` stops the `StaIpAuto` mDNS instance on link loss and restarts it
-after got-IP. The orchestrator's reconnect activation calls are idempotent, so
-they refresh RSSI and ensure discovery without re-registering routes or
-restarting the listener.
+While Wi-Fi services own connectivity, local routes can remain installed across
+an outage. `StaIpAuto` stops discovery on link loss and restarts it at got-IP;
+endpoint activation is idempotent.
 
 ### Local HTTP and mDNS
 
 Manufacturing suppresses local HTTP and mDNS regardless of the saved Local Server
 preference, including on reconnect. It uses `MaxModem` Wi-Fi power saving while
-cloud communication remains available. Normal Stationary behavior follows below.
+cloud communication remains available. Local endpoint behavior follows below.
 
 Local endpoint activation follows a strict order:
 
@@ -300,10 +232,10 @@ orchestrator from Local Server:
 
 | Local Server | Shared Mode | ESP-IDF Mode |
 |---|---|---|
-| Enable (default) | `WifiPowerSave::None` | `WIFI_PS_NONE` |
-| Disable | `WifiPowerSave::MaxModem` | `WIFI_PS_MAX_MODEM` |
+| Enabled | `WifiPowerSave::None` | `WIFI_PS_NONE` |
+| Disabled (default) | `WifiPowerSave::MaxModem` | `WIFI_PS_MAX_MODEM` |
 
-Changes apply live in Stationary without disconnecting or disabling cloud
+Changes apply live while Wi-Fi is active without disconnecting or disabling cloud
 connectivity. Provisioning uses `None`, then successful handoff restores the
 derived policy. Driver failures are logged without aborting connectivity; the
 next connection attempt reapplies the policy. The listen interval remains at
@@ -312,11 +244,8 @@ the driver default.
 `start_provisioning()` first tears the local endpoint down so provisioning owns
 its transport routes exclusively. Transport switches call provisioning stop
 with `stop_http_server=false`, preserving the listener when one is already bound
-while route ownership changes. Successful portal sessions follow the
-[restart policy](#provisioning-completion). When continuing without restart,
-the orchestrator uses `stop_provisioning(false)`, then registers local routes
-before ensuring the listener is running. With Local Server disabled, it stops
-any retained listener instead.
+while route ownership changes. After setup, endpoint activation waits for Wi-Fi service ownership. With Home
+Assistant disabled, the local API listener remains stopped.
 
 Full teardown uses the reverse ownership order: clear the mDNS profile (which
 stops mDNS), stop the listener, unregister local routes, then disconnect and
@@ -348,17 +277,45 @@ session with `stop_provisioning()` deletes the manager; another session recreate
 it. Transport switches reuse it. `shutdown()` stops provisioning but retains
 the allocated manager for reuse or later destruction.
 
+### Attached BLE Provisioning
+
+`attach_ble_provisioning()` registers the provisioning GATT service on the data
+server before advertising. Registration does not enable Wi-Fi or open setup.
+Device Information belongs to the data server; provisioning does not duplicate it.
+
+The NimBLE request hook copies a scan or credential request into a protected
+pending slot and posts `BleProvisioningRequest`. The orchestrator admits requests
+only with Wi-Fi enabled, no tracking session, an authenticated client, and no
+conflicting connection, cleanup, history export, release, or OTA operation.
+The slot holds only the latest request; clients should wait for each operation
+to finish before submitting another. Request events are nonblocking and not
+retried, so queue pressure can leave a pending request until another event arrives.
+A rejected request sends status `10` on the credentials characteristic. Accepted
+requests run on the orchestrator task.
+
+Scans work with a disconnected or connected station. Scan completion is forwarded
+to the manager, then `BleProvisioningScanComplete` finishes the operation. A scan
+start failure reports status `10` immediately. Credential submission disconnects
+the current AP before connecting to the supplied network and arms a 30-second
+window. The manager saves credentials after got-IP and reports connection status.
+
+`finish_ble_provisioning()` clears the operation and deadline, resets the manager
+to listening, and restores station power saving. The BLE connection and successful
+Wi-Fi connection remain up. Another request can be accepted without opening the
+on-device setup page. Connectivity metadata (`static_ip`, `disable_cloud`) is
+persisted by the orchestrator from the success event.
+
 ### Provisioning Completion
 
-On `Connected`, Stationary mode reboots if the session used the Wi-Fi portal,
-Wi-Fi is still online, and settings persistence succeeds. The device displays
-`Connected!` for the existing ~1.5 s hold, stops provisioning, then reboots before
-local HTTP or cloud startup. The next boot connects using saved credentials.
-This restores heap headroom for TLS; it does not fix the underlying fragmentation.
+Explicit setup paints success before its hold and then returns Home unlocked.
+Attached setup preserves the existing BLE connection. Standalone setup stops its
+transport; the orchestrator then brings up data BLE for the unlocked screen.
+Portal success follows the same return-to-Home flow. Setup cancellation disables
+the saved Wi-Fi preference but preserves credentials.
 
-Portal use remains latched across switches back to BLE and resets for a new
-session. BLE-only success, connection failures, cancellation, settings-save
-failure, and ordinary saved-network reconnects do not trigger this reboot.
+Without an on-device setup session, attached success updates metadata and retains
+both connections without changing the current screen. See the
+[BLE client guide](../go_ble_client.md) for requests and status codes.
 
 ### Transport Switching
 
@@ -392,52 +349,37 @@ the destination transport and not the stale source. If `_prov->start()` returns
 false the service rolls `_transport` back, clears the latch, marks
 `_provisioning_active = false`, and synthesizes a
 `Stopped(ProductRequested)` so the orchestrator's existing
-"Stopped before online -> change_mode(Portable)" rule returns to Portable if the
-event is admitted to the central queue.
+setup-cancellation rule disables Wi-Fi if the event is admitted to the central
+queue and no connection has succeeded.
 
 ### Callback Ownership
 
-`ProvisioningManager::start()` installs its own callbacks on the
-borrowed `WifiManager` and `stop()` clears them. The service follows a
-strict ownership rule:
+Standalone `ProvisioningManager::start()` owns the Wi-Fi result callbacks;
+`stop()` clears them, and `WifiService` reinstalls its adapters afterward.
 
-- `WifiService` owns `on_got_ip` and `on_disconnected` during Stationary STA
-  operation outside an active provisioning session.
-- `ProvisioningManager` owns those slots while a session is active.
-- `ProvisioningManager::set_on_event` is installed when each manager is created
-  and retained across transport switches.
+Attached provisioning calls `start_attached(..., own_wifi_callbacks=false)`.
+`WifiService` keeps its callbacks and forwards relevant IP, disconnect, and scan
+results through the manager's `handle_*` entry points. This preserves normal
+station state and retry handling while the provisioning service is registered.
+Detaching attached provisioning leaves these callbacks intact.
 
-`stop_provisioning()` calls `_install_wifi_callbacks()` after the
-component returns so post-online disconnects and `shutdown()` continue
-to route through `WifiService`. `shutdown()` calls
-`_detach_wifi_callbacks()` to prevent future callback dispatch through those
-slots. It does not retract events already queued or callbacks already in flight.
-Portable mode uses its separate [provisioner](portable_provisioner.md).
-
-Fresh STA entry paths (`connect_with_saved_credentials()` and
-`try_default_fallback_credentials()`) also call `_install_wifi_callbacks()`.
-This restores callback ownership after a same-runtime
-Stationary -> Portable -> Stationary cycle; without it ESP-IDF can acquire
-an IP while the product service never sees `got_ip`, leaving the initial
-connect deadline armed until it incorrectly opens provisioning.
-
-While provisioning owns the Wi-Fi callback slot,
-`ProvisioningEvent::Connected` is the online transition.
-`_on_provisioning_event()` mirrors what `on_got_ip` would have latched
-(`_ip`, `_online`, `_has_been_online`, `_rssi`) before forwarding the
-event so the orchestrator's `has_been_online()` check reads true on the
-subsequent `Stopped` teardown.
+Fresh connection entry installs callbacks, and full shutdown detaches them.
+Detachment does not retract already-queued events or callbacks in flight. The
+orchestrator checks current connection eligibility before handling events.
 
 ## Events
 
-`WifiService` posts these events for Stationary operation. All are consumed by
-`Orchestrator::dispatch()`. `PortableWifiProvisioner` also posts
-`ProvisioningStateChanged` for the attached BLE transport.
+`WifiService` posts these events to `Orchestrator::dispatch()` for both station
+operation and provisioning.
 
 | EventType | Payload | Producer Path |
 |---|---|---|
 | `WifiConnected` | `uint32_t wifi_ip` (network byte order) | `_on_got_ip()` after a successful STA association outside provisioning |
-| `WifiDisconnected` | `uint8_t wifi_disconnect_reason` (`WifiDisconnectReason`) | `_on_disconnected()` for every reason except `requested_by_user`, plus synthetic `connection_lost` from `tick()` on deadline expiry and synthetic `no_ap_found` / `unknown` on connect rejection |
+| `WifiDisconnected` | `uint8_t wifi_disconnect_reason` (`WifiDisconnectReason`) | `_on_disconnected()` for every reason except `requested_by_user`, plus synthetic `no_ap_found` / `unknown` on connect rejection |
+| `WifiConnectionTimeout` | None | `tick()` when the bounded connection window expires |
+| `WifiSuspendComplete` | `bool wifi_suspend_ok` | Persistent cleanup worker |
+| `BleProvisioningRequest` | Pending request held by the service | Attached BLE request hook |
+| `BleProvisioningScanComplete` | None | Attached scan result adapter |
 | `ProvisioningStateChanged` | `ProvisioningEventPayload prov` | `_on_provisioning_event()` for every `ProvisioningEvent`, minus the swallowed mid-switch `Stopped` |
 
 `ProvisioningEventPayload` (`products/go/main/go_wifi_types.h`)
@@ -445,7 +387,7 @@ carries `disable_cloud` and `static_ip` inline so the orchestrator can
 persist them without querying live service state after the event.
 `static_ip` is zeroed when the user selected DHCP.
 `portal_used` records portal use anywhere in the session, including before a
-switch back to BLE, so the orchestrator can select the restart path.
+switch back to BLE, as transport history for the session.
 
 `Connected` is the only provisioning event retained on central queue
 backpressure because losing it would strand the listener handoff. The callback
@@ -456,102 +398,37 @@ stale success cannot cross lifecycle boundaries.
 
 ## Timer Integration
 
-The service owns the initial-connect / fallback deadline. The
-orchestrator drives the clock:
+The orchestrator uses `next_deadline_ms()` to bound its queue wait and calls
+`tick(now_ms)`. No separate timer task advances connection policy.
 
-```cpp
-// In Orchestrator::compute_queue_timeout_ms()
-uint32_t wifi_deadline = _svc.wifi.next_deadline_ms();
-if (wifi_deadline != 0) {
-    next = std::min(next, wifi_deadline - now);
-}
-
-// In Orchestrator::check_timers()
-_svc.wifi.tick(static_cast<uint32_t>(RTOS::get_time_ms()));
-```
-
-`tick(now_ms)` first retries a retained provisioning `Connected` event, then
-consumes `_clear_deadline_pending` (set by the IP
-callback) to clear the armed connect-window deadline, then checks whether
-it has expired without an IP. On expiry it posts a synthetic
-`WifiDisconnected{connection_lost}`; a full queue leaves the deadline due until
-delivery succeeds. The orchestrator opens provisioning in normal mode or
-shows failure and reboots during manufacturing startup. `tick()` then checks
-the separate runtime reconnect timer and, on expiry, retries the previously
-selected credential source without arming a startup timeout.
-
-The service holds two independent timers — the connect window and the
-runtime reconnect timer — and `next_deadline_ms()` returns the nearer of
-the two (treating 0 as "not armed"). The bring-up connect window and the
-runtime reconnect timer are never armed at the same time: the window
-belongs to a pre-online attempt, the reconnect to a post-online one.
-
-The shutdown / connect / fallback paths all zero the connect deadline
-before re-arming it, and `shutdown()` / `start_provisioning()` also zero
-the reconnect timer. The result is a single-writer invariant: each timer
-is mutated only by the orchestrator task, and cleared by the same task
-that armed it.
+`tick()` retries retained provisioning success delivery, consumes the got-IP
+callback's deferred deadline clear, and handles connection-window expiry. An
+attached credential timeout disconnects and reports failure to the provisioning
+manager. A normal connection timeout posts `WifiConnectionTimeout`; queue pressure
+leaves delivery pending. The reconnect timer starts another attempt using the
+retained credential source. Both timers are mutated on the orchestrator task.
 
 ## Edge Cases / Errors
 
-- **No saved networks at boot.** Normal entry opens provisioning immediately.
-  If the store becomes empty before `connect_with_saved_credentials()` runs,
-  `NotFound` synthesizes `no_ap_found` and normal bring-up still provisions.
-- **STA connect rejected by HAL.** Any non-OK / non-NotFound `connect`
-  status synthesizes `WifiDisconnected{unknown}`. Saved-network behavior is
-  unchanged (no deadline armed); manufacturing retains its startup deadline.
-- **Fallback AP missing.** The fallback attempt has no auto-retry
-  (`max_retry_count = 0`). Manufacturing waits until timeout, shows failure,
-  then reboots. A session that already obtained an IP keeps reconnecting.
-- **`requested_by_user` disconnect.** Emitted by the manager during the
-  service's own `disconnect()` / `shutdown()` path. Ignored explicitly
-  in `_on_disconnected()`.
-- **Mid-switch `Stopped` event.** Swallowed via `_switching_transport`
-  latch so the orchestrator's "Stopped before online" rule does not
-  bounce out of provisioning.
-- **`start()` failure during transport switch.** Synthesizes a
-  best-effort `Stopped(ProductRequested)` event. When delivered before the
-  session has been online, the orchestrator returns to Portable.
-- **Late events after `shutdown()`.** Detaching callbacks does not retract
-  queued events or in-flight callbacks. The orchestrator gates
-  `on_wifi_connected()` and `on_wifi_disconnected()` on `_mode == Stationary`;
-  ordinary Wi-Fi events carry no session generation identifier.
-- **Cold-boot Stationary with no saved networks.** The board's
-  `init_wifi_subsystem()` runs lazily on first `enter_stationary()`
-  call; constructing `WifiService` against an uninitialized HAL is safe
-  because the constructor only installs `std::function` callbacks.
-- **Central queue full at provisioning success.** The complete `Connected`
-  event is retained and retried from `tick()` until delivered once. Fresh
-  provisioning and shutdown discard the retained copy.
+- No saved networks opens explicit setup when Wi-Fi entry is requested. A failed
+  cold-boot saved-network connection instead enters power-saving fallback.
+- Setup started by enabling Wi-Fi falls back to the setup page if saved credentials
+  fail. App scans and credential changes while Wi-Fi is already enabled do not
+  open that page themselves.
+- Factory credentials are transient and never saved. Initial failure waits for
+  the 15-second window, paints failure, and reboots to onboarding.
+- `requested_by_user` disconnects from service teardown are ignored. Wi-Fi
+  connection replacement waits for the manager to discard the old disconnect.
+- Transport-switch `Stopped` is swallowed. Failed replacement transport posts
+  `Stopped(ProductRequested)` so setup can be cancelled.
+- Provisioning `Connected` is retained on queue backpressure and retried by
+  `tick()`. Fresh setup or shutdown clears the retained copy.
+- Failed mDNS or radio cleanup does not grant BLE ownership. Completion reports
+  failure and the orchestrator retries cleanup.
 
-## Notes
-
-- The deadline write is single-writer by construction; the IP callback
-  only signals a pending clear via `_clear_deadline_pending` instead of
-  touching the deadline directly. This keeps the deadline value off the
-  Wi-Fi event-task thread.
-- Atomic state mirrors (`_online`, `_has_been_online`, `_ip`, `_rssi`,
-  `_last_disconnect_reason`) allow lock-free reads from the orchestrator
-  task without coordination with the event-task thread.
-- `STATIONARY_MAX_RETRY_COUNT = 3` (file-local in `go_wifi.cpp`)
-  bounds the auto-retry budget per saved-credentials connect cycle (both
-  the bring-up attempt and each runtime reconnect cycle). Kept low so a
-  runtime dead-AP drop reaches the terminal disconnect promptly.
-  Provisioning overall timeout is disabled (`0`).
-- Transport selection is not persisted; every Stationary entry starts
-  on `ProvisioningTransport::BleOnly`.
-- Provisioning lifecycle paths emit `log_heap()` probes around transport
-  start, stop, and BLE / Wi-Fi transport switching. These are target-only
-  diagnostics for tracking contiguous heap pressure during Stationary setup.
-- **Wi-Fi pull OTA** uses this Stationary link. `CloudService` schedules
-  availability probes alongside POST/FETCH; the orchestrator rechecks
-  eligibility and runs the transfer. See [cloud OTA scheduling](cloud_service.md#ota-interaction).
-  A mid-download Wi-Fi drop surfaces as the OTA source read failing
-  (`TransportError`). A disconnect queued during a speculative check survives;
-  during a committed transfer, the exit queue drain can discard it, so automatic
-  reconnect is not guaranteed after a non-rebooting terminal. See
-  [`ota_service.md`](ota_service.md) and
-  [`orchestrator.md` → OTA](orchestrator.md#firmware-update-ota).
+Wi-Fi pull OTA uses the owned station and cloud scheduling. See
+[cloud OTA scheduling](cloud_service.md#ota-interaction) and
+[orchestrator OTA handling](orchestrator.md#firmware-update-ota).
 
 ## Verification
 
@@ -566,7 +443,7 @@ in [`go_wifi.tests.cpp`](../tests/go_wifi.tests.cpp) and cover:
 - Factory-default connect (transient, never saved), single-shot retry budget,
   deadline retention on immediate driver failure, timeout delivery after queue
   pressure, and cancellation after success even if the link drops before tick.
-- Provisioning start (cancels in-flight STA, zeros deadlines, installs
+- Standalone provisioning start (cancels in-flight STA, zeros deadlines, installs
   config), stop (reinstalls Wi-Fi callbacks), and switch (swallows the
   intermediate `Stopped`, synthesizes one on start failure).
 - Online latches around `ProvisioningEvent::Connected` so
@@ -574,7 +451,7 @@ in [`go_wifi.tests.cpp`](../tests/go_wifi.tests.cpp) and cover:
 - Runtime reconnect: `schedule_reconnect()` arms the reconnect timer,
   `tick()` retains the explicitly selected saved or factory credentials without
   resetting `has_been_online()`. An empty store never enables factory Wi-Fi in
-  normal mode; factory retries ignore saved static IP and never persist
+  normal operation; factory retries ignore saved static IP and never persist
   credentials. Lifecycle boundaries clear the factory selection, and
   `next_deadline_ms()` returns the nearer of the two timers.
 - Shutdown path (detaches callbacks, zeroes latches, sets mode `Off`).
@@ -583,9 +460,9 @@ in [`go_wifi.tests.cpp`](../tests/go_wifi.tests.cpp) and cover:
 - Retention and retry of provisioning success when the central queue is full.
 
 The orchestrator tests in [`go_orchestrator.tests.cpp`](../tests/go_orchestrator.tests.cpp)
-drive the higher-level mode policy against a stubbed `WifiService`, including
-immediate normal provisioning, manufacturing failure display and post-paint
-hold before reboot, and unchanged manufacturing reconnection after first IP.
+drive the higher-level connectivity policy against a stubbed `WifiService`, including
+setup entry, bounded fallback, retained-station BLE handoff, attached provisioning, manufacturing failure display and post-paint
+hold before reboot, and manufacturing reconnection after first IP.
 
 See the [host-test workflow](../../../tests/README.md) for running these tests.
 The stubs do not exercise ESP-IDF radio behavior, real AP failover, or BLE/portal

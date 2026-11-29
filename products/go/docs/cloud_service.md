@@ -1,12 +1,12 @@
 # Cloud Service
 
-Product service that owns the Stationary cloud transport for AirGradient Go:
+Product service that owns the cloud transport for AirGradient Go:
 measurement POST, configuration FETCH, and Wi-Fi OTA availability checks on a
 single low-priority task. The
-orchestrator owns mode policy and event dispatch; `CloudService` owns the
-HTTP cadence and snapshot lifetime. The orchestrator arms requests in
-`OperatingMode::Stationary` while Wi-Fi is online; a disconnect disarms the
-worker but leaves its task and buffers allocated until mode exit.
+orchestrator owns connectivity policy and event dispatch; `CloudService` owns the
+HTTP cadence and snapshot lifetime. The orchestrator arms requests when Wi-Fi owns network services and is online.
+A disconnect disarms requests; a handoff to BLE stops the worker and reclaims its
+resources before Wi-Fi service cleanup.
 
 ## Files
 
@@ -38,6 +38,7 @@ orchestrator task at any time, including before `start()` or after `stop()`.
 |---|---|
 | `CloudService(queue, deps, cfg)` | Construct with event queue, borrowed `AgClient`, `WifiService`, and `OtaService`, and cadence config. Creates the snapshot mutex; task and fetch buffer are deferred. |
 | `start()` | Allocate fetch buffer + semaphore, spawn task. Idempotent. Returns false on failure (self-cleans). |
+| `request_stop()` / `complete_stop()` | Request asynchronous stop, then reclaim worker resources after `CloudStopped`. In-flight HTTP finishes before completion. |
 | `stop()` | Wait for in-flight HTTP, delete task, and free worker resources. No independent shutdown timeout. Idempotent. |
 | `arm(fire_now)` | Enable periodic ticks. `fire_now` makes the first cycle immediate when the worker observes a Disarmed→Armed transition. |
 | `disarm()` | Disable periodic requests; in-flight HTTP still drains. |
@@ -87,7 +88,9 @@ to `start()`:
   semaphore. Called by the orchestrator only after Wi-Fi is online.
 - **`stop()`** — frees the task, fetch buffer, and semaphore; the object and
   snapshot mutex remain alive.
-- Portable / Offline modes never call `start()`.
+- BLE ownership and power-saving fallback keep cloud stopped. Connectivity
+  handoff uses `request_stop()`, then `complete_stop()` on `CloudStopped`, so
+  waiting for in-flight HTTP does not block the orchestrator input loop.
 
 ### Task Loop
 
@@ -164,14 +167,14 @@ deadline.
 
 | Orchestrator Method | Cloud Action |
 |---|---|
-| `enter_stationary()` | `set_disable_cloud()` + set first-post latch (no `start()`) |
+| `enter_wifi()` | `set_disable_cloud()` + set first-post latch (no `start()`) |
 | `on_wifi_connected()` | Set both runtime gates, then `start()` + `arm(first_post_pending)` |
 | `on_wifi_disconnected()` | `disarm()` (except `requested_by_user`) |
-| `on_provisioning_state_changed(Connected)` | Portal restart path defers cloud to the next boot; otherwise set both runtime gates, then `start()` + `arm(true)` after teardown |
-| `change_mode(→ non-Stationary)` | `disarm()` + `stop()` (before `wifi.shutdown()`) |
+| `on_provisioning_state_changed(Connected)` | Persist metadata and reconcile ownership; start cloud only when Wi-Fi owns services |
+| Handoff from Wi-Fi services | `request_stop()`; on `CloudStopped`, `complete_stop()` before Wi-Fi cleanup |
 | Any activated settings candidate | Update `disable_cloud` and/or `configuration_control` runtime gates when changed |
-| `on_sensor_data()` | `update_measures_snapshot()` (unconditional, all modes) |
-| `on_wifi_ota_available()` | Cloud has already disarmed; run the blocking download if eligible, otherwise re-arm when Stationary and online |
+| `on_sensor_data()` | `update_measures_snapshot()` (unconditional) |
+| `on_wifi_ota_available()` | Cloud has already disarmed; run the blocking download if eligible, otherwise re-arm when Wi-Fi owns services and is online |
 | Committed OTA (`enter_ota()` / `exit_ota()`) | `disarm()` on commit; `arm(false)` on resume when `wifi.is_online()` |
 
 The cloud task is torn down **before** Wi-Fi so in-flight HTTP drains
@@ -187,7 +190,7 @@ and queues a value-only `FetchConfigEventPayload`. Supported fields map into
 |---|---|---|
 | `pmStandard` | `"ugm3"`, `"us-aqi"` | `pm_use_usaqi` |
 | `temperatureUnit` | `"c"`, `"f"` | `use_fahrenheit` |
-| `measurementInterval` | Integer 1 .. 3600 | `measure_interval_seconds` (Portable/Stationary; Energy Saving is separate) |
+| `measurementInterval` | Integer 1 .. 3600 | `tracking_interval_seconds`; Idle interval is not configured by cloud |
 | `gpsMode` | `"off"`, `"tracking"`, `"always"` | `gps_mode` |
 | `backLedIndicator` | `"aqi"`, `"co2"` | `back_led_indicator` |
 | `backLedBrightness` | Integer 0 .. 3 | `back_led_brightness` |
@@ -267,7 +270,7 @@ logged without interrupting normal cloud traffic.
 When an image is available, cloud disarms itself after the probe completes and
 sends `WifiOtaAvailable`. Its task and buffers stay allocated. The orchestrator
 rechecks eligibility and runs the existing blocking download; a non-rebooting
-result re-arms cloud when still Stationary and online. A full event queue causes
+result re-arms cloud when Wi-Fi still owns services and is online. A full event queue causes
 cloud to re-arm immediately and retry availability at the next scheduled check.
 See [orchestrator OTA handling](orchestrator.md#firmware-update-ota).
 
@@ -313,7 +316,7 @@ do not establish TLS compatibility or sufficient heap headroom.
 Lifecycle and HTTP paths emit `log_heap()` probes around `start()`,
 `stop()`, POST, FETCH, and OTA availability. These probes track whether task
 stack allocation and TLS handshakes leave enough contiguous heap for the
-Stationary Wi-Fi / provisioning flows.
+Wi-Fi / provisioning flows.
 
 ## Edge Cases / Errors
 
@@ -325,8 +328,9 @@ Stationary Wi-Fi / provisioning flows.
 - **Reconnect after AP outage.** `disarm()` on disconnect, `arm(false)`
   on reconnect — when the worker observes the transition, POST/FETCH resume at
   the next interval; OTA keeps its deadline.
-- **Mode change during in-flight HTTP.** `stop()` drains the call
-  before Wi-Fi shuts down; there is no independent shutdown timeout.
+- **Ownership handoff during in-flight HTTP.** `request_stop()` lets the call
+  finish before `CloudStopped` permits Wi-Fi cleanup. Blocking shutdown uses
+  `stop()`; there is no independent shutdown timeout.
 - **`set_disable_cloud(true)` while armed.** Expired POST/FETCH deadlines slide
   forward; an overdue OTA probe runs after cloud is re-enabled.
 - **Config FETCH disabled while POST is armed.** POST keeps its cadence; the

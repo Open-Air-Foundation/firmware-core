@@ -6,8 +6,9 @@ attached-session rules, and the [component README](../README.md) for setup.
 
 ## BLE Transport
 
-The BLE transport creates two GATT services on the borrowed
-`AgBleServer`:
+Standalone BLE setup creates provisioning and Device Information services on
+the borrowed `AgBleServer`. Attached setup registers only provisioning; the
+server owner registers Device Information before advertising.
 
 **AirGradient Provisioning Service** (`acbcfea8-e541-4c40-9bfd-17820f16c95c`):
 
@@ -16,7 +17,8 @@ The BLE transport creates two GATT services on the borrowed
 | Credentials/Status | `703fa252-3d2a-4da9-a05c-83b0d9cacb8e` | READ, READ_ENC, WRITE, WRITE_ENC, NOTIFY |
 | Wi-Fi Scan | `467a080f-e50f-42c9-b9b2-a2ab14d82725` | WRITE, WRITE_ENC, NOTIFY |
 
-**Device Information Service** (`180A`):
+**Device Information Service** (`180A`), registered through the shared
+[`ble_device_information` helper](../../airgradient-ble/services/ble_device_information.h):
 
 | Characteristic | UUID | Properties |
 |---|---|---|
@@ -30,9 +32,9 @@ BLE security is configurable through `ProvisioningBleConfig`:
 - `io_capability` (default `AgBleIoCapability::NO_INPUT_NO_OUTPUT`)
 - `auth_flags` (default `AgBleAuth::BOND | AgBleAuth::SC`)
 
-The defaults preserve the reference product's Just Works + bonded
-Secure Connections behaviour. Products that need a different security
-profile override `auth_flags` and `io_capability` on the config struct
+The defaults select Just Works pairing with bonding and Secure Connections.
+Callers that need a different security profile override `auth_flags` and
+`io_capability` on the config struct
 before calling `ProvisioningManager::start()`. Product-specific pairing choices
 belong to the product documentation; attached sessions inherit the security of their existing BLE server.
 

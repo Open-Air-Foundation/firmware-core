@@ -1,7 +1,7 @@
 # Local Server
 
 The AirGradient Go firmware source integrates the versioned Local Server API
-for connected Stationary sessions. HTTP handlers run on the shared HTTP server
+for connected sessions with Wi-Fi service ownership. HTTP handlers run on the shared HTTP server
 task, while the Go orchestrator owns snapshots, configuration persistence,
 runtime activation, actions, Wi-Fi lifecycle, and discovery. The integration is
 experimental; physical-device and external-client validation remains
@@ -15,7 +15,7 @@ incomplete.
 | [`products/go/main/go_local_api.cpp`](../main/go_local_api.cpp) | Go measures/config mapping, validation, admission, and queue signaling |
 | [`components/airgradient-common/include/retained_uptime.h`](../../../components/airgradient-common/include/retained_uptime.h), `retained_uptime.cpp` | Shared RTC-retained monotonic uptime calculation |
 | [`products/go/main/go_orchestrator.h`](../main/go_orchestrator.h) | Local endpoint state, retry deadline, and orchestration declarations |
-| [`products/go/main/go_orchestrator.cpp`](../main/go_orchestrator.cpp) | Request processing, persistence, OTA policy, and Stationary lifecycle |
+| [`products/go/main/go_orchestrator.cpp`](../main/go_orchestrator.cpp) | Request processing, persistence, OTA policy, and connectivity lifecycle |
 | [`products/go/main/go_wifi.h`](../main/go_wifi.h) | Shared listener and local mDNS lifecycle API |
 | [`products/go/main/go_wifi.cpp`](../main/go_wifi.cpp) | Provisioning handoff, route/listener ownership, and mDNS profile wiring |
 | [`products/go/tests/go_local_api.tests.cpp`](../tests/go_local_api.tests.cpp) | Host tests for mappings, policy, snapshots, FIFO, and queue epochs |
@@ -27,7 +27,7 @@ incomplete.
 |---|---|---|
 | `LocalServer` | [`airgradient-local-server`](../../../components/airgradient-local-server/README.md) | Versioned routes, JSON schema, parsing, serialization, and structured errors |
 | `HttpServer` | `airgradient-http-server` (`hal/http_server.h`) | Shared port 80 listener used by provisioning and the local API |
-| `WifiManager` | `airgradient-wifi` (`services/wifi_manager.h`) | Stationary connectivity and `_airgradient._tcp` mDNS lifecycle |
+| `WifiManager` | `airgradient-wifi` (`services/wifi_manager.h`) | Wi-Fi connectivity and `_airgradient._tcp` mDNS lifecycle |
 | `GoSettings`, `ConfigStore` | product (`go_settings.h`) | Authoritative configuration, validation, and persistence |
 | `SensorProducer` | product (`go_sensor_producer.h`) | Asynchronous CO2 calibration execution |
 | `retained_uptime` | `airgradient-common` (`retained_uptime.h`) | Completed-minute uptime for system information |
@@ -53,18 +53,19 @@ See [`go_local_api.h`](../main/go_local_api.h) for full signatures and
 
 ### Availability and Discovery
 
-Local Server is controlled through **Settings → Operations → Local Server**,
-visible only in Stationary mode, including while Wi-Fi is disconnected. The
-selection defaults to Enable and persists across restarts and mode changes.
+Local Server is controlled through **Settings → Operations → Home Assistant**,
+visible when Wi-Fi is enabled, even if disconnected. It defaults to Off and its
+preference persists across restarts and tracking sessions.
 
-Manufacturing overrides this preference: the local API and mDNS stay disabled,
-and Wi-Fi power saving stays enabled. The saved preference is unchanged.
+When enabled, the local API and discovery run only while Wi-Fi owns services and
+is online. BLE ownership suspends them while an eligible Wi-Fi station can stay
+connected. Tracking stops Wi-Fi and releases its driver. Disabling Home Assistant
+stops HTTP/mDNS, clears queued requests and activation retries, and enables Wi-Fi
+power saving; cloud can continue under Wi-Fi ownership. Enabling it disables
+station power saving for reliable local access.
 
-In normal Stationary mode, Enable starts the local API and discovery when Wi-Fi
-connects and disables Wi-Fi power saving for reliable access. Disable stops both, clears
-queued requests and activation retries, and enables Wi-Fi power saving. Cloud
-connectivity continues. Portable and **Energy Saving** modes do not expose the
-endpoint.
+Manufacturing always disables the endpoint and keeps Wi-Fi power saving enabled,
+without changing the saved preference.
 
 Go uses model `P-1PSG` with the
 [shared discovery contract](../../../docs/local_http_api.md#availability-and-discovery).
@@ -90,7 +91,7 @@ otherwise valid operation with `403 forbidden`.
 
 `GET /api/v1/measures` reads a mutex-protected snapshot of the orchestrator's
 latest corrected measures. The required fields are `serialNumber`, `model`,
-`firmware`, and `boot`. `wifiRssi` is present only while Stationary Wi-Fi is
+`firmware`, and `boot`. `wifiRssi` is present only while Wi-Fi is
 online.
 
 `boot` is computed when system information is requested. It is retained
@@ -128,7 +129,8 @@ objects from the same subset. Device behavior fields are:
 | `temperatureUnit` | `c`, `f` | Select product display temperature unit |
 | `altitudeUnit` | `m`, `ft` | Select product display altitude unit; raw GPS and stored route altitude remain in meters |
 | `pinnedChart` | `none`, `pm25`, `co2`, `temperature`, `humidity`, `tvoc`, `nox`, `pressure`, `altitude` | Select the Home chart; default `pm25` |
-| `measurementInterval` | Integer 1 .. 3600 | Set the exact measurement interval in seconds; non-fixed UI values appear as custom |
+| `idleInterval` | Integer 1 .. 3600 | Measurement interval in seconds while Idle; default 300 |
+| `trackingInterval` | Integer 1 .. 3600 | Measurement interval in seconds while Recording or Paused; default 10 |
 | `gpsMode` | `off`, `tracking`, `always` | Disable GPS, run it only while tracking, or keep it active |
 | `backLedIndicator` | `aqi`, `co2` | Select the back LED indicator; default `aqi` |
 | `backLedBrightness` | Integer 0 .. 3 | Set back LED brightness: off, dim, mid, or bright |
@@ -152,8 +154,9 @@ or types return `400 invalid_value` with field `pinnedChart`. Existing
 `configurationControl` rules apply. Temperature/Humidity remain selectable below
 five minutes, where Home shows “Not available”; the preference is preserved.
 
-The API edits the shared Portable/Stationary interval; Energy Saving retains its
-separate preference. Accepted values are persisted and scheduled exactly. See
+The two intervals are independent. Accepted values are persisted and scheduled
+exactly. The shared `measurementInterval` field is unsupported by Go and returns
+`404 not_found`; a mixed request containing it is rejected before queuing. See
 [interval presentation](settings.md#measurement-interval-presentation) for how
 the UI preserves custom values.
 
@@ -193,7 +196,7 @@ BLE, UI, provisioning, factory, and system writes bypass this source gate but
 still use complete-candidate validation and the common persistence path. A
 candidate combining `configurationControl: cloud` with
 `cloudConnection: false` is invalid. Setting `cloudConnection` false suppresses
-subsequent cloud POST and Fetch attempts and automatic Stationary Wi-Fi OTA
+subsequent cloud POST and Fetch attempts and automatic Wi-Fi OTA
 without disabling the local endpoint. It does not cancel an in-flight cloud
 request; a Fetch result can still apply if source policy permits it when
 consumed.
@@ -247,26 +250,24 @@ open.
 
 ### Endpoint Lifecycle
 
-With Local Server enabled:
+With Home Assistant enabled, endpoint lifetime follows service ownership:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Connecting: enter Stationary
-    Connecting --> Active: first IP
-    Connecting --> Provisioning: initial connection fails
-    Provisioning --> Restart: successful portal setup requires restart
-    Restart --> Connecting: saved-network boot
-    Provisioning --> Active: success without restart and listener handoff completes
-    Provisioning --> Inactive: abort or mode change
-    Active --> Reconnecting: transient link loss
-    Reconnecting --> Active: IP returns
-    Active --> Inactive: disable Local Server or leave Stationary
-    Reconnecting --> Inactive: disable Local Server or leave Stationary
-    Inactive --> [*]
+    [*] --> Inactive
+    Inactive --> Active: Wi-Fi owns services and has IP
+    Active --> Reconnecting: link loss
+    Reconnecting --> Active: IP returns within recovery window
+    Active --> Inactive: BLE ownership, setup, Tracking, or setting off
+    Reconnecting --> Inactive: recovery exhausted or ownership changes
 ```
 
-With Local Server enabled, the first-IP `WifiConnected` event triggers endpoint
-activation. The orchestrator registers routes, starts or confirms the listener,
+Returning from BLE can reuse the retained station and reactivate the endpoint
+without another AP connection.
+
+With Local Server enabled, `WifiConnected` triggers endpoint activation only
+when Wi-Fi owns services. Returning ownership with a retained online station also
+activates the endpoint. The orchestrator registers routes, starts or confirms the listener,
 publishes RSSI, enables read/write admission, then starts mDNS. Route or listener
 startup failure rolls back the local routes and leaves access disabled. mDNS
 failure leaves the reachable HTTP endpoint active. Either failure schedules
@@ -274,13 +275,10 @@ another activation attempt after `LOCAL_API_ACTIVATION_RETRY_MS`, which is 5
 seconds. Ordinary Wi-Fi events use non-blocking central-queue sends and are not
 retained, so queue saturation can skip this transition.
 
-Provisioning exclusively owns its transport routes and the shared listener
-while active. Successful portal sessions normally reboot before local API
-activation; the next saved-network connection starts the endpoint. See the
-[restart policy](wifi_service.md#provisioning-completion). Without a restart,
-provisioning releases its routes after the success hold and retains any listener
-for local activation. With Local Server disabled, the handoff stops any retained
-listener and leaves routes and discovery inactive.
+Standalone provisioning exclusively owns its transport routes and the shared
+listener. Attached BLE provisioning runs while the local endpoint is suspended.
+Setup returns Home unlocked; local activation waits for Wi-Fi service ownership.
+See [provisioning completion](wifi_service.md#provisioning-completion).
 
 With Local Server enabled, a transient disconnect after the first connection
 does not return to provisioning. It omits `wifiRssi`, retains local routes and
@@ -291,15 +289,15 @@ the factory network belongs to the separate
 `StaIpAuto` mDNS profile follows the STA address lifecycle; reconnect reuses the
 local server and starts mDNS again instead of rebuilding the route set.
 
-Disabling Local Server, entering provisioning, leaving Stationary, and entering
+Disabling Local Server, entering provisioning, leaving Wi-Fi service ownership, and entering
 committed OTA clear the mixed FIFO and increment its epoch. Stale central events
 therefore cannot pop requests admitted in a later endpoint generation. Leaving
-Stationary also disables admission, clears mDNS, stops the listener, and unregisters local
+Wi-Fi service ownership also disables admission, clears mDNS, stops the listener, and unregisters local
 routes.
 
 ### OTA Behavior
 
-A committed foreground Stationary Wi-Fi OTA changes existing read/write local
+A committed foreground Wi-Fi OTA changes existing read/write local
 access to read-only and clears queued requests. An already-active listener and
 local mDNS remain active while STA stays connected; an endpoint that was already
 disabled remains disabled. When the endpoint is reachable during that interval:
@@ -343,7 +341,7 @@ firmware host tests do not establish it.
 - An mDNS start failure does not remove a reachable HTTP endpoint; the 5-second
   activation timer retries discovery setup.
 - Transient disconnect does not clear accepted work, while committed OTA,
-  provisioning entry, and Stationary exit do.
+  provisioning entry, and Wi-Fi service exit do.
 - GET serialization uses transient cJSON allocation in addition to the static
   Local Server response buffer. Hardware heap headroom has not been measured.
 

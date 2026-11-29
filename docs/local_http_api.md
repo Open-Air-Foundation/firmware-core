@@ -3,13 +3,13 @@
 AirGradient devices can expose a versioned HTTP API on a local network. The
 API lets local clients read the latest measurements, inspect active device
 configuration, submit supported configuration changes, and trigger supported
-actions. Product and operating-mode support varies; clients must discover a
+actions. Product capabilities and runtime availability vary; clients must discover a
 device's capabilities rather than assuming every endpoint, field, or action is
 available.
 
 ## Availability and Discovery
 
-A device exposes the API only while its product and active operating mode allow
+A device exposes the API only while its product policy and connectivity state allow
 local network access. When it does, it advertises the following mDNS service:
 
 | Property | Value |
@@ -159,7 +159,9 @@ and cross-field policy.
 | `temperatureUnit` | String | `c`, `f` | Display temperature unit. Measurements remain Celsius. |
 | `altitudeUnit` | String | `m`, `ft` | Display altitude unit. Raw GPS and stored route altitude remain in meters. |
 | `pinnedChart` | String | `none`, `pm25`, `co2`, `temperature`, `humidity`, `tvoc`, `nox`, `pressure`, `altitude` | Home chart selection. |
-| `measurementInterval` | Integer | Seconds; product-defined range | Measurement interval. |
+| `measurementInterval` | Integer | Seconds; product-defined range | Measurement interval for products exposing a single cadence. |
+| `idleInterval` | Integer | Seconds; product-defined range | Measurement interval while Idle, for products with separate cadences. |
+| `trackingInterval` | Integer | Seconds; product-defined range | Measurement interval during a tracking session, for products with separate cadences. |
 | `gpsMode` | String | `off`, `tracking`, `always` | GPS operating mode. |
 
 #### Feedback Fields

@@ -152,7 +152,7 @@ threshold:
 | `pin_pm_power` | `int` | `-1` | SPS30 bus-enable pin on the selected backend (`-1` = disabled) |
 | `pm_gpio` | `const gpio::Hal *` | `nullptr` | Borrowed PM backend; null uses native GPIO |
 | `sensor_hold_max_sleep_ms` | `uint32_t` | `20000` | Maximum sleep duration (ms) for keeping the SPS30 measuring with EN_PM held LOW. Longer sleeps use the SPS30 sleep command |
-| `pm_sleep_threshold_ms` | `uint32_t` | `20000` | Minimum measurement interval (ms) to sleep the PM sensor between measurements in non-Offline modes. Accounts for ~10 s warmup plus minimum off-time |
+| `pm_sleep_threshold_ms` | `uint32_t` | `20000` | Minimum measurement interval (ms) to sleep the PM sensor between measurements while runtime policy keeps the MCU awake. Accounts for ~10 s warmup plus minimum off-time |
 
 ### Board-Specific Wiring
 
@@ -188,36 +188,34 @@ they do not change the charger's hardware JEITA configuration.
 
 ## Sleep Type Selection
 
-`decide_sleep(settings, lock_state, mode, awake_ms)` is pure logic (no
-platform calls, testable on host). Returns `SleepDecision {type, duration_ms}`:
+`decide_sleep(settings, lock_state, tracking, awake_ms, wifi_fallback)` is pure
+logic (host-testable). It returns `SleepDecision {type, duration_ms}`:
 
 ```mermaid
 flowchart TD
-    Mode{Energy Saving mode?} -->|No| Awake[Return None, duration 0]
-    Mode -->|Yes| Locked{Device locked?}
+    Policy{Idle and Wi-Fi off or in fallback?} -->|No| Awake[Return None]
+    Policy -->|Yes| Locked{Locked?}
     Locked -->|No| Awake
-    Locked -->|Yes| Remaining[Subtract awake time from interval, clamp to zero]
-    Remaining --> Threshold{Remaining time at least deep-sleep threshold?}
+    Locked -->|Yes| Remaining[Subtract awake time from Idle interval]
+    Remaining --> Threshold{At least deep-sleep threshold remains?}
     Threshold -->|No| Awake
     Threshold -->|Yes| Deep[Return Deep with remaining duration]
 ```
 
-The Energy Saving interval (300–3600 seconds, default 300) determines sleep
-duration. Portable and Stationary retain their separate shared interval.
-`awake_ms` is subtracted so the total cycle (awake + sleep) matches the configured
-interval.
+The Idle interval accepts 1–3600 seconds and defaults to 300. Subtracting awake
+time keeps the total cycle aligned with the interval when enough time remains.
+The orchestrator additionally gates sleep on BLE, setup, measurement, cleanup,
+and other active work; see [sleep entry](orchestrator.md#sleep-cycle).
 
 ## GPS Sleep and System Reset
 
-GPS sleep is independent of ESP sleep. Energy Saving disables GPS acquisition
-and requests long receiver sleep; Portable/Stationary use 30-second sleep
-intervals when GPS is inactive. See [GPS Service](gps_service.md#sleep-policy).
-
-Persisted changes into or out of Energy Saving request
-`PowerService::request_system_power_reset()` after saving settings and cache.
-On battery this cycles the system, including GPS. USB can keep the system
-powered; a successful command does not prove a power cycle. If the system
-continues running, the selected mode takes effect with the existing GPS deadline.
+Receiver power is independent of MCU sleep. Inactive GPS sleeps for the active
+measurement interval; Always On keeps it running across deep sleep. Explicit
+Tracking start can request `PowerService::request_system_power_reset()` if more
+than one minute of receiver sleep remains. The one-shot start intent produces a
+silent boot and a new tracking session. See the authoritative
+[GPS policy](gps_service.md#sleep-policy) and
+[tracking restart flow](gps_service.md#starting-tracking-while-gps-sleeps).
 
 ## Sleep Entry
 
@@ -314,7 +312,7 @@ On the next timer wake the fast path reads
 | `SensorsWarm` | Behavior |
 |---|---|
 | `true` | Release the native GPIO hold on V1, then reattach SPS30 without resetting on either board; skip PM warmup |
-| `false` | Reset/start SPS30 and allow PM warmup (default 10 s), overlapping gas conditioning; Energy Saving keeps GPS inactive |
+| `false` | Reset/start SPS30 and allow PM warmup (default 10 s), overlapping gas conditioning |
 
 The same warm flag lets SCD4x reattach to periodic measurement retained across
 deep sleep. When an unread sample is ready, the driver skips wake, stop,
@@ -340,10 +338,10 @@ While the hold is active the pad retains its latched level; the GPIO driver
 writes the new output configuration to registers underneath. Releasing the
 hold then connects the SPS30 bus without interrupting a retained LOW level.
 
-## PM Sensor Sleep (Active Mode)
+## PM Sensor Sleep
 
-In non-Offline modes (Portable, Stationary) the device stays awake but
-the SPS30 PM sensor may idle for long periods between measurements,
+When runtime policy does not allow MCU sleep, the SPS30 PM sensor may idle
+for long periods between measurements,
 drawing 45–65 mA of continuous fan current. When the
 time remaining until the next scheduled measurement is at or above
 `pm_sleep_threshold_ms` (default 20 s), the
@@ -377,7 +375,7 @@ the argument is the remaining time to the regular deadline, clamped to zero
 when overdue:
 
 ```cpp
-_mode != OperatingMode::Offline && should_sleep_pm_sensor(remaining_ms)
+!runtime_policy().sleep_allowed() && should_sleep_pm_sensor(remaining_ms)
 ```
 
 A manual refresh does not move that deadline. When the next scheduled reading
@@ -398,7 +396,7 @@ until `SensorTestDone`. The saved measurement interval is unchanged. See
 | **Unlock** | Display shows cached data; PM wakes at the next pre-wake timer |
 | **Interval shortened below threshold** | Prepare an asleep sensor; a sleeping sensor is prepared after `PmSensorAsleep` |
 | **Interval lengthened above threshold** | Request sleep when PM is ready, no read or refresh is pending, and Peripheral Test is inactive |
-| **Mode change** | `change_mode()` calls `prepare_pm()` to connect and prepare an asleep sensor |
+| **Tracking transition** | Runtime reconciliation prepares PM and requests a measurement at the new cadence |
 | **Shake while PM asleep or preparing** | Prepare if asleep, then request the refresh after `PmPrepared` |
 | **Shake while PM sleep is in progress** | Wait for `PmSensorAsleep`, then prepare and measure |
 | **Refresh completes near the regular deadline** | Keep PM awake when the remaining time is below the existing sleep threshold |
@@ -503,50 +501,38 @@ wake and selects `ChargingOnly` even if the input cannot be confirmed. Otherwise
 a true detection result selects `ChargingOnly` before the other boot rules;
 see [Hardware Init](hardware_init.md#boot-path-selection) for retry behavior.
 
-Energy Saving boot clears retained tracking state. Charging-only boot also
-requests long GPS sleep when that mode is saved.
+Charging-only boot prepares inactive GPS for interval sleep. A pending tracking
+start is consumed by the next application boot, after charging-only routing.
 
-### Fast-Path (Timer Wake, Locked)
+### Fast-Path Timer Wake
 
-`is_fast_path_wake(cause, state)` returns `true` when:
+A timer wake with retained Locked state selects `run_fast_path()`. It either
+sleeps or promotes to interactive operation. `execute_fast_path()` returns a
+host-testable result carrying completed measurement and display state.
 
-```cpp
-cause == WakeCause::Timer && state.lock_state == LockState::Locked
-```
+When Wi-Fi is enabled and credentials exist, an asynchronous scan starts before
+GPS sleep preparation and sensor warmup. Its callback selects one saved SSID
+from the RSSI-ordered results and delivers it through a queue. The scan has a
+10-second budget overlapping warmup; there is no scan polling. The warmup wait
+can wait on that result, and the pre-broadcast check collects an already-ready
+result without adding another scan wait. A failed radio stop is logged and does
+not prevent sleep.
 
-When true, `GoApp::run_fast_path(state)` is called — **never returns**.
-The fast path either enters deep sleep (CPU reboots on wake) or promotes to
-`run_interactive()`. The core logic lives in `execute_fast_path()` which
-returns a `FastPathResult` (testable on host). A `BootHandoff` struct
-describes what has been done when promoting.
+A saved SSID found by the scan promotes to the orchestrator, which starts a fresh
+30-second connection attempt. The scan does not connect. The completed measurement
+is reused. A latched button also promotes unlocked and suppresses the wake press;
+insufficient remaining sleep promotes locked. No route points are written here.
 
-Promotion happens when:
+Inactive GPS sleep probing can be retried before final sleep calculation; probe
+and teardown time count against the interval. See
+[fast-path initialization](hardware_init.md#fast-path-boot-goappexecute_fast_path).
 
-- **Sleep too short** (`< deep_sleep_threshold_ms`): stays locked, display
-  shows correct locked frame, measurement completed.
-- **Latched button press**: checked after acquisition, storage, and display.
-  Unlocks, suppresses wake press, and loads the RTC snapshot for initial display.
-  Conditioning light sleep is timer-only; the button does not wake it.
+### Button-Wake Path
 
-A failed early GPS sleep request is retried before the final sleep calculation.
-The retry time is subtracted from the remaining measurement interval; insufficient
-time promotes to interactive operation. No route points are written on this path.
-
-### Button-Wake Path (Button Wake, Offline Mode)
-
-```cpp
-cause == WakeCause::Button && state.mode == OperatingMode::Offline
-```
-
-Checked after the fast-path condition. `load_rtc_app_state()` returns a
-default `RtcAppState` (mode = `Portable`) when no valid state exists, so the
-condition is naturally false on the first power-on and falls through to
-`run_interactive()`.
-
-When true, `GoApp::run_button_wake_path(state)` renders the wake frame
-immediately from the RTC display snapshot and initializes peripherals in
-parallel while the display refreshes. See
-[Hardware Initialization → Button-Wake Path](hardware_init.md#button-wake-path-goapprun_button_wake_path)
+Button wake selects `run_button_wake_path(state)`. It paints from the retained
+display snapshot while peripherals initialize, then enters the unlocked
+orchestrator. It does not perform the timer-wake Wi-Fi scan. See
+[button-wake initialization](hardware_init.md#button-wake-path-goapprun_button_wake_path)
 for the four-phase sequence.
 
 ### All Other Cases
@@ -586,9 +572,9 @@ Call `has_flag(flag)` to read a flag and `set_flag(flag, enabled)` to change
 it. Reads have no side effects; updates preserve all other bits, including
 reserved bits. RTC save/load copies the complete state, preserving the mask.
 
-`mode`, `behavior`, `lock_state`, and `tracking_state` remain separate
+`behavior`, `lock_state`, and `tracking_state` are separate
 one-byte enums; `tracking_session_id` remains a separate four-byte integer.
-Their defaults are Portable, Idle, Locked, Idle, and zero respectively.
+Their defaults are Idle, Locked, Idle, and zero respectively.
 `tracking_timing` adds four `uint32_t` second-based fields for the original
 session start, accumulated recording duration, current recording-segment start,
 and last accepted-record time. All default to `TRACKING_TIME_INVALID_S`; zero is
@@ -598,9 +584,10 @@ deep sleep, while baud is inferred from app state and checked on connection.
 The complete structure occupies 40 bytes, including alignment, enforced by a
 size assertion in host and firmware builds.
 
-The tracking fields support interactive restoration in Portable/Stationary.
-Energy Saving ignores retained sessions and clears tracking state; its timer
-fast path saves only updated PM warm state and GPS deadline. Tracking timing
+The structure carries tracking fields, but application boot initializes a new
+Idle session instead of restoring them. Normal sleep eligibility requires Idle,
+so timer wakes do not resume a route. The fast path updates PM
+warm state and the GPS deadline. Tracking timing
 uses retained monotonic time rather than GPS/system UTC.
 The timing data is not persisted in route files and does not migrate an active
 session through a cold boot or firmware update.
@@ -692,8 +679,7 @@ inside `GoHardwareBoard::power()` switches back on the next wake.
 `ulp_wdt_stop()` waits 20 ms (the pulse duration) then calls
 `ulp_lp_core_stop()`.  After deep sleep wake the LP Core is not
 executing — the delay is a no-op safety margin.  `ulp_lp_core_stop()`
-is a harmless no-op when the LP Core is not running (fresh boot,
-non-Offline modes).
+is a harmless no-op when the LP Core is not running (fresh boot or an awake session).
 
 ## BMS Watchdog
 

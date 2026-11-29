@@ -47,7 +47,7 @@ paths. `GoApp` starts it immediately after construction when
 and sleep cycles do not construct the service.
 
 Entering the boot-button manufacturing session starts the service idempotently
-and adds the existing ephemeral Stationary and shutdown-cleanup behavior. A
+and adds the transient factory Wi-Fi and shutdown-cleanup behavior. A
 serial `FACTORY_RESET` retains active measurement corrections while clearing the
 other reset state.
 

@@ -2,11 +2,12 @@
 
 BLE peripheral service for AirGradient Go. Exposes sensor measurements,
 device status, configuration, and stored route data to a connected phone app
-over a single custom GATT service. Active only in Portable operating mode.
+over a custom data GATT service. Availability follows
+[connectivity ownership](orchestrator.md#connectivity-ownership).
 Called synchronously by the orchestrator for data output; NimBLE callbacks run
 in the NimBLE task and post lightweight events to the orchestrator queue.
-Offline broadcasts bypass `BleService`; see
-[Offline Broadcast Lifecycle](#offline-broadcast-lifecycle).
+Sleep-cycle broadcasts bypass `BleService`; see
+[Sleep-Cycle Broadcast Lifecycle](#sleep-cycle-broadcast-lifecycle).
 
 The [BLE Client Reference](../go_ble_client.md) owns UUIDs, wire payloads,
 commands, error values, and client procedures. This document owns firmware
@@ -19,14 +20,14 @@ lifecycle, task boundaries, and integration with the orchestrator.
 | [`products/go/main/go_ble.h`](../main/go_ble.h) | `BleService` class declaration |
 | [`products/go/main/go_ble.cpp`](../main/go_ble.cpp) | GATT setup, CBOR encoding, NimBLE callbacks, binary history streaming |
 | [`products/go/main/go_ble_protocol.h`](../main/go_ble_protocol.h) | BLE CBOR protocol string constants (`BLE_KEY_*`, `BLE_VAL_*`) shared across BLE and orchestrator |
-| [`products/go/main/go_ble_advertisement.h`](../main/go_ble_advertisement.h), `.cpp` | Offline 9-byte measurement encoder and wire constants |
-| [`products/go/main/go_app.cpp`](../main/go_app.cpp) | Offline broadcast lifecycle around display refresh |
+| [`products/go/main/go_ble_advertisement.h`](../main/go_ble_advertisement.h), `.cpp` | Sleep-cycle 9-byte measurement encoder and wire constants |
+| [`products/go/main/go_app.cpp`](../main/go_app.cpp) | Sleep-cycle broadcast lifecycle around display refresh |
 
 ## Dependencies
 
 | Dependency | Source | Usage |
 |---|---|---|
-| `NimbleBleServer` | `airgradient-ble` (`drivers/nimble_ble_server.h`) | Concrete NimBLE-backed BLE server; constructed lazily by `GoBoard::ble_server()` and borrowed by `BleService` (and by `WifiService` for the Stationary provisioning transport) |
+| `NimbleBleServer` | `airgradient-ble` (`drivers/nimble_ble_server.h`) | Concrete NimBLE-backed BLE server; constructed lazily by `GoBoard::ble_server()` and borrowed by `BleService` (and by `WifiService` for the standalone provisioning transport) |
 | `AgBleServer`, `AgBleGattService`, `AgBleCharacteristic` | `airgradient-ble` (`hal/ble_server.h`) | Abstract BLE HAL interfaces |
 | `AgBleProperty`, `AgBleIoCapability`, `AgBleAuth` | `airgradient-ble` (`hal/ble_types.h`) | Property flags, security enums, callback typedefs |
 | `espressif/cbor` | ESP-IDF managed dependency (`^0.6.0~1`) | TinyCBOR `CborEncoder` for all CBOR payloads |
@@ -49,31 +50,32 @@ lifecycle, task boundaries, and integration with the orchestrator.
 | History | Write, Notify | Export raw route records with selective retransmission | [History](../go_ble_client.md#8-history-characteristic) |
 
 The [GATT reference](../go_ble_client.md#3-gatt-service-overview) owns UUIDs and
-access requirements. Provisioning/DIS and OTA are additional services registered
+access requirements. DIS, provisioning, and OTA are additional services registered
 on the same borrowed server; firmware version comes from DIS, not Status.
 
 ### Lifecycle
 
 | Method | Description |
 |---|---|
-| `BleService(event_queue, storage, ble_server)` | Constructor. `event_queue` is `RtosQueueHandle`, `storage` is `StorageService&`, `ble_server` is the borrowed `AgBleServer&` shared with the Stationary provisioning transport. The orchestrator enforces mutual exclusion across operating modes: Portable owns the server through `BleService`; Stationary provisioning owns it through `WifiService::ProvisioningManager`. |
+| `BleService(event_queue, storage, ble_server)` | Constructor. `event_queue` is `RtosQueueHandle`, `storage` is `StorageService&`, `ble_server` is the borrowed `AgBleServer&` shared with the standalone provisioning transport. Data BLE owns the server while provisioning is attached; standalone setup owns its own server lifecycle through `WifiService` and `ProvisioningManager`. |
 | `init(serial)` | Convenience wrapper: `init_stack_and_register(serial)` then `start_advertising()`. Returns `false` on failure. |
-| `init_stack_and_register(serial)` | Phase 1: init NimBLE, configure security (`DISPLAY_ONLY` + `BOND \| MITM`, always required), register the AGo data service + characteristics and connection callbacks, store the advertised name. Does **not** advertise, so extra GATT services can be slotted in before `start_advertising()`. |
+| `init_stack_and_register(serial)` | Phase 1: init NimBLE, configure security (`DISPLAY_ONLY` + `BOND \| MITM`, always required), register Device Information, the AGo data service + characteristics, and connection callbacks, store the advertised name. Does **not** advertise, so extra GATT services can be slotted in before `start_advertising()`. |
 | `start_advertising()` | Phase 3: set the advertised name + service UUID and begin advertising. Latches `_initialized = true` on success. |
+| `set_connectable(enabled)` | Enable or suppress advertising and reconnect advertising during ownership handoff without destroying the server. |
 | `deinit()` | Stop advertising, disconnect, tear down. Resets all char pointers to `nullptr`, `_connected` to false, `_export_active` to false, `_initialized` to false. Safe to call when not initialized. |
 | `set_disconnect_observer(cb)` | Register an optional, nullable disconnect observer. Invoked **first** inside `on_disconnect()` on the NimBLE host task, before the existing handling (advertising restart / `BleDisconnected` post). The orchestrator uses it to forward the disconnect to `OtaService` so an in-flight BLE OTA transfer aborts synchronously. `BleService` keeps sole ownership of the server's single disconnect slot — the observer is a fan-out, not an override. |
 
-In Portable mode the orchestrator drives the two-phase init so the
-`PortableWifiProvisioner` can co-register the provisioning service + DIS on the
-same server between phases (all GATT services must be registered before
-advertising). See
-[`portable_provisioner.md`](portable_provisioner.md).
+The orchestrator drives two-phase initialization. `BleService` registers Device
+Information through the shared `ble_device_information` helper; `WifiService`
+then attaches the provisioning service before advertising. Attached provisioning
+does not register another DIS. See
+[attached provisioning](wifi_service.md#attached-ble-provisioning).
 
 The same two-phase window co-registers the **OTA GATT service**: the orchestrator
-calls `OtaService::setup_ble()` between `portable_provisioner.attach()` and
+calls `OtaService::setup_ble()` between `wifi.attach_ble_provisioning()` and
 `start_advertising()`. On success it installs a disconnect observer via
 `set_disconnect_observer()` so a central disconnect aborts an in-flight transfer
-synchronously, and clears the observer on leave-Portable before `deinit()`. A
+synchronously, and clears the observer before `deinit()`. A
 failed `setup_ble()` is non-fatal (advertise without OTA). See
 [`ota_service.md`](ota_service.md) and
 [`orchestrator.md` → OTA](orchestrator.md#firmware-update-ota).
@@ -133,31 +135,29 @@ borrowed server exists before that point, so pointer presence is not readiness.
 sequenceDiagram
     participant Orch as Orchestrator
     participant BLE as BleService
-    participant Provisioner as Portable Provisioner
+    participant Provisioner as WifiService
     participant OTA as OtaService
-    Orch->>BLE: Initialize stack and register data service
-    Orch->>Provisioner: Attach provisioning and DIS
+    Orch->>BLE: Initialize stack and register data service and DIS
+    Orch->>Provisioner: Attach provisioning
     Orch->>OTA: Register OTA service
     Orch->>BLE: Start advertising
-    Note over Orch,BLE: Leaving Portable with a connected peer
-    Orch->>BLE: Notify disconnect reason and settle
+    Note over Orch,BLE: Connectivity ownership releases BLE
     Orch->>BLE: Clear OTA disconnect observer
     Orch->>OTA: Tear down BLE OTA
-    Orch->>Provisioner: Stop and release borrowed server
-    Orch->>BLE: Deinitialize before another mode uses server
+    Orch->>Provisioner: Detach provisioning callbacks
+    Orch->>BLE: Deinitialize the shared server
 ```
 
-Leaving Portable sends a disconnect notice and waits
-`BLE_MODE_CHANGE_NOTIFY_SETTLE_MS` (200 ms) while connected. This gives the
-fire-and-forget notification time to drain; it does not guarantee delivery.
-The mode change goes through `change_mode()` regardless of its UI or BLE origin.
-A BLE mode write skips its Config delta because teardown follows immediately.
-Shutdown uses its existing post-paint dwell for the same purpose.
+The orchestrator owns the three-second handoff debounce and the 60-second
+post-auto-lock connection window. `set_connectable(false)` suppresses advertising
+during return handoff. An explicit `release_ble` result is allowed 200 ms to drain
+before teardown. Shutdown uses its post-paint dwell for its disconnect notice.
+These waits do not guarantee notification delivery.
 
 ### Advertising
 
 The public [advertising contract](../go_ble_client.md#advertised-name) is shared
-by Portable BLE and Stationary provisioning.
+by data BLE and standalone provisioning.
 
 Implementation detail: the name is built by the shared
 `compute_ble_adv_name(serial, ...)` helper (declared in `go_ble.h`), which
@@ -166,9 +166,9 @@ caller builds the serial via `build_serial_number()` from `airgradient-common`.
 If the serial is null or shorter than four characters, the suffix falls back
 to `"0000"` so the name format stays stable.
 
-The same helper is used by `WifiService` so that **Stationary** standalone
+The same helper is used by `WifiService` so that standalone
 provisioning advertises the identical `AirGradient Go <last4>` name rather than
-the component default `"AirGradient"`. (In Portable, the attached provisioner
+the component default `"AirGradient"`. (Attached provisioning
 borrows the server `BleService` already advertises, so it inherits this name.)
 
 The 128-bit service UUID is placed in the advertising payload. The complete
@@ -176,18 +176,18 @@ local name goes in the scan response (the UUID plus AD flags consume 21 of the
 31-byte advertising payload, leaving insufficient room for the full name).
 The 19-character name fits comfortably in the 29-byte scan response budget.
 
-Advertising is single-connection: `on_connect()` calls `stop_advertising()`,
-`on_disconnect()` calls `start_advertising()`.
+Advertising is single-connection: connect stops advertising, and disconnect
+restarts it only while `_connectable` allows new connections.
 
-Portable mode uses a fixed **500 ms** advertising interval, configured via
+Data BLE uses a fixed **500 ms** advertising interval, configured via
 `AgBleServer::set_advertising_interval()` and retained across reconnects.
-Attached provisioning shares this interval; Stationary standalone provisioning
+Attached provisioning shares this interval; standalone provisioning
 uses the stack defaults.
 
-### Offline Broadcast Lifecycle
+### Sleep-Cycle Broadcast Lifecycle
 
 `GoApp::execute_fast_path()` encodes raw measurements and the latest battery
-percentage in the 9-byte v1 payload. It advertises the Offline service UUID
+percentage in the 9-byte v1 payload. It advertises the broadcast service UUID
 list and manufacturer data at a **50 ms** interval during synchronous display
 refresh, with no additional wait. The display's 10 ms BUSY-poll delays allow
 NimBLE to run. BLE stops and deinitializes before the final sleep decision,
@@ -197,7 +197,7 @@ Broadcasting is skipped when deep sleep is not expected, promotion is already
 required, a button press is latched, or a shutdown request is pending. Setup
 failures release BLE and allow display and sleep handling to continue. These
 public advertisements require no bond and contain no GPS data. See the
-[client guide](../go_ble_client.md#offline-measurement-broadcasts) for the payload
+[client guide](../go_ble_client.md#sleep-cycle-measurement-broadcasts) for the payload
 format, deduplication guidance, and listener command.
 
 ### Authentication
@@ -310,8 +310,7 @@ sequenceDiagram
 
 The callback's buffer copy runs on the NimBLE host task; retrieval, decoding,
 and side effects run on the orchestrator task. Commands and aiding requests have
-their own dispatch paths. A mode change that leaves Portable uses the disconnect
-notice and teardown flow instead of a Config delta. Persistence failure leaves
+their own dispatch paths. Persistence failure leaves
 active settings unchanged and produces a command error.
 
 ### CO2 Calibration Completion

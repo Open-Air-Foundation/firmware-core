@@ -19,7 +19,7 @@ This component owns:
 - Auto-connect (empty SSID): scan, intersect visible APs with saved
   networks, rank by RSSI, and fail over single-attempt across candidates
 - Explicit-SSID transient connect (never writes the store)
-- Async Wi-Fi scan (only valid while STA is disconnected)
+- Async Wi-Fi scan while STA is disconnected or has an IP
 - Soft-AP control with caller-provided SSID / password
 - Retained mDNS profiles with automatic STA-IP or explicit manual lifecycle
 - Static IP configuration as an alternative to DHCP
@@ -88,6 +88,18 @@ into typed callbacks, drive timers on behalf of the manager, and forward
 mode / scan / connect calls. Driver-side code never makes scheduling
 decisions.
 
+### Driver Lifetime and Scan Admission
+
+`initialize()` allocates the HAL driver idempotently. `set_mode(Off)` stops radio
+activity and mDNS but retains the driver. `deinitialize()` first sets Off and,
+only on success, releases HAL resources. The manager and its saved-network store
+remain available for a later initialize/connect cycle.
+
+`start_scan()` requires STA or AP+STA and permits either Disconnected or GotIp.
+It rejects association, DHCP acquisition, and internal auto-selection so a product
+scan cannot interrupt connection establishment. Results arrive asynchronously via
+`on_scan_complete`; scanning an established link does not require disconnecting.
+
 ## Usage
 
 ```cpp
@@ -124,6 +136,13 @@ overflow; re-adding an SSID refreshes its password and marks it newest):
 - `list_networks(out, max)` — copy SSIDs newest-first, returns the count
 - `has_saved_networks()` — true when at least one network is saved
 - `clear_networks()` — erase all (factory reset / reprovision)
+
+`select_saved_network(results, count, ssid)` selects the strongest visible saved
+SSID, breaking RSSI ties by newest saved entry. It copies into the caller's
+33-byte buffer and clears it if nothing matches; it is safe in a scan callback.
+`connect_saved_network(ssid, config)` looks up its stored password and connects
+without scanning again. Empty input is invalid; an absent saved SSID returns
+`NotFound`. These helpers do not persist new credentials.
 
 `connect()` resolves the SSID:
 
@@ -218,15 +237,14 @@ the top-level [tests runner](../../tests/README.md). They cover:
   manual disconnect survival, and mode-Off teardown
 - DHCP timeout policy (treated as `dhcp_failed`, non-retriable)
 - mode enforcement on `connect` / `start_scan` / `start_ap`
-- scan-only-while-disconnected enforcement
+- scan admission while disconnected or holding an IP; rejection during association, DHCP, or auto-selection
 - `set_mode` leaving STA emits `requested_by_user` and swallows the
   driver echo (no phantom retry in non-STA mode)
 - `status_snapshot` zeroes STA-only fields when disconnected
 
 Hardware-only behaviour (real STA association, AP DHCP, mDNS resolution,
-static IP application, power-save effects, NVS clear) is verified
-manually on a real ESP32; see `products/reference/main/test_wifi.cpp`
-for the runtime smoke test.
+static IP application, power-save effects, NVS clear) requires manual
+verification on an ESP32. Host tests cover manager policy through HAL mocks.
 
 ## Notes
 

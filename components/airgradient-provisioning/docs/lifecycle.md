@@ -71,7 +71,7 @@ instance. Contract:
 - `stop(false)` removes the session's HTTP routes but retains its listener.
   With `IdfHttpServer`, a subsequent `start()` using `WifiOnly` or `Both`
   registers portal routes on that listener without a bind/unbind cycle.
-  Go uses this reuse during transport switching. Keep `http_port` unchanged:
+  Keep `http_port` unchanged:
   the backend's `start()` is a no-op while running. Stop the listener explicitly
   before changing ports or when using a backend that cannot register live routes.
 - Repeated `BleOnly ↔ WifiOnly` round trips have been observed to
@@ -84,34 +84,32 @@ instance. Contract:
 
 ## Attached Transport
 
-`BleAttached` runs the same provisioning protocol (scan + credentials +
-status notifications) over a BLE server the product already initialised
-and advertises — for AirGradient Go, the bonded Portable data link. It
-reuses `BleOnly`'s transport wiring but changes the lifecycle so it does
-not fight the owning service for the shared server:
+`BleAttached` runs scan, credentials, and status over an initialized product-owned
+BLE server. Call `start_attached(wifi, ble, config, own_wifi_callbacks)` before the
+owner starts advertising; `config.transport` must be `BleAttached`.
 
-- `start_attached(wifi, ble, config)` registers the provisioning service
-  and DIS via `BleTransport::setup_on_server()` (no `init` /
-  `set_security` / advertising, no connect/disconnect callbacks), installs the
-  WifiManager result callbacks, and parks in `WaitingForCredentials`
-  without enabling the radio. `config.transport` must be `BleAttached`.
-- BLE scan/credential writes are forwarded to the **attached request
-  hook** (`set_attached_request_hook()`) instead of touching Wi-Fi on
-  the NimBLE task. The product marshals to its own task and drives the
-  manager via `request_scan()` / `submit_credentials()` after powering
-  the radio.
-- `reset_to_listening()` re-opens the session (`Connected →
-  WaitingForCredentials`) after the product's verify-then-drop.
-- `stop()` skips the post-connect hold and uses `BleTransport::detach()`
-  (clears char callbacks + cancels the page timer, **no** `deinit` — the
-  server belongs to the owner) and does not change the Wi-Fi mode.
+- Registration adds only the provisioning GATT service. Device Information,
+  security, advertising, and connection callbacks belong to the server owner.
+  It leaves Wi-Fi mode unchanged and enters `WaitingForCredentials`.
+- `own_wifi_callbacks` defaults to `true`: the manager installs its Wi-Fi result
+  callbacks and clears them on stop. With `false`, the product keeps those slots
+  and forwards results through `handle_wifi_connected()`,
+  `handle_wifi_disconnected()`, and `handle_scan_results()` when relevant to the
+  attached operation. Stopping the manager preserves product-owned callbacks.
+- BLE writes reach `set_attached_request_hook()` instead of performing Wi-Fi
+  work on the NimBLE task. The product marshals requests to its task, checks
+  admission, prepares the radio, and calls `request_scan()` or
+  `submit_credentials()`. `request_scan()` reports whether the scan actually
+  started, so the caller can report failure immediately.
+- `reset_to_listening()` permits another operation after success. The product
+  decides whether to retain or disconnect Wi-Fi; registration does not impose a
+  radio lifetime policy.
+- `stop()` skips the post-connect hold and uses `BleTransport::detach()` to clear
+  characteristic callbacks and cancel pagination. It does not deinitialize BLE
+  or change Wi-Fi mode. The owner must detach before destroying the server.
 
-Characteristic properties are unchanged (`READ_ENC` / `WRITE_ENC`); they
-are not raised to `AUTHEN` so other consumers (Just Works links) keep
-working. On a bonded MITM link, `ENC` already implies authenticated.
-
-The AirGradient Go product wiring lives in
-[`products/go/docs/portable_provisioner.md`](../../../products/go/docs/portable_provisioner.md).
+Characteristic properties remain `READ_ENC` / `WRITE_ENC`; products can add
+application admission checks for their required authentication and runtime policy.
 
 ## State Machine
 
@@ -129,8 +127,8 @@ stateDiagram-v2
 ```
 
 Connection attempts use `max_retry_count = 0` — a single STA attempt
-per credential submission. On failure, `ConnectFailed` fires within
-~6 seconds and the manager returns to `WaitingForCredentials` so the
+per credential submission. On terminal connection failure, `ConnectFailed` fires
+and the manager returns to `WaitingForCredentials` so the
 user can retry from either transport.
 
 ## Lifecycle Events
@@ -223,7 +221,7 @@ Wi-Fi mode under product control.
    `http.unregister_all()` — wipes all registered routes.
 7. For that HTTP instance, optionally calls `http.stop()` (default `true`;
    pass `false` to keep the server running for product routes).
-8. Detaches all WifiManager callbacks.
+8. Detaches the WifiManager callbacks owned by this session.
 9. Sets Wi-Fi mode to `Sta` — drops the AP (no-op for `BleOnly`),
    preserves any active STA association.
 10. Emits `Stopped`.

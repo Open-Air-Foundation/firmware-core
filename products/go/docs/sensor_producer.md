@@ -270,13 +270,13 @@ Pushes cached temp/hum compensation to the SGP41 driver (if available),
 then calls `start_measures(1, TvocNox)` and caches the result in
 `_last_tvoc_nox`. Missed ticks are skipped, not replayed.
 
-#### Offline (Fast Path)
+#### Timer-Wake Fast Path
 
-The Offline timer fast path uses `SensorManager` directly. GoApp schedules
+The timer-wake fast path uses `SensorManager` directly. GoApp schedules
 conditioning and two raw gas reads (first discarded), turns the heater off,
 then reads `PM | Other` once. Raw ticks are retained in the raw fields and
-copied into index fields for display and storage, preserving Offline's
-placeholder behavior. Failed readings remain invalid. See
+copied into index fields as placeholders for display and storage; the continuous
+index algorithm does not run on this path. Failed readings remain invalid. See
 [Fast-Path Boot](hardware_init.md#fast-path-boot-goappexecute_fast_path).
 
 ### Orchestrator Signalling

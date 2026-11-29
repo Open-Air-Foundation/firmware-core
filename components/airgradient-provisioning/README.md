@@ -86,10 +86,8 @@ if (!manager.start(wifi, ble, http, config)) { return; }
 manager.stop();
 ```
 
-For a complete integration, see the reference product's
-[provisioning smoke test](../../products/reference/main/test_provisioning.cpp).
-Go's [portable provisioner](../../products/go/docs/portable_provisioner.md)
-shows attached-session policy.
+For an existing BLE server, use the [attached transport](docs/lifecycle.md#attached-transport).
+The caller retains server ownership and can also retain Wi-Fi result callbacks.
 
 ## Documentation
 
