@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "b53aabd",
+  "rev": "787be50",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -25,8 +25,8 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode, then disconnect USB.",
-          "expected_result": "Portable mode is selected and USB is disconnected."
+          "action": "Stop tracking if active, then disconnect USB.",
+          "expected_result": "Tracking is stopped and USB is disconnected."
         },
         {
           "action": "Hold Power until Powered off is fully displayed, release Power, and wait 10 seconds.",
@@ -112,7 +112,7 @@
           "expected_result": "Getting Started is displayed and live logs are available."
         },
         {
-          "action": "Leave Getting Started open without touching the controls. Capture logs for up to five minutes from when logging resumes after reset.",
+          "action": "Leave Getting Started open without touching the controls. Capture logs for up to 11 minutes from when logging resumes after reset.",
           "expected_result": "At least two new MeasuresAGo sensor snapshots appear while Getting Started remains displayed.",
           "evidence": [
             "Save the log excerpt containing both snapshots and a photo of Getting Started."
@@ -211,10 +211,16 @@
         "V1",
         "V2"
       ],
-      "setup": [],
+      "setup": [
+        "Go has saved credentials for an available Wi-Fi network."
+      ],
       "steps": [
         {
-          "action": "Select Portable mode. Record Settings > Display & Touch > Auto Lock, then set it to Off.",
+          "action": "Record Main Menu > Wi-Fi. Stop tracking if active and select Wi-Fi On. Allow 30 seconds for connection.",
+          "expected_result": "The original Wi-Fi choice is recorded and connected Wi-Fi is visible, keeping Go awake when locked."
+        },
+        {
+          "action": "Stop tracking if active. Record Settings > Display & Touch > Auto Lock, then set it to Off.",
           "expected_result": "The original Auto Lock setting is recorded."
         },
         {
@@ -232,7 +238,8 @@
       ],
       "cleanup": [
         "Restore the recorded Auto Lock setting, including after interruption.",
-        "Confirm the restored choice and return Home. Record any restoration failure."
+        "Confirm the restored choice and return Home. Record any restoration failure.",
+        "Restore the recorded Wi-Fi choice after other settings, including after interruption."
       ],
       "references": [
         "products/go/docs/ui_manager.md",
@@ -254,7 +261,7 @@
       "setup": [],
       "steps": [
         {
-          "action": "Select Portable mode. Record Settings > Display & Touch > Auto Lock, set it to Off, and return Home unlocked.",
+          "action": "Stop tracking if active. Record Settings > Display & Touch > Auto Lock, set it to Off, and return Home unlocked.",
           "expected_result": "The original Auto Lock setting is recorded and Home is unlocked."
         },
         {
@@ -297,7 +304,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record Settings > Display & Touch > Auto Lock and set it to Off. Connect USB, return Home unlocked and watch for the charging bolt for up to 20 seconds.",
+          "action": "Stop tracking if active. Record Settings > Display & Touch > Auto Lock and set it to Off. Connect USB, return Home unlocked and watch for the charging bolt for up to 20 seconds.",
           "expected_result": "The original Auto Lock setting is recorded. Home is unlocked with the charging bolt visible."
         },
         {
@@ -339,8 +346,8 @@
       "setup": [],
       "steps": [
         {
-          "action": "Select Portable mode.",
-          "expected_result": "Portable mode is selected."
+          "action": "Stop tracking if active and unlock Home.",
+          "expected_result": "Home is unlocked with tracking stopped."
         },
         {
           "action": "Open Main Menu > Settings > Operations > Buzzer.",
@@ -372,8 +379,8 @@
       "setup": [],
       "steps": [
         {
-          "action": "Select Portable mode.",
-          "expected_result": "Portable mode is selected."
+          "action": "Stop tracking if active and unlock Home.",
+          "expected_result": "Home is unlocked with tracking stopped."
         },
         {
           "action": "Open Main Menu > Settings > Operations > Buzzer.",
@@ -406,7 +413,7 @@
       "setup": [],
       "steps": [
         {
-          "action": "Select Portable mode. Open Main Menu > Settings > Display & Touch and inspect the menu.",
+          "action": "Stop tracking if active. Open Main Menu > Settings > Display & Touch and inspect the menu.",
           "expected_result": "All rows are readable without clipping or overlap. V1 ends with Touch LED. V2 ends with LED Brightness and has no Touch LED row."
         },
         {
@@ -501,15 +508,19 @@
         "V2"
       ],
       "setup": [
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval. Record Temperature Unit under Settings > Display & Touch.",
+          "action": "Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "expected_result": "The original Auto Lock choice is recorded."
+        },
+        {
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Temperature Unit under Settings > Display & Touch.",
           "expected_result": "Both original values are recorded."
         },
         {
-          "action": "Set the measurement interval to 5 minutes. Return Home and allow up to six minutes for a numeric temperature reading.",
+          "action": "Set the Idle Interval to 5 minutes. Return Home and allow up to six minutes for a numeric temperature reading.",
           "expected_result": "Home displays temperature in the recorded unit, with readable values and no clipping."
         },
         {
@@ -525,12 +536,14 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded Temperature Unit and measurement interval, including after interruption.",
-        "Return Home and confirm the original unit is displayed. Record any restoration failure."
+        "Restore the recorded Temperature Unit and Idle Interval, including after interruption.",
+        "Return Home and confirm the original unit is displayed. Record any restoration failure.",
+        "Restore the recorded Auto Lock choice, including after interruption."
       ],
       "references": [
         "products/go/docs/settings.md",
-        "products/go/docs/display_service.md"
+        "products/go/docs/display_service.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
@@ -546,7 +559,7 @@
       "setup": [],
       "steps": [
         {
-          "action": "Select Portable mode. Open Settings > Display & Touch > Altitude Unit and record the current unit.",
+          "action": "Stop tracking if active. Open Settings > Display & Touch > Altitude Unit and record the current unit.",
           "expected_result": "The current unit, m or ft, is identified."
         },
         {
@@ -587,7 +600,7 @@
       "setup": [],
       "steps": [
         {
-          "action": "Select Portable mode. Open Settings > Display & Touch > PM Display and record the current choice.",
+          "action": "Stop tracking if active. Open Settings > Display & Touch > PM Display and record the current choice.",
           "expected_result": "The current choice, ug/m3 or USAQI, is identified."
         },
         {
@@ -630,7 +643,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Open Settings > Display & Touch > Auto Lock and record the current choice.",
+          "action": "Stop tracking if active. Open Settings > Display & Touch > Auto Lock and record the current choice.",
           "expected_result": "The original Auto Lock setting is recorded."
         },
         {
@@ -680,7 +693,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Open Settings > Display & Touch and record the choices in LED Indicator and LED Brightness. Set LED Indicator to AQI.",
+          "action": "Stop tracking if active. Open Settings > Display & Touch and record the choices in LED Indicator and LED Brightness. Set LED Indicator to AQI.",
           "expected_result": "Both original settings are recorded and LED Indicator shows AQI."
         },
         {
@@ -696,7 +709,7 @@
           "expected_result": "The selected level differs from the original setting and the rear LEDs are illuminated."
         },
         {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home with a numeric PM2.5 reading. Inspect the rear LEDs and reopen LED Brightness.",
+          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home with a numeric PM2.5 reading. Unlock Home if locked. Inspect the rear LEDs and reopen LED Brightness.",
           "expected_result": "The selected level persists in the menu, and the rear LEDs return to that brightness after startup."
         }
       ],
@@ -723,11 +736,15 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record Measurement Interval under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch.",
+          "action": "Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "expected_result": "The original Auto Lock choice is recorded."
+        },
+        {
+          "action": "Stop tracking if active. Record Idle Interval under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch.",
           "expected_result": "All three original settings are recorded."
         },
         {
-          "action": "Set Measurement Interval to 10 seconds, LED Brightness to Mid and LED Indicator to AQI. Return Home and allow up to five minutes for numeric PM2.5 and CO2 readings.",
+          "action": "Set Idle Interval to 10 seconds, LED Brightness to Mid and LED Indicator to AQI. Return Home and allow up to five minutes for numeric PM2.5 and CO2 readings.",
           "expected_result": "Both readings are numeric and the rear LEDs are illuminated."
         },
         {
@@ -739,13 +756,14 @@
           "expected_result": "All five rear LEDs on V1 or all four on V2 show the same color for the current CO2 reading: green at 0–800 ppm, yellow at 801–1000, orange at 1001–1500, red at 1501–2000, purple at 2001–3000, or brown at 3001–10000."
         },
         {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home with a numeric CO2 reading. Inspect the rear LEDs, then reopen LED Indicator and LED Brightness.",
+          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home with a numeric CO2 reading. Unlock Home if locked. Inspect the rear LEDs, then reopen LED Indicator and LED Brightness.",
           "expected_result": "The rear LEDs resume the color for the current CO2 reading. CO2 and Mid remain selected, with readable menu labels and highlighting."
         }
       ],
       "cleanup": [
-        "Restore the recorded measurement interval, LED Indicator and LED Brightness, including after interruption.",
-        "Confirm the restored choices and return Home. Record any restoration failure."
+        "Restore the recorded Idle Interval, LED Indicator and LED Brightness, including after interruption.",
+        "Confirm the restored choices and return Home. Record any restoration failure.",
+        "Restore the recorded Auto Lock choice, including after interruption."
       ],
       "references": [
         "products/go/docs/ui_manager.md",
@@ -763,11 +781,16 @@
         "V1"
       ],
       "setup": [
-        "A dim room."
+        "A dim room.",
+        "Go has saved credentials for an available Wi-Fi network."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Open Settings > Display & Touch > Touch LED and record the current choice.",
+          "action": "Record Main Menu > Wi-Fi. Stop tracking if active and select Wi-Fi On. Allow 30 seconds for connection.",
+          "expected_result": "The original Wi-Fi choice is recorded and connected Wi-Fi is visible, keeping Go awake when locked."
+        },
+        {
+          "action": "Stop tracking if active. Open Settings > Display & Touch > Touch LED and record the current choice.",
           "expected_result": "The original Touch LED setting is recorded."
         },
         {
@@ -785,7 +808,8 @@
       ],
       "cleanup": [
         "Restore the recorded Touch LED setting, including after interruption.",
-        "Confirm the restored choice and return Home. Record any restoration failure."
+        "Confirm the restored choice and return Home. Record any restoration failure.",
+        "Restore the recorded Wi-Fi choice after other settings, including after interruption."
       ],
       "references": [
         "products/go/docs/led_service.md"
@@ -807,7 +831,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Open Settings > Operations > Buzzer, record the current choice, then select On.",
+          "action": "Stop tracking if active. Open Settings > Operations > Buzzer, record the current choice, then select On.",
           "expected_result": "Buzzer is set to On."
         },
         {
@@ -847,7 +871,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record Buzzer under Settings > Operations and LED Brightness under Settings > Display & Touch. Set both to Off.",
+          "action": "Stop tracking if active. Record Buzzer under Settings > Operations and LED Brightness under Settings > Display & Touch. Set both to Off.",
           "expected_result": "Both settings show Off, and the rear LEDs are dark."
         },
         {
@@ -887,11 +911,15 @@
       "setup": [
         "Home shows battery charge above 5% and at most 95%.",
         "A USB power source.",
-        "The saved Portable measurement interval is not a custom value."
+        "The saved Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval, then set it to 10 seconds. Disconnect USB and return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings.",
+          "action": "Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "expected_result": "The original Auto Lock choice is recorded."
+        },
+        {
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval), then set it to 10 seconds. Disconnect USB and return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings.",
           "expected_result": "Home shows readings and a battery icon without a charging bolt."
         },
         {
@@ -904,10 +932,12 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded Portable measurement interval and confirm its selection, including after interruption. Disconnect USB and return Home. Record any restoration failure."
+        "Restore the recorded Idle Interval and confirm its selection, including after interruption. Disconnect USB and return Home. Record any restoration failure.",
+        "Restore the recorded Auto Lock choice, including after interruption."
       ],
       "references": [
-        "products/go/docs/power_management.md"
+        "products/go/docs/power_management.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
@@ -923,11 +953,15 @@
       "setup": [
         "Home shows battery charge above 5% and at most 95%.",
         "A USB power source.",
-        "The saved Portable measurement interval is not a custom value."
+        "The saved Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval, then set it to 10 seconds. Connect USB and return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings and the charging bolt.",
+          "action": "Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "expected_result": "The original Auto Lock choice is recorded."
+        },
+        {
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval), then set it to 10 seconds. Connect USB and return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings and the charging bolt.",
           "expected_result": "Home shows readings and the charging bolt."
         },
         {
@@ -940,10 +974,12 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded Portable measurement interval and confirm its selection, including after interruption. Disconnect USB and return Home. Record any restoration failure."
+        "Restore the recorded Idle Interval and confirm its selection, including after interruption. Disconnect USB and return Home. Record any restoration failure.",
+        "Restore the recorded Auto Lock choice, including after interruption."
       ],
       "references": [
-        "products/go/docs/power_management.md"
+        "products/go/docs/power_management.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
@@ -962,7 +998,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Disconnect USB. Hold Power until Powered off is fully displayed, release Power and wait 10 seconds.",
+          "action": "Stop tracking if active. Disconnect USB. Hold Power until Powered off is fully displayed, release Power and wait 10 seconds.",
           "expected_result": "Powered off remains displayed; Go does not restart by itself."
         },
         {
@@ -997,7 +1033,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Disconnect USB. Hold Power until Powered off is fully displayed, release Power and wait 10 seconds.",
+          "action": "Stop tracking if active. Disconnect USB. Hold Power until Powered off is fully displayed, release Power and wait 10 seconds.",
           "expected_result": "Powered off remains displayed; Go does not restart by itself."
         },
         {
@@ -1063,7 +1099,7 @@
       ],
       "steps": [
         {
-          "action": "Keep the USB connection in place. Select Portable mode, open the AirGradient logging tool and return Home.",
+          "action": "Keep the USB connection in place. Stop tracking if active, open the AirGradient logging tool and return Home.",
           "expected_result": "Home and device logs are visible."
         },
         {
@@ -1092,7 +1128,7 @@
       "setup": [],
       "steps": [
         {
-          "action": "Select Portable mode. Disconnect USB and return Home.",
+          "action": "Stop tracking if active. Disconnect USB and return Home.",
           "expected_result": "Home is displayed with USB disconnected."
         },
         {
@@ -1126,7 +1162,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Connect USB and return Home. Observe for up to 10 seconds.",
+          "action": "Stop tracking if active. Connect USB and return Home. Observe for up to 10 seconds.",
           "expected_result": "Home shows a charging bolt or external-power plug icon."
         },
         {
@@ -1160,19 +1196,19 @@
         "V2"
       ],
       "setup": [
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval. Record Auto Lock under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Display & Touch.",
           "expected_result": "Both original settings are recorded."
         },
         {
-          "action": "Set Auto Lock to Off and the measurement interval to 10 seconds. Allow five minutes for warmup, then one minute to collect history.",
+          "action": "Set Auto Lock to Off and the Idle Interval to 10 seconds. Allow five minutes for warmup, then one minute to collect history.",
           "expected_result": "Recent measurements are available for the charts."
         },
         {
-          "action": "Set the measurement interval to 5 minutes and return Home. Tap right (Down) to browse each chart, letting each refresh finish.",
+          "action": "Set the Idle Interval to 5 minutes and return Home. Tap right (Down) to browse each chart, letting each refresh finish.",
           "expected_result": "PM2.5, CO2, Temperature, Humidity, TVOC, NOx, Pressure and Altitude appear before returning to the overview. Each chart's name, value, applicable unit, Min/Max and plot are readable without clipping, overlap or leftover content."
         },
         {
@@ -1181,7 +1217,7 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded measurement interval and Auto Lock, including after interruption.",
+        "Restore the recorded Idle Interval and Auto Lock, including after interruption.",
         "Return Home. Record any restoration failure."
       ],
       "references": [
@@ -1200,15 +1236,15 @@
         "V2"
       ],
       "setup": [
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval. Record Auto Lock and Pinned Chart under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock and Pinned Chart under Settings > Display & Touch.",
           "expected_result": "All three original settings are recorded."
         },
         {
-          "action": "Set Auto Lock to Off, the measurement interval to 10 seconds and Pinned Chart to CO2. Allow five minutes for warmup, then one minute to collect history. Return Home and browse to CO2 using the left/right touch controls.",
+          "action": "Set Auto Lock to Off, the Idle Interval to 10 seconds and Pinned Chart to CO2. Allow five minutes for warmup, then one minute to collect history. Return Home and browse to CO2 using the left/right touch controls.",
           "expected_result": "The CO2 chart displays a readable header, Min/Max and plot."
         },
         {
@@ -1225,7 +1261,7 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded measurement interval, Auto Lock and Pinned Chart, including after interruption.",
+        "Restore the recorded Idle Interval, Auto Lock and Pinned Chart, including after interruption.",
         "Confirm the restored choices and return Home. Record any restoration failure."
       ],
       "references": [
@@ -1247,7 +1283,7 @@
       "setup": [],
       "steps": [
         {
-          "action": "Select Portable mode. Open Settings > Display & Touch > Pinned Chart and record the current choice.",
+          "action": "Stop tracking if active. Open Settings > Display & Touch > Pinned Chart and record the current choice.",
           "expected_result": "The original Pinned Chart setting is recorded."
         },
         {
@@ -1278,19 +1314,19 @@
         "V2"
       ],
       "setup": [
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval. Record Auto Lock and Temperature Unit under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock and Temperature Unit under Settings > Display & Touch.",
           "expected_result": "All three original settings are recorded."
         },
         {
-          "action": "Set Auto Lock to Off and the measurement interval to 10 seconds. Allow five minutes for warmup, then one minute to collect history.",
+          "action": "Set Auto Lock to Off and the Idle Interval to 10 seconds. Allow five minutes for warmup, then one minute to collect history.",
           "expected_result": "Recent measurements are available for the chart."
         },
         {
-          "action": "Set the measurement interval to 5 minutes. Return Home and browse to Temperature using the left/right touch controls.",
+          "action": "Set the Idle Interval to 5 minutes. Return Home and browse to Temperature using the left/right touch controls.",
           "expected_result": "The chart shows a plot, with the header and Min/Max displaying numeric values in the recorded unit, °C or °F."
         },
         {
@@ -1299,17 +1335,18 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded measurement interval, Auto Lock and Temperature Unit, including after interruption.",
+        "Restore the recorded Idle Interval, Auto Lock and Temperature Unit, including after interruption.",
         "Confirm the restored choices and return Home. Record any restoration failure."
       ],
       "references": [
-        "products/go/docs/display_service.md"
+        "products/go/docs/display_service.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
       "id": "go.display.interval-layout",
       "title": "Interval changes redraw Home and chart hints cleanly",
-      "objective": "Verify that changing the measurement interval updates Home rows and pinned-chart hints without leftover content.",
+      "objective": "Verify that changing the Idle Interval updates Home rows and pinned-chart hints without leftover content.",
       "category": "Measurements",
       "sub_category": "Charts",
       "applicability": [
@@ -1317,19 +1354,19 @@
         "V2"
       ],
       "setup": [
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval. Record Auto Lock and Pinned Chart under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock and Pinned Chart under Settings > Display & Touch.",
           "expected_result": "All three original settings are recorded."
         },
         {
-          "action": "Set Auto Lock to Off, Pinned Chart to None and the measurement interval to 5 minutes. Return Home.",
+          "action": "Set Auto Lock to Off, Pinned Chart to None and the Idle Interval to 5 minutes. Return Home.",
           "expected_result": "Temperature/humidity, TVOC/NOx and pressure/altitude appear below PM2.5 and CO2. No chart or chart hint appears."
         },
         {
-          "action": "Set the measurement interval to 60 seconds and return Home. Lock, then unlock with short Power presses, inspecting each completed refresh.",
+          "action": "Set the Idle Interval to 60 seconds and return Home. Lock, then unlock with short Power presses, inspecting each completed refresh.",
           "expected_result": "Temperature/humidity disappear and the remaining rows move up. “Pin a chart here” appears centered in the bottom row in both lock states, without clipping or leftover values."
         },
         {
@@ -1337,7 +1374,7 @@
           "expected_result": "Browsing skips Temperature and Humidity. The hint disappears during browsing and returns on the overview without leftover content."
         },
         {
-          "action": "Select Temperature as Pinned Chart. Inspect Home with a 60-second measurement interval while locked and unlocked, then change it to 5 minutes and inspect again. Repeat with Humidity.",
+          "action": "Select Temperature as Pinned Chart. Inspect Home with a 60-second Idle Interval while locked and unlocked, then change it to 5 minutes and inspect again. Repeat with Humidity.",
           "expected_result": "At 60 seconds, “Not available” appears centered instead of the chart in both lock states. At 5 minutes, the hint disappears and the temperature/humidity row and pinned chart area return cleanly. The plot may be empty until history is available."
         },
         {
@@ -1346,7 +1383,7 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded measurement interval, Auto Lock and Pinned Chart, including after interruption.",
+        "Restore the recorded Idle Interval, Auto Lock and Pinned Chart, including after interruption.",
         "Confirm the restored choices and return Home. Record any restoration failure."
       ],
       "references": [
@@ -1371,11 +1408,11 @@
       ],
       "steps": [
         {
-          "action": "Select Stationary mode. Read the serial from Settings > About Device. Record Local Server under Settings > Operations, then select Enable. Return Home and allow up to 30 seconds for connection.",
-          "expected_result": "Home shows the connected Wi-Fi icon and the serial is recorded. Local Server is enabled."
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Read the serial from Settings > About Device. Record Home Assistant under Settings > Operations, then select On. Return Home and allow up to 30 seconds for connection. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
+          "expected_result": "Home shows the connected Wi-Fi icon and the serial is recorded. Home Assistant is enabled."
         },
         {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Save measurementInterval, configurationControl, and the complete corrections.temperature and corrections.humidity entries.",
+          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Save idleInterval, configurationControl, and the complete corrections.temperature and corrections.humidity entries.",
           "expected_result": "The original interval, configuration control and both correction entries are saved before any changes."
         },
         {
@@ -1383,7 +1420,7 @@
           "expected_result": "configurationControl becomes local, preventing cloud settings from replacing the test inputs."
         },
         {
-          "action": "Send PUT at the same URL with the same headers and raw JSON body {\"measurementInterval\":300}. Return to the Home overview and allow up to six minutes for numeric temperature and humidity readings. Photograph both fields.",
+          "action": "Send PUT at the same URL with the same headers and raw JSON body {\"idleInterval\":300}. Return to the Home overview and allow up to six minutes for numeric temperature and humidity readings. Photograph both fields.",
           "expected_result": "Temperature and humidity both show readable numeric values, providing the display baseline."
         },
         {
@@ -1402,9 +1439,11 @@
         }
       ],
       "cleanup": [
-        "Including after interruption, use PUT at the same URL with No Auth and Content-Type: application/json to restore the saved temperature and humidity correction entries and measurementInterval. Include only temperature and humidity inside corrections; leave pm25 out of the request.",
+        "Before cleanup requests, keep Wi-Fi On, tracking stopped, BLE disconnected and Home manually locked; allow 30 seconds for local access.",
+        "Including after interruption, use PUT at the same URL with No Auth and Content-Type: application/json to restore the saved temperature and humidity correction entries and idleInterval. Include only temperature and humidity inside corrections; leave pm25 out of the request.",
         "Restore configurationControl last using its saved value. Poll GET config every two seconds for up to 10 seconds to confirm each restoration. Restore only values captured before mutation; record any missing baseline or restoration failure. Return Home.",
-        "After API cleanup, restore the recorded Local Server setting under Settings > Operations, including after interruption; record any restoration failure."
+        "After API cleanup, restore the recorded Home Assistant setting under Settings > Operations, including after interruption; record any restoration failure.",
+        "After API and Home Assistant restoration, restore the recorded Wi-Fi choice, including after interruption; record any failure."
       ],
       "references": [
         "products/go/docs/display_service.md",
@@ -1426,15 +1465,20 @@
         "A USB data cable.",
         "A computer with access to the AirGradient logging tool.",
         "A quiet environment where the PM fan can be heard.",
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The Idle Interval is not a custom value.",
+        "Go has saved credentials for an available Wi-Fi network."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval. Connect USB and open the AirGradient logging tool.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "expected_result": "The original Auto Lock choice is recorded. The original Wi-Fi choice is recorded and Home shows connected Wi-Fi."
+        },
+        {
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Connect USB and open the AirGradient logging tool.",
           "expected_result": "The original interval is recorded and device logs are visible."
         },
         {
-          "action": "Set the measurement interval to 30 seconds and return Home. Keep the device still and allow five minutes for warmup.",
+          "action": "Set the Idle Interval to 30 seconds and return Home. Keep the device still and allow five minutes for warmup.",
           "expected_result": "MeasuresAGo entries contain numeric PM1, PM2.5 and PM10 readings."
         },
         {
@@ -1446,13 +1490,16 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded measurement interval, including after interruption.",
+        "Restore the recorded Idle Interval, including after interruption.",
         "Confirm the restored choice and return Home. Record any restoration failure.",
-        "Save the relevant logs and disconnect the logging tool."
+        "Save the relevant logs and disconnect the logging tool.",
+        "Restore the recorded Auto Lock choice, including after interruption.",
+        "Restore the recorded Wi-Fi choice after the other settings, including after interruption."
       ],
       "references": [
         "products/go/docs/sensor_producer.md",
-        "products/go/docs/power_management.md"
+        "products/go/docs/power_management.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
@@ -1468,15 +1515,16 @@
         "A USB data cable.",
         "A computer with access to the AirGradient logging tool.",
         "A quiet environment where the beep and PM fan can be heard.",
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The Idle Interval is not a custom value.",
+        "Go has saved credentials for an available Wi-Fi network."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval. Record Buzzer under Settings > Operations, and Auto Lock under Settings > Display & Touch. Connect USB and open the AirGradient logging tool.",
-          "expected_result": "All three original settings are recorded and device logs are visible."
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Buzzer under Settings > Operations, and Auto Lock under Settings > Display & Touch. Connect USB and open the AirGradient logging tool.",
+          "expected_result": "All three original settings are recorded and device logs are visible. The original Wi-Fi choice is recorded and Home shows connected Wi-Fi."
         },
         {
-          "action": "Set the measurement interval to 60 seconds, Auto Lock to Off and Buzzer to On. Return Home and allow five minutes for warmup.",
+          "action": "Set the Idle Interval to 60 seconds, Auto Lock to Off and Buzzer to On. Return Home and allow five minutes for warmup.",
           "expected_result": "Home displays measurements."
         },
         {
@@ -1493,13 +1541,15 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded measurement interval, Auto Lock and Buzzer, including after interruption.",
+        "Restore the recorded Idle Interval, Auto Lock and Buzzer, including after interruption.",
         "Confirm the restored choices and return Home. Record any restoration failure.",
-        "Save the relevant logs and disconnect the logging tool."
+        "Save the relevant logs and disconnect the logging tool.",
+        "Restore the recorded Wi-Fi choice after the other settings, including after interruption."
       ],
       "references": [
         "products/go/docs/accel_service.md",
-        "products/go/docs/sensor_producer.md"
+        "products/go/docs/sensor_producer.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
@@ -1515,15 +1565,16 @@
         "A USB data cable.",
         "A computer with access to the AirGradient logging tool.",
         "A quiet environment where the PM fan can be heard.",
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The Idle Interval is not a custom value.",
+        "Go has saved credentials for an available Wi-Fi network."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval. Record Auto Lock under Settings > Display & Touch. Connect USB and open the AirGradient logging tool.",
-          "expected_result": "Both original settings are recorded and device logs are visible."
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Display & Touch. Connect USB and open the AirGradient logging tool.",
+          "expected_result": "Both original settings are recorded and device logs are visible. The original Wi-Fi choice is recorded and Home shows connected Wi-Fi."
         },
         {
-          "action": "Set the measurement interval to 60 seconds and Auto Lock to Off. Return Home and allow five minutes for warmup.",
+          "action": "Set the Idle Interval to 60 seconds and Auto Lock to Off. Return Home and allow five minutes for warmup.",
           "expected_result": "Home displays measurements."
         },
         {
@@ -1536,13 +1587,15 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded measurement interval and Auto Lock, including after interruption.",
+        "Restore the recorded Idle Interval and Auto Lock, including after interruption.",
         "Confirm the restored choices and return Home. Record any restoration failure.",
-        "Save the relevant logs and disconnect the logging tool."
+        "Save the relevant logs and disconnect the logging tool.",
+        "Restore the recorded Wi-Fi choice after the other settings, including after interruption."
       ],
       "references": [
         "products/go/docs/accel_service.md",
-        "products/go/docs/sensor_producer.md"
+        "products/go/docs/sensor_producer.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
@@ -1561,7 +1614,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record Buzzer under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch. On V1, also record Touch LED. Set LED Indicator to CO2 and LED Brightness to Mid.",
+          "action": "Stop tracking if active. Record Buzzer under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch. On V1, also record Touch LED. Set LED Indicator to CO2 and LED Brightness to Mid.",
           "expected_result": "The original settings are recorded: four on V1, three on V2. CO2 and Mid are selected."
         },
         {
@@ -1615,7 +1668,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record GPS under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record GPS under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch.",
           "expected_result": "All three original settings are recorded."
         },
         {
@@ -1657,7 +1710,7 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record Buzzer under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Buzzer under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch.",
           "expected_result": "All three original settings are recorded."
         },
         {
@@ -1694,7 +1747,7 @@
       "id": "go.ble.first-pair",
       "title": "First Bluetooth pairing completes onboarding",
       "objective": "Verify passkey pairing opens Home and onboarding remains complete after restarting.",
-      "category": "Portable BLE",
+      "category": "Bluetooth",
       "sub_category": "Pairing",
       "applicability": [
         "V1",
@@ -1740,7 +1793,7 @@
       "id": "go.ble.wrong-passkey",
       "title": "A wrong Bluetooth passkey leaves onboarding incomplete",
       "objective": "Verify incorrect pairing is rejected and Getting Started remains after restarting.",
-      "category": "Portable BLE",
+      "category": "Bluetooth",
       "sub_category": "Pairing",
       "applicability": [
         "V1",
@@ -1784,9 +1837,9 @@
     },
     {
       "id": "go.ble.bond-reconnect",
-      "title": "Portable mode and its Bluetooth bond survive a power cycle",
-      "objective": "Verify Portable remains selected after restart, the same phone reconnects and reads protected data without another passkey, and the BLE icon and advertising reflect connection changes.",
-      "category": "Portable BLE",
+      "title": "Bluetooth pairing survives a power cycle",
+      "objective": "Verify that a previously paired phone reconnects after power cycling without another passkey and that the BLE icon redraws cleanly.",
+      "category": "Bluetooth",
       "sub_category": "Pairing",
       "applicability": [
         "V1",
@@ -1797,8 +1850,8 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Read the serial from About Device, then return Home.",
-          "expected_result": "The device is in Portable mode and its serial is identified."
+          "action": "Stop tracking if active. Record Auto Lock under Settings > Display & Touch and set it to Off. Read the serial from About Device, then return Home unlocked.",
+          "expected_result": "The serial and original Auto Lock choice are recorded."
         },
         {
           "action": "Disconnect any BLE client and observe Home for up to 30 seconds.",
@@ -1809,8 +1862,8 @@
           "expected_result": "The serial matches the Go. Pairing completes if needed, and the read succeeds."
         },
         {
-          "action": "Disconnect in nRF Connect without deleting the bond. Disconnect USB. Hold Power until Powered off is fully displayed, release it, and wait ten seconds. Press and release Power; allow up to five minutes for Home. Open Main Menu > Operating Mode, inspect the selected mode, then return Home without changing it.",
-          "expected_result": "Home returns and Portable remains selected."
+          "action": "Disconnect in nRF Connect without deleting the bond. Disconnect USB. Hold Power until Powered off is fully displayed, release it, and wait ten seconds. Press and release Power; allow up to five minutes for Home, then unlock it.",
+          "expected_result": "Home returns and can be unlocked."
         },
         {
           "action": "Scan for up to 30 seconds and reconnect to the same Go. Read Serial Number String (0x2A25) in Device Information (0x180A) within 30 seconds of connecting. Keep the connection open for another 30 seconds.",
@@ -1822,7 +1875,8 @@
         }
       ],
       "cleanup": [
-        "Disconnect in nRF Connect, leave the bond intact, and return Home, including after interruption."
+        "Disconnect in nRF Connect, leave the bond intact, and return Home, including after interruption.",
+        "Restore the recorded Auto Lock setting, including after interruption."
       ],
       "references": [
         "products/go/docs/ble_service.md",
@@ -1842,16 +1896,16 @@
       ],
       "setup": [
         "Tracking is idle.",
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The saved Idle and Tracking intervals are fixed menu choices."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval, then set it to 10 seconds. Return Home and allow up to five minutes for numeric PM2.5 and CO2 readings.",
-          "expected_result": "The original interval is recorded and Home displays measurements."
+          "action": "Record Settings > Operations > Idle int. and Tracking int., plus GPS. Record Auto Lock under Display & Touch. Set Idle Interval to 5 minutes, Tracking Interval to 10 seconds, GPS to Always Off and Auto Lock to Off. Return Home and allow up to six minutes for readings.",
+          "expected_result": "Both interval rows are readable and independently selected. Home shows temperature and humidity while idle."
         },
         {
           "action": "Select Main Menu > Start Tracking. Watch the message and Home through the completed refresh, allowing up to 10 seconds from selection.",
-          "expected_result": "The tracking-start message and session ID are readable. Home shows a clear recording dot without overlapping nearby icons."
+          "expected_result": "The tracking-start message and session ID are readable. Home shows a clear recording dot without overlapping nearby icons. Home uses the short-interval layout, without temperature or humidity rows."
         },
         {
           "action": "Open Main Menu > Tracking > Status. Inspect the completed refresh, allowing up to 10 seconds from opening Status.",
@@ -1875,12 +1929,12 @@
         },
         {
           "action": "Select Stop Tracking. Watch the stop message and Home through the completed refresh, then open Main Menu. Allow up to 10 seconds for each screen refresh.",
-          "expected_result": "The tracking-stop message is readable. The recording dot clears without leftover pixels, and Start Tracking replaces Tracking without a blank row or leftover text."
+          "expected_result": "The tracking-stop message is readable. The recording dot clears without leftover pixels, and Start Tracking replaces Tracking without a blank row or leftover text. The five-minute idle layout returns with temperature and humidity rows."
         }
       ],
       "cleanup": [
         "Stop this case’s session if still active, including after interruption. Leave saved routes intact; the test session’s route data is expendable.",
-        "Restore and confirm the recorded measurement interval, then return Home. Record any restoration failure."
+        "Restore the recorded Idle Interval, Tracking Interval, GPS and Auto Lock choices, including after interruption. Confirm the selections and return Home."
       ],
       "references": [
         "products/go/docs/storage_service.md",
@@ -1900,15 +1954,15 @@
       ],
       "setup": [
         "Existing temporary chart history is expendable.",
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval. Record Auto Lock under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Display & Touch.",
           "expected_result": "The original settings are recorded."
         },
         {
-          "action": "Set the measurement interval to 10 seconds and Auto Lock to Off. Return Home and allow up to five minutes for numeric CO2 readings, then leave the device measuring for one minute.",
+          "action": "Set the Idle Interval to 10 seconds and Auto Lock to Off. Return Home and allow up to five minutes for numeric CO2 readings, then leave the device measuring for one minute.",
           "expected_result": "CO2 measurements continue updating."
         },
         {
@@ -1916,7 +1970,7 @@
           "expected_result": "The chart contains multiple samples before power-off."
         },
         {
-          "action": "Set the measurement interval to 60 seconds. Disconnect USB. Hold Power until Powered off is fully displayed, release it, and wait ten seconds. Press and release Power; allow up to five minutes for the first Home measurement.",
+          "action": "Set the Idle Interval to 60 seconds. Disconnect USB. Hold Power until Powered off is fully displayed, release it, and wait ten seconds. Press and release Power; allow up to five minutes for the first Home measurement.",
           "expected_result": "Home returns with a new measurement."
         },
         {
@@ -1925,10 +1979,11 @@
         }
       ],
       "cleanup": [
-        "Restore and confirm the recorded measurement interval and Auto Lock, including after interruption. Return Home and record any restoration failure. Cleared chart history is not restored."
+        "Restore and confirm the recorded Idle Interval and Auto Lock, including after interruption. Return Home and record any restoration failure. Cleared chart history is not restored."
       ],
       "references": [
-        "products/go/docs/storage_service.md"
+        "products/go/docs/storage_service.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
@@ -1944,15 +1999,15 @@
       "setup": [
         "All routes and chart history on this unit are expendable.",
         "Tracking is idle.",
-        "The Portable/Stationary measurement interval is not a custom value."
+        "The Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the current measurement interval. Record Auto Lock and Pinned Chart under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock and Pinned Chart under Settings > Display & Touch.",
           "expected_result": "The original settings are recorded."
         },
         {
-          "action": "Set the measurement interval to 10 seconds and Auto Lock to Off. Return Home and allow up to five minutes for numeric CO2 readings, then leave the device measuring for one minute.",
+          "action": "Set the Idle Interval to 10 seconds and Auto Lock to Off. Return Home and allow up to five minutes for numeric CO2 readings, then leave the device measuring for one minute.",
           "expected_result": "CO2 measurements continue updating."
         },
         {
@@ -1960,12 +2015,12 @@
           "expected_result": "Home shows the CO2 chart with multiple samples."
         },
         {
-          "action": "Set the measurement interval to 60 seconds. Open Settings > Clear Data and select Yes. Inspect Home immediately, then observe until the next measurement, allowing 90 seconds.",
+          "action": "Set the Idle Interval to 60 seconds. Open Settings > Clear Data and select Yes. Inspect Home immediately, then observe until the next measurement, allowing 90 seconds.",
           "expected_result": "Data cleared appears and the previous chart history disappears. New measurements do not restore the old history."
         },
         {
-          "action": "Inspect Main Menu and the measurement interval, Auto Lock, and Pinned Chart settings.",
-          "expected_result": "Main Menu offers Start Tracking. The measurement interval remains 60 seconds, Auto Lock remains Off, and Pinned Chart remains CO2."
+          "action": "Inspect Main Menu and the Idle Interval, Auto Lock, and Pinned Chart settings.",
+          "expected_result": "Main Menu offers Start Tracking. The Idle Interval remains 60 seconds, Auto Lock remains Off, and Pinned Chart remains CO2."
         }
       ],
       "cleanup": [
@@ -1993,8 +2048,8 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record GPS in Settings > Operations.",
-          "expected_result": "Portable is selected and the original GPS setting is recorded."
+          "action": "Stop tracking if active. Record GPS in Settings > Operations.",
+          "expected_result": "Tracking is stopped and the original GPS setting is recorded."
         },
         {
           "action": "Select GPS On When Tracking. Start Tracking, then open Main Menu > Tracking > Status > GPS details outdoors. Observe for up to five minutes.",
@@ -2019,10 +2074,98 @@
       ]
     },
     {
+      "id": "go.tracking.silent-gps-restart",
+      "title": "Starting tracking after sleep avoids visible and audible startup cues",
+      "objective": "Verify the silent power cycle wakes a sleeping GPS receiver and reaches usable tracking without a startup screen, melody or startup LED sequence.",
+      "category": "Tracking & Storage",
+      "sub_category": "Tracking Status",
+      "applicability": [
+        "V1",
+        "V2"
+      ],
+      "setup": [
+        "Tracking is idle.",
+        "A USB data cable.",
+        "A computer with the AirGradient logging tool.",
+        "An outdoor location with an unobstructed view of the sky.",
+        "A quiet environment where the buzzer can be heard."
+      ],
+      "steps": [
+        {
+          "action": "Record Main Menu > Wi-Fi; Idle Interval, GPS and Buzzer under Settings > Operations; and Auto Lock and LED Brightness under Display & Touch. Set Wi-Fi Off, Idle Interval to 5 minutes, GPS On When Tracking, Buzzer On, Auto Lock Off and LED Brightness Mid. Disconnect USB and all BLE clients.",
+          "expected_result": "The original settings are recorded and tracking is stopped."
+        },
+        {
+          "action": "Hold Power until Powered off is fully displayed, release and wait ten seconds. Press and release Power. Listen and watch the LEDs and display, allowing five minutes for Home.",
+          "expected_result": "Normal startup shows Getting Ready and plays the enabled startup sound and LED sequence, establishing that these outputs work."
+        },
+        {
+          "action": "Connect USB and open the AirGradient logging tool. Unlock Home if needed, then manually lock it. Allow six minutes for a deep-sleep entry in the logs.",
+          "expected_result": "Deep sleep begins with a complete retained Home frame."
+        },
+        {
+          "action": "Within 30 seconds of that sleep entry, press and release Power, then select Start Tracking promptly. Capture the logs and watch and listen through the transition for up to one minute. Reconnect the logger if needed.",
+          "expected_result": "The log reports a silent tracking restart with GPS wake more than 60000 ms away. Home reaches Recording without Getting Ready, a blank intermediate frame, startup melody or startup LED sequence. Normal tracking feedback is allowed. If the sleep deadline was missed or no reset occurred, this silent-restart observation was not exercised."
+        },
+        {
+          "action": "Open Tracking > Status > GPS details outdoors and observe for up to five minutes. Then stop tracking.",
+          "expected_result": "GPS acquires a 2D or 3D fix. Status and Home remain usable, and stopping clears the recording indicator."
+        }
+      ],
+      "cleanup": [
+        "Stop the test session, restore the recorded settings, return Home and disconnect the logger, including after interruption. Leave saved routes intact; the test route is expendable. Record any restoration failure."
+      ],
+      "references": [
+        "products/go/docs/gps_service.md",
+        "products/go/docs/power_management.md",
+        "products/go/docs/orchestrator.md"
+      ]
+    },
+    {
+      "id": "go.wifi.preference",
+      "title": "Wi-Fi can be switched off and on without losing saved networks",
+      "objective": "Verify physical menu feedback and saved-network reconnection across Wi-Fi changes and a power cycle.",
+      "category": "Network",
+      "sub_category": "Wi-Fi Preference",
+      "applicability": [
+        "V1",
+        "V2"
+      ],
+      "setup": [
+        "Go has saved credentials for an available 2.4 GHz WPA2 network.",
+        "Access to the router’s current Wi-Fi association list, not only cached DHCP leases."
+      ],
+      "steps": [
+        {
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select On. Read the serial from About Device and identify Go in the router client list. Return Home and allow 30 seconds for connection.",
+          "expected_result": "The original preference is recorded. Go appears associated with the router and Home shows connected Wi-Fi."
+        },
+        {
+          "action": "Select Main Menu > Wi-Fi > Off. Return Home and inspect the display and router association list for up to 30 seconds.",
+          "expected_result": "The Wi-Fi icon disappears cleanly and Go disconnects from the router without restarting. Main Menu still offers Start Tracking."
+        },
+        {
+          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release and wait ten seconds. Press and release Power. Allow five minutes for Home, then inspect Main Menu > Wi-Fi.",
+          "expected_result": "Wi-Fi remains Off; no connection or setup is started."
+        },
+        {
+          "action": "Select On and observe for 30 seconds.",
+          "expected_result": "Go connects using saved credentials and returns Home with connected Wi-Fi, without credential entry or a restart."
+        }
+      ],
+      "cleanup": [
+        "Restore the recorded Wi-Fi preference, including after interruption. Return Home and record any restoration failure."
+      ],
+      "references": [
+        "products/go/docs/wifi_service.md",
+        "products/go/docs/ui_manager.md"
+      ]
+    },
+    {
       "id": "go.wifi.portal-dhcp",
       "title": "DHCP setup and local access survive a power cycle",
-      "objective": "Verify browser provisioning connects Go using DHCP, then a power cycle preserves Stationary mode, saved Wi-Fi and local API access.",
-      "category": "Stationary Network",
+      "objective": "Verify browser provisioning connects Go using DHCP, then a power cycle preserves the Wi-Fi preference, saved credentials and local API access.",
+      "category": "Network",
       "sub_category": "Provisioning",
       "applicability": [
         "V1",
@@ -2041,7 +2184,7 @@
           "expected_result": "Getting Started appears."
         },
         {
-          "action": "Hold Menu for one second to complete onboarding. Read and record the serial from Settings > About Device. Select Stationary mode, then select Use portal and confirm Yes.",
+          "action": "Hold Menu for one second to complete onboarding. Read and record the serial from Settings > About Device. Select Main Menu > Wi-Fi > On, then select Use portal and confirm Yes.",
           "expected_result": "The serial is recorded, and Go displays the setup network name and password."
         },
         {
@@ -2050,27 +2193,31 @@
         },
         {
           "action": "Enter the test network’s SSID and password. Leave Static IP disabled and select Connect. Observe Go for up to 30 seconds and record the displayed IP address.",
-          "expected_result": "Connecting is followed by Connected! with an IP address, then one automatic restart. Go reconnects using saved credentials and reaches Home without reopening setup."
+          "expected_result": "Connected! shows an IP address, then Home returns unlocked without Getting Ready or a restart. Setup closes cleanly."
+        },
+        {
+          "action": "Set Settings > Operations > Home Assistant to On. Disconnect all BLE clients and manually lock Home with Power. Allow 30 seconds for local access.",
+          "expected_result": "The locked Home screen is readable with connected Wi-Fi."
         },
         {
           "action": "Connect the computer to the test network and inspect the router’s connected-device list and DHCP leases.",
-          "expected_result": "Go is connected and has a DHCP lease; its IP address may change after the automatic restart."
+          "expected_result": "Go is connected and has a DHCP lease."
         },
         {
           "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout.",
           "expected_result": "HTTP 200 is returned, and serialNumber matches Go."
         },
         {
-          "action": "Hold Power until Powered off is fully displayed, release and wait 10 seconds. Press and release Power. Allow up to five minutes for Home, then open Main Menu > Operating Mode and inspect the selected mode. Return Home without changing it and refresh the router’s connected-device list.",
-          "expected_result": "Stationary remains selected. Go returns Home with the connected Wi-Fi icon and reconnects without requesting credentials. The router shows Go connected; its IP address may change."
+          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release and wait ten seconds. Press and release Power. Allow up to five minutes for Home. Check Main Menu > Wi-Fi, then disconnect BLE clients and manually lock Home; allow 30 seconds for local access. Refresh the router client list.",
+          "expected_result": "Wi-Fi remains On. Go reconnects without requesting credentials and appears on the router; its DHCP address may change."
         },
         {
           "action": "Repeat the GET request using the same hostname and five-second timeout.",
-          "expected_result": "HTTP 200 is returned with the matching serialNumber, without changing mode or re-entering credentials."
+          "expected_result": "HTTP 200 is returned with the matching serialNumber without re-entering credentials."
         }
       ],
       "cleanup": [
-        "Leave Go on the test network or return it to Portable mode. Factory-reset data is intentionally not restored."
+        "After completion or interruption, cancel any open setup, then set Main Menu > Wi-Fi to Off and return Home. Factory-reset data is intentionally not restored."
       ],
       "references": [
         "products/go/docs/wifi_service.md",
@@ -2083,7 +2230,7 @@
       "id": "go.wifi.portal-static",
       "title": "Browser setup saves a static IP and cloud-upload preference",
       "objective": "Verify Go connects at the configured static IP and retains both the address and disabled cloud upload after power cycling.",
-      "category": "Stationary Network",
+      "category": "Network",
       "sub_category": "Provisioning",
       "applicability": [
         "V1",
@@ -2102,7 +2249,7 @@
           "expected_result": "Getting Started appears."
         },
         {
-          "action": "Hold Menu for one second to complete onboarding. Select Stationary mode. Select Use portal and confirm Yes.",
+          "action": "Hold Menu for one second to complete onboarding. Select Main Menu > Wi-Fi > On. Select Use portal and confirm Yes.",
           "expected_result": "Go displays the setup network name and password."
         },
         {
@@ -2111,19 +2258,23 @@
         },
         {
           "action": "Enter the test network’s SSID and password. Open Advanced options, enable Disable cloud upload and Static IP, then enter the supplied IP address, subnet mask, gateway and DNS address. Select Connect and observe Go for up to 30 seconds.",
-          "expected_result": "Connected! shows the configured static IP, followed by one automatic restart. Go reconnects at the same address and reaches Home without reopening setup."
+          "expected_result": "Connected! shows the configured static IP, then Home returns unlocked without Getting Ready or a restart. Setup closes cleanly."
+        },
+        {
+          "action": "Set Settings > Operations > Home Assistant to On. Disconnect all BLE clients and manually lock Home with Power. Allow 30 seconds for local access.",
+          "expected_result": "The locked Home screen is readable with connected Wi-Fi."
         },
         {
           "action": "Connect the computer to the test network. Send GET http://<static-ip>/api/v1/config with No Auth and no body, replacing <static-ip> with the configured address.",
           "expected_result": "Go responds at that address and reports cloudConnection: false."
         },
         {
-          "action": "Hold Power until Powered off is fully displayed, release and wait 10 seconds. Press and release Power. Allow up to five minutes for Home, then repeat the GET request.",
+          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release and wait 10 seconds. Press and release Power. Allow up to five minutes for Home, then disconnect BLE clients, manually lock Home, wait 30 seconds and repeat the GET request.",
           "expected_result": "Go reconnects without requesting credentials, responds at the same static IP and still reports cloudConnection: false."
         }
       ],
       "cleanup": [
-        "Return Go to Portable mode, including after interruption. Factory-reset it before repurposing; erased data is intentionally not restored."
+        "After completion or interruption, cancel any open setup, then set Main Menu > Wi-Fi to Off and return Home. Factory-reset data is intentionally not restored."
       ],
       "references": [
         "products/go/docs/wifi_service.md",
@@ -2131,10 +2282,61 @@
       ]
     },
     {
+      "id": "go.wifi.ble-network-change",
+      "title": "Add another Wi-Fi network over the existing Bluetooth connection",
+      "objective": "Verify that a real scan and network change work alongside a retained Wi-Fi connection without opening setup or dropping BLE.",
+      "category": "Network",
+      "sub_category": "Provisioning",
+      "applicability": [
+        "V1",
+        "V2"
+      ],
+      "setup": [
+        "An Android phone with nRF Connect for Mobile and Bluetooth enabled.",
+        "An expendable test unit whose saved Wi-Fi credentials and connectivity settings may be replaced.",
+        "Two available 2.4 GHz WPA2 networks A and B with known credentials; Go has saved credentials for A.",
+        "Access to both routers’ current Wi-Fi association lists.",
+        "The test SSIDs and passwords contain only ASCII letters and digits, and the passwords are 8–20 characters."
+      ],
+      "steps": [
+        {
+          "action": "Stop tracking if active. Record Wi-Fi, GPS and Auto Lock settings. Set Wi-Fi Off followed by On, GPS Always Off and Auto Lock Off. Record the serial from About Device. Return Home and allow 30 seconds for association with A.",
+          "expected_result": "Home and router A show Go connected."
+        },
+        {
+          "action": "In nRF Connect, connect to AirGradient Go <last4>, matching the serial recorded from About Device. Read Serial Number String (0x2A25) in Device Information (0x180A), entering the displayed passkey if requested. In nRF Connect, request MTU 512. Under provisioning service acbcfea8-e541-4c40-9bfd-17820f16c95c, enable notifications for Wi-Fi Scan (467a080f-e50f-42c9-b9b2-a2ab14d82725) and Credentials/Status (703fa252-3d2a-4da9-a05c-83b0d9cacb8e).",
+          "expected_result": "The authenticated link is open and the provisioning characteristics are available on the same connection."
+        },
+        {
+          "action": "Keep nRF Connect connected. Set Main Menu > Wi-Fi to Off, then On. Observe Go for up to 30 seconds, then read Serial Number String again without reconnecting.",
+          "expected_result": "Go attempts the saved network immediately and returns Home connected to A. BLE remains connected and the serial read succeeds; no second pairing is required."
+        },
+        {
+          "action": "Write UTF-8 text 1 to Wi-Fi Scan. Inspect notifications as UTF-8 text until the final page arrives; allow 60 seconds from the write. Observe Home and router A during the scan.",
+          "expected_result": "The scan finds the nearby test networks. Go stays connected to A and BLE; no setup screen opens. No response within 60 seconds fails the observation."
+        },
+        {
+          "action": "After the final scan page, write UTF-8 JSON {\"ssid\":\"<B-ssid>\",\"password\":\"<B-password>\",\"disableCloud\":false} to Credentials/Status, replacing the placeholders with B’s credentials. Observe notifications, Home and router B for 40 seconds.",
+          "expected_result": "Status 0 arrives without status 14. Router B shows Go connected. Home remains visible and BLE stays connected; neither setup nor a startup screen appears."
+        },
+        {
+          "action": "Read Serial Number String again without reconnecting, then send another scan request and allow 60 seconds for its final page.",
+          "expected_result": "The serial read and scan succeed over the same connection while Go remains associated with B."
+        }
+      ],
+      "cleanup": [
+        "Disconnect nRF Connect and restore recorded GPS, Auto Lock and Wi-Fi settings, including after interruption. Saved test credentials and cloud/static-IP metadata are not restored; factory-reset the expendable unit before repurposing it."
+      ],
+      "references": [
+        "products/go/go_ble_client.md#10-wi-fi-provisioning",
+        "products/go/docs/wifi_service.md#attached-ble-provisioning"
+      ]
+    },
+    {
       "id": "go.wifi.power-saving-disabled-access",
       "title": "Go remains reachable by hostname after idle",
-      "objective": "Verify local hostname access remains available after idle with Local Server enabled.",
-      "category": "Stationary Network",
+      "objective": "Verify local hostname access remains available after idle with Home Assistant enabled.",
+      "category": "Network",
       "sub_category": "mDNS",
       "applicability": [
         "V1",
@@ -2148,11 +2350,11 @@
       ],
       "steps": [
         {
-          "action": "Select Stationary mode. Record Local Server under Settings > Operations and the serial from Settings > About Device.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Record Home Assistant under Settings > Operations and the serial from Settings > About Device. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
           "expected_result": "The original setting and serial are recorded."
         },
         {
-          "action": "Set Local Server to Enable. Return Home and allow up to 30 seconds for connection.",
+          "action": "Set Home Assistant to On. Return Home and allow up to 30 seconds for connection.",
           "expected_result": "Home shows the connected Wi-Fi icon."
         },
         {
@@ -2168,7 +2370,9 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded Local Server setting under Settings > Operations, including after interruption. Return Home and record any restoration failure."
+        "Before cleanup requests, keep Wi-Fi On, tracking stopped, BLE disconnected and Home manually locked; allow 30 seconds for local access.",
+        "Restore the recorded Home Assistant setting under Settings > Operations, including after interruption. Return Home and record any restoration failure.",
+        "After API and Home Assistant restoration, restore the recorded Wi-Fi choice, including after interruption; record any failure."
       ],
       "references": [
         "products/go/docs/wifi_service.md"
@@ -2176,9 +2380,9 @@
     },
     {
       "id": "go.wifi.runtime-recovery",
-      "title": "Stationary reconnects after a Wi-Fi outage",
+      "title": "Go reconnects after a Wi-Fi outage",
       "objective": "Verify Go reconnects automatically and restores local access without re-entering credentials.",
-      "category": "Stationary Network",
+      "category": "Network",
       "sub_category": "Reconnect",
       "applicability": [
         "V1",
@@ -2193,8 +2397,8 @@
       ],
       "steps": [
         {
-          "action": "Select Stationary mode. Read the serial from Settings > About Device. Record Local Server under Settings > Operations, then select Enable. Return Home and allow up to 30 seconds for connection.",
-          "expected_result": "Home shows the connected Wi-Fi icon. Local Server is enabled."
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, Settings > Operations > Idle int. and Home Assistant. Set Wi-Fi Off followed by On, Idle Interval to 5 minutes and Home Assistant On. Read the serial from About Device. Disconnect BLE clients, return Home and manually lock with Power. Allow 30 seconds for connection and local access.",
+          "expected_result": "Original settings and serial are recorded. Home shows connected Wi-Fi."
         },
         {
           "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout.",
@@ -2205,13 +2409,12 @@
           "expected_result": "The Wi-Fi icon changes to disconnected. Home remains visible without opening setup or showing a restart screen."
         },
         {
-          "action": "Switch the access point back on. Once the test computer can reconnect to the network, observe Go for up to 90 seconds, then repeat the GET request.",
-          "expected_result": "Go reconnects without entering credentials or restarting. The connected Wi-Fi icon returns, and the request returns HTTP 200 with the matching serial."
+          "action": "Switch the access point back on. Reconnect the computer. Leave Go locked and untouched for up to six minutes, then repeat the same GET request.",
+          "expected_result": "A scheduled wake finds the saved network and Go reconnects without setup or a startup screen. Home shows connected Wi-Fi and the request returns HTTP 200 with the matching serial."
         }
       ],
       "cleanup": [
-        "Ensure the test access point is switched back on, including after interruption. Return Go Home and record any recovery failure.",
-        "Restore the recorded Local Server setting under Settings > Operations, including after interruption; record any restoration failure."
+        "Switch the test access point back on, including after interruption. Wake Go if necessary and restore the recorded Idle Interval and Home Assistant choices, then Wi-Fi. Return Home and record any restoration failure."
       ],
       "references": [
         "products/go/docs/wifi_service.md"
@@ -2219,9 +2422,9 @@
     },
     {
       "id": "go.wifi.initial-failure",
-      "title": "Startup opens Wi-Fi setup when the saved network is unavailable",
-      "objective": "Verify a failed startup connection shows the failure and opens app setup.",
-      "category": "Stationary Network",
+      "title": "Unavailable saved Wi-Fi at startup falls back to sleep",
+      "objective": "Verify that failed saved-network startup leaves a readable Home screen and permits sleep instead of opening setup.",
+      "category": "Network",
       "sub_category": "Reconnect",
       "applicability": [
         "V1",
@@ -2230,25 +2433,30 @@
       "setup": [
         "Go has saved credentials for the test Wi-Fi network.",
         "The test access point can be switched off.",
-        "No other saved Go networks are available."
+        "No other saved Go networks are available.",
+        "A USB data cable.",
+        "A computer with the AirGradient logging tool."
       ],
       "steps": [
         {
-          "action": "Select Stationary mode. Return Home and allow up to 30 seconds for connection.",
-          "expected_result": "Home shows the connected Wi-Fi icon."
+          "action": "Record Main Menu > Wi-Fi and Settings > Operations > Idle int. Stop tracking if active, set Wi-Fi Off followed by On and Idle Interval to 5 minutes. Return Home and allow 30 seconds for connection.",
+          "expected_result": "The original choices are recorded and Home shows connected Wi-Fi."
         },
         {
           "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release and wait 10 seconds.",
           "expected_result": "Go remains powered off."
         },
         {
-          "action": "Switch off the test access point. Press and release Power on Go and observe startup for up to 90 seconds.",
-          "expected_result": "Wi-Fi failed appears after the connection attempt, followed by app setup. The failure message and setup instructions are readable."
+          "action": "Switch off the test access point. Press and release Power on Go, then connect USB and open the AirGradient logging tool. Disconnect BLE clients. Observe startup for up to 90 seconds.",
+          "expected_result": "Home appears with disconnected Wi-Fi. No app setup or portal page opens."
+        },
+        {
+          "action": "Manually lock Home if needed. Leave the controls untouched and observe the logs for up to six minutes.",
+          "expected_result": "The device enters deep sleep; the retained Home frame remains readable."
         }
       ],
       "cleanup": [
-        "Switch the access point back on, including after interruption.",
-        "Select Cancel setup > Yes to return to Portable Home if setup remains open. Record any failure to return Home."
+        "Restore the access point, including after interruption. Wake Go, restore its recorded Idle Interval and Wi-Fi choice, return Home and disconnect the logging tool. Record any restoration failure."
       ],
       "references": [
         "products/go/docs/wifi_service.md"
@@ -2256,9 +2464,9 @@
     },
     {
       "id": "go.wifi.failover",
-      "title": "Stationary switches to another saved network after an outage",
+      "title": "Go switches to another saved network after an outage",
       "objective": "Verify Go connects to a second saved network without provisioning or restarting.",
-      "category": "Stationary Network",
+      "category": "Network",
       "sub_category": "Reconnect",
       "applicability": [
         "V1",
@@ -2276,43 +2484,136 @@
           "expected_result": "Getting Started appears."
         },
         {
-          "action": "Hold Menu for one second to complete onboarding. Read the serial from Settings > About Device to identify Go in the routers’ connected-device lists. Select Stationary mode, then Use portal and confirm Yes.",
+          "action": "Hold Menu for one second to complete onboarding. Read the serial from Settings > About Device to identify Go in the routers’ connected-device lists. Select Main Menu > Wi-Fi > On, then Use portal and confirm Yes.",
           "expected_result": "Go displays the setup network name and password."
         },
         {
           "action": "Connect the computer to the exact airgradient- network shown on Go using password cleanair. Open http://192.168.4.1/. Enter A’s SSID and password, leave Static IP disabled and select Connect. Observe Go for up to 30 seconds.",
-          "expected_result": "Connected! shows an IP address, followed by one automatic restart. Go reconnects using saved credentials and reaches Home with the connected Wi-Fi icon."
+          "expected_result": "Connected! shows an IP address, then Home returns unlocked with connected Wi-Fi, without a startup screen or restart."
         },
         {
-          "action": "Hold Power until Powered off is fully displayed, release and wait 10 seconds. Switch A off and B on. Once B’s Wi-Fi network is available, press and release Power on Go. Observe startup for up to 90 seconds. Do not factory-reset Go.",
-          "expected_result": "The saved connection to A fails and app setup opens."
+          "action": "Set Main Menu > Wi-Fi to Off. Switch A off and B on. Once B is available, set Wi-Fi to On and observe for up to 90 seconds. Do not factory-reset Go.",
+          "expected_result": "The saved connection to A fails and app setup opens with readable instructions."
         },
         {
           "action": "Select Use portal and confirm Yes. Connect the computer to the exact airgradient- network shown on Go using password cleanair, then open http://192.168.4.1/. Enter B’s SSID and password, leave Static IP disabled and select Connect. Observe Go for up to 30 seconds.",
-          "expected_result": "Connected! shows an IP address, followed by one automatic restart. Go reconnects using saved credentials and reaches Home with the connected Wi-Fi icon."
+          "expected_result": "Connected! shows an IP address, then Home returns unlocked with connected Wi-Fi, without a startup screen or restart."
         },
         {
-          "action": "Select Portable mode. Switch A on and B off. Once A’s Wi-Fi network is available, select Stationary mode and allow up to 30 seconds for connection. Connect the computer to A and inspect router A’s connected-device list.",
-          "expected_result": "Go reconnects to A without entering credentials. Router A lists Go as connected, and Home shows the connected Wi-Fi icon."
+          "action": "Set Main Menu > Wi-Fi to Off. Switch A on and B off. Once A is available, set Wi-Fi to On and allow 30 seconds for connection. Connect the computer to A and inspect router A’s connected-device list. Disconnect BLE clients and manually lock Home.",
+          "expected_result": "Go reconnects to A without entering credentials. Router A lists Go as connected and Home shows connected Wi-Fi."
         },
         {
-          "action": "Switch B on and wait until its Wi-Fi network is available. Confirm Go remains connected to A, then switch A off. Connect the computer to B. Observe Go and refresh router B’s connected-device list for up to 90 seconds from switching A off.",
+          "action": "Switch B on and wait until its Wi-Fi network is available. Confirm Go remains connected to A, then switch A off. Connect the computer to B. Observe Go and refresh router B’s connected-device list for up to six minutes from switching A off.",
           "expected_result": "Router B lists Go as connected, and Home shows the connected Wi-Fi icon. No provisioning page or restart screen appears."
         }
       ],
       "cleanup": [
         "Switch both access points back on, including after interruption.",
-        "Return Go to Portable Home and record any recovery failure. Factory-reset data is intentionally not restored."
+        "Set Main Menu > Wi-Fi to Off and return Home, including after interruption. Record any recovery failure. Factory-reset data is intentionally not restored."
       ],
       "references": [
         "products/go/docs/wifi_service.md"
       ]
     },
     {
+      "id": "go.ble.wifi-handoff",
+      "title": "Unlocking retains Wi-Fi while Bluetooth owns the connection",
+      "objective": "Verify real BLE/Wi-Fi coexistence and readable status icons, followed by local-service recovery when BLE ownership ends.",
+      "category": "Network",
+      "sub_category": "Bluetooth Handoff",
+      "applicability": [
+        "V1",
+        "V2"
+      ],
+      "setup": [
+        "Go has saved credentials for an available 2.4 GHz WPA2 network.",
+        "Access to the router’s current Wi-Fi association list, not only cached DHCP leases.",
+        "A computer on that network with Postman or an equivalent GUI API client supporting .local addresses.",
+        "An Android phone with nRF Connect for Mobile and Bluetooth enabled."
+      ],
+      "steps": [
+        {
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, Home Assistant under Settings > Operations (after enabling Wi-Fi if hidden), and Auto Lock under Display & Touch. Set Wi-Fi and Home Assistant On and Auto Lock Off. Record the serial from About Device. Disconnect BLE clients and manually lock Home. Allow 30 seconds for network services. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout, replacing <serial> with the recorded serial.",
+          "expected_result": "HTTP 200 identifies this Go; the router shows it connected."
+        },
+        {
+          "action": "Unlock with Power. Return Home and leave it unlocked for 70 seconds without connecting BLE. Refresh the router association list.",
+          "expected_result": "Go stays associated with Wi-Fi. The unlocked, Wi-Fi and unlinked BLE icons remain readable with consistent gaps and no overlap."
+        },
+        {
+          "action": "In nRF Connect, connect to AirGradient Go <last4>, matching the serial recorded from About Device. Read Serial Number String (0x2A25) in Device Information (0x180A), entering the displayed passkey if requested. Keep the link open and inspect Home, then repeat the GET request.",
+          "expected_result": "The serial matches. The connected BLE icon appears beside Wi-Fi without overlap. The local API is unavailable while BLE owns connectivity; the Wi-Fi station remains associated."
+        },
+        {
+          "action": "Disconnect in nRF Connect. Set Auto Lock to 30 Seconds and return Home and allow 35 seconds for the locked icon. After it appears, wait 10 seconds, then reconnect in nRF Connect and read the serial again within 30 seconds. Leave the connection open for 70 seconds.",
+          "expected_result": "The connection succeeds during the post-lock window. It remains connected after that window would have expired, with readable locked, Wi-Fi and BLE icons."
+        },
+        {
+          "action": "Disconnect in nRF Connect while Home remains locked. Wait 30 seconds, then repeat the GET request and inspect the router association list.",
+          "expected_result": "Local access returns with HTTP 200 and the matching serial. Go remains associated with Wi-Fi; there is no startup screen or new credential request."
+        }
+      ],
+      "cleanup": [
+        "Disconnect nRF Connect. Restore Home Assistant and Auto Lock, then Wi-Fi, using the recorded choices, including after interruption. Return Home and record any failure."
+      ],
+      "references": [
+        "products/go/docs/orchestrator.md#connectivity-ownership",
+        "products/go/docs/ble_service.md",
+        "products/go/go_ble_client.md"
+      ]
+    },
+    {
+      "id": "go.wifi.tracking",
+      "title": "Tracking stops Wi-Fi and retains Bluetooth through pause",
+      "objective": "Verify actual station disconnection during tracking and recovery after stopping, while the BLE link remains usable.",
+      "category": "Network",
+      "sub_category": "Tracking",
+      "applicability": [
+        "V1",
+        "V2"
+      ],
+      "setup": [
+        "Go has saved credentials for an available 2.4 GHz WPA2 network.",
+        "Access to the router’s current Wi-Fi association list, not only cached DHCP leases.",
+        "An Android phone with nRF Connect for Mobile and Bluetooth enabled.",
+        "Tracking is idle."
+      ],
+      "steps": [
+        {
+          "action": "Record Main Menu > Wi-Fi, GPS under Settings > Operations and Auto Lock under Display & Touch. Set Wi-Fi Off followed by On, GPS Always Off and Auto Lock Off. Read the serial from About Device. Return Home and allow 30 seconds for connection.",
+          "expected_result": "The original settings are recorded and the router shows Go associated."
+        },
+        {
+          "action": "In nRF Connect, connect to AirGradient Go <last4>, matching the serial recorded from About Device. Read Serial Number String (0x2A25) in Device Information (0x180A), entering the displayed passkey if requested.",
+          "expected_result": "The matching serial is read and the connected BLE icon appears."
+        },
+        {
+          "action": "Select Main Menu > Start Tracking. Allow 30 seconds, then inspect Home and the router association list. Read the serial over the existing BLE connection.",
+          "expected_result": "The recording indicator is readable. Go is no longer associated with Wi-Fi, while the BLE read still succeeds. The Wi-Fi preference remains On."
+        },
+        {
+          "action": "Select Tracking > Pause Tracking. Observe Home and the router for 30 seconds; read the serial again over BLE.",
+          "expected_result": "The paused indicator replaces recording cleanly. Wi-Fi stays disconnected and BLE remains usable."
+        },
+        {
+          "action": "Select Tracking > Stop Tracking, disconnect nRF Connect and manually lock Home. Allow 30 seconds for reconnection.",
+          "expected_result": "The recording indicator clears. Go reconnects to the saved network without re-entering credentials or changing Wi-Fi On."
+        }
+      ],
+      "cleanup": [
+        "Stop this case’s session if active, disconnect nRF Connect and restore GPS, Auto Lock and Wi-Fi, including after interruption. Leave saved routes intact; the test route is expendable."
+      ],
+      "references": [
+        "products/go/docs/orchestrator.md#connectivity-ownership",
+        "products/go/docs/ui_manager.md"
+      ]
+    },
+    {
       "id": "go.cloud.delivery",
-      "title": "Stationary sends measurements to the dashboard",
+      "title": "Go sends measurements to the dashboard",
       "objective": "Verify new measurements reach the correct device’s dashboard.",
-      "category": "Stationary Network",
+      "category": "Network",
       "sub_category": "Cloud",
       "applicability": [
         "V1",
@@ -2327,11 +2628,11 @@
       ],
       "steps": [
         {
-          "action": "Select Stationary mode. Read the full serial from Settings > About Device and open the matching unit in AirGradient Dashboard. Record Local Server under Settings > Operations, then select Enable and return Home.",
-          "expected_result": "Go connects to Wi-Fi, and the device and dashboard serials match. Local Server is enabled."
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Read the full serial from Settings > About Device and open the matching unit in AirGradient Dashboard. Record Home Assistant under Settings > Operations, then select On and return Home. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
+          "expected_result": "Go connects to Wi-Fi, and the device and dashboard serials match. Home Assistant is enabled."
         },
         {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record configurationControl, cloudConnection and measurementInterval.",
+          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record configurationControl, cloudConnection and idleInterval.",
           "expected_result": "All three original values are recorded."
         },
         {
@@ -2339,7 +2640,7 @@
           "expected_result": "configurationControl becomes local."
         },
         {
-          "action": "Send PUT at the same URL with the same headers and a raw JSON body:\n{\"cloudConnection\":true,\"measurementInterval\":10}\nPoll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
+          "action": "Send PUT at the same URL with the same headers and a raw JSON body:\n{\"cloudConnection\":true,\"idleInterval\":10}\nPoll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
           "expected_result": "Cloud connection is enabled and the interval is 10 seconds."
         },
         {
@@ -2351,9 +2652,11 @@
         }
       ],
       "cleanup": [
-        "Using PUT at the same URL with No Auth, Content-Type: application/json and a raw JSON object containing the fields and their recorded values, restore measurementInterval and cloudConnection, then restore configurationControl last.",
+        "Before cleanup requests, keep Wi-Fi On, tracking stopped, BLE disconnected and Home manually locked; allow 30 seconds for local access.",
+        "Using PUT at the same URL with No Auth, Content-Type: application/json and a raw JSON object containing the fields and their recorded values, restore idleInterval and cloudConnection, then restore configurationControl last.",
         "Poll GET config every two seconds for up to 10 seconds to confirm each restoration, including after interruption. Return Home and record any restoration failure.",
-        "After API cleanup, restore the recorded Local Server setting under Settings > Operations, including after interruption; record any restoration failure."
+        "After API cleanup, restore the recorded Home Assistant setting under Settings > Operations, including after interruption; record any restoration failure.",
+        "After API and Home Assistant restoration, restore the recorded Wi-Fi choice, including after interruption; record any failure."
       ],
       "references": [
         "products/go/docs/cloud_service.md",
@@ -2364,7 +2667,7 @@
       "id": "go.cloud.apply-persist",
       "title": "Cloud temperature-unit changes reach Home and survive power cycling",
       "objective": "Verify a dashboard temperature-unit change appears on Go and persists without being reapplied by the cloud.",
-      "category": "Stationary Network",
+      "category": "Network",
       "sub_category": "Cloud",
       "applicability": [
         "V1",
@@ -2379,19 +2682,19 @@
       ],
       "steps": [
         {
-          "action": "Select Stationary mode. Read the serial from Settings > About Device and open the matching dashboard unit. Record its temperature unit and measurement interval. Record Local Server under Settings > Operations, then select Enable and return Home.",
-          "expected_result": "Go connects to Wi-Fi, the serials match, and both dashboard settings are recorded. Local Server is enabled."
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Read the serial from Settings > About Device and open the matching dashboard unit. Record its temperature unit and measurement interval. Record Home Assistant under Settings > Operations, then select On and return Home. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
+          "expected_result": "Go connects to Wi-Fi, the serials match, and both dashboard settings are recorded. Home Assistant is enabled."
         },
         {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record temperatureUnit, measurementInterval, cloudConnection and configurationControl.",
-          "expected_result": "All four original device settings are recorded."
+          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record temperatureUnit, idleInterval, trackingInterval, cloudConnection and configurationControl.",
+          "expected_result": "Both interval preferences, the temperature unit, cloud connection and configuration control are recorded."
         },
         {
           "action": "At the same URL, send PUT with No Auth, Content-Type: application/json and a raw JSON body:\n{\"configurationControl\":\"local\"}\nPoll GET config every two seconds for up to 10 seconds to confirm the setting has changed.",
           "expected_result": "Configuration control becomes local."
         },
         {
-          "action": "Set the dashboard measurement interval to 300 seconds. On Go, set the measurement interval to 5 minutes and Temperature Unit under Display & Touch to the recorded dashboard unit. Return Home and allow up to six minutes for a numeric temperature.",
+          "action": "Set the dashboard measurement interval to 300 seconds. On Go, set the Idle Interval to 5 minutes and Temperature Unit under Display & Touch to the recorded dashboard unit. Return Home and allow up to six minutes for a numeric temperature. Manually lock Home again and leave BLE disconnected before the next API request. Allow 30 seconds for local access after locking.",
           "expected_result": "Home displays a temperature in the preparation unit."
         },
         {
@@ -2399,7 +2702,7 @@
           "expected_result": "The dashboard retains the new unit; Home still shows the preparation unit."
         },
         {
-          "action": "Send PUT config at the same URL with the same headers and a raw JSON body:\n{\"cloudConnection\":true,\"configurationControl\":\"both\"}\nPoll GET config every two seconds for up to 10 seconds to confirm the settings have changed. Observe Home for up to 90 seconds after the PUT.",
+          "action": "Send PUT config at the same URL with the same headers and a raw JSON body:\n{\"cloudConnection\":true,\"configurationControl\":\"both\"}\nPoll GET config every two seconds for up to 10 seconds to confirm the settings have changed. Observe Home for up to 90 seconds after the PUT. After observing the Home unit change, unlock to inspect Settings > Display & Touch > Temperature Unit, then return Home and manually lock again. Allow 30 seconds for local access before the next request.",
           "expected_result": "Home switches to the dashboard-selected unit. Settings > Display & Touch > Temperature Unit selects that unit."
         },
         {
@@ -2412,350 +2715,24 @@
         }
       ],
       "cleanup": [
+        "Before cleanup requests, keep Wi-Fi On, tracking stopped, BLE disconnected and Home manually locked; allow 30 seconds for local access.",
         "Restore the recorded dashboard settings, including after interruption.",
-        "Using PUT config at the same URL with the same headers and a raw JSON object containing the fields and their recorded values, restore the device’s temperature unit, measurement interval and cloud connection, then configuration control last.",
+        "Using PUT config at the same URL with the same headers and a raw JSON object containing the fields and their recorded values, restore the device’s temperature unit, Idle and Tracking intervals and cloud connection, then configuration control last.",
         "Poll GET config every two seconds for up to 10 seconds to confirm each restoration. Return Home and record any restoration failure.",
-        "After API cleanup, restore the recorded Local Server setting under Settings > Operations, including after interruption; record any restoration failure."
+        "After API cleanup, restore the recorded Home Assistant setting under Settings > Operations, including after interruption; record any restoration failure.",
+        "After API and Home Assistant restoration, restore the recorded Wi-Fi choice, including after interruption; record any failure."
       ],
       "references": [
         "products/go/docs/cloud_service.md",
-        "products/go/docs/local_server.md"
-      ]
-    },
-    {
-      "id": "go.modes.portable-stationary",
-      "title": "Switching to Stationary stops Bluetooth and enables local Wi-Fi access",
-      "objective": "Verify the physical device switches from Portable Bluetooth access to Stationary Wi-Fi access.",
-      "category": "Modes & Sleep",
-      "sub_category": "Mode Transitions",
-      "applicability": [
-        "V1",
-        "V2"
-      ],
-      "setup": [
-        "Go has saved credentials for the test Wi-Fi network.",
-        "The test computer is connected to that network.",
-        "Postman or an equivalent GUI API client supporting .local addresses is available.",
-        "An Android phone with nRF Connect and Bluetooth enabled.",
-        "Tracking is idle."
-      ],
-      "steps": [
-        {
-          "action": "Select Portable mode. Read the serial from Settings > About Device and return Home.",
-          "expected_result": "Portable is selected and the serial is recorded."
-        },
-        {
-          "action": "In nRF Connect, scan for up to 30 seconds and connect to AirGradient Go <last4>, matching the last four characters of the recorded serial. Read Serial Number String (0x2A25) under Device Information (0x180A), entering the displayed pairing passkey if prompted.",
-          "expected_result": "The read serial matches Go."
-        },
-        {
-          "action": "Select Main Menu > Start Tracking. Allow up to 10 seconds for the display refresh.",
-          "expected_result": "Home shows the recording dot."
-        },
-        {
-          "action": "Keep the Bluetooth connection open and select Stationary mode. Allow up to 30 seconds for Wi-Fi connection. Record Local Server under Settings > Operations, then select Enable and return Home.",
-          "expected_result": "nRF Connect reports disconnection. Go reaches Home with the connected Wi-Fi icon and no recording dot. Local Server is enabled."
-        },
-        {
-          "action": "Open Main Menu. Allow up to 10 seconds for the refresh, then return Home.",
-          "expected_result": "Only Exit Menu, Operating Mode and Settings appear, with no blank rows or leftover text."
-        },
-        {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout. Clear previous scan results in nRF Connect and scan again for 30 seconds.",
-          "expected_result": "HTTP 200 is returned with the matching serialNumber. Go does not appear in the fresh Bluetooth scan."
-        }
-      ],
-      "cleanup": [
-        "Disconnect nRF Connect and return Go Home, including after interruption. Record any failure.",
-        "Restore the recorded Local Server setting under Settings > Operations, including after interruption; record any restoration failure.",
-        "Stop this case’s session if still active. Leave saved routes intact."
-      ],
-      "references": [
-        "products/go/docs/orchestrator.md",
-        "products/go/docs/wifi_service.md",
-        "products/go/docs/ble_service.md"
-      ]
-    },
-    {
-      "id": "go.modes.stationary-portable",
-      "title": "Switching to Portable stops local Wi-Fi access and enables Bluetooth",
-      "objective": "Verify the physical device switches from Stationary Wi-Fi access to Portable Bluetooth access.",
-      "category": "Modes & Sleep",
-      "sub_category": "Mode Transitions",
-      "applicability": [
-        "V1",
-        "V2"
-      ],
-      "setup": [
-        "Go has saved credentials for the test Wi-Fi network.",
-        "The test computer is connected to that network.",
-        "Postman or an equivalent GUI API client supporting .local addresses is available.",
-        "An Android phone with nRF Connect and Bluetooth enabled."
-      ],
-      "steps": [
-        {
-          "action": "Select Stationary mode. Read the serial from Settings > About Device. Record Local Server under Settings > Operations, then select Enable. Return Home and allow up to 30 seconds for connection.",
-          "expected_result": "Home shows the connected Wi-Fi icon. Local Server is enabled."
-        },
-        {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout.",
-          "expected_result": "HTTP 200 is returned with the matching serialNumber."
-        },
-        {
-          "action": "Select Portable mode.",
-          "expected_result": "Go returns Home and the Wi-Fi icon disappears."
-        },
-        {
-          "action": "In nRF Connect, scan for up to 30 seconds and connect to AirGradient Go <last4>, matching the last four characters of the recorded serial. Read Serial Number String (0x2A25) under Device Information (0x180A), entering the displayed pairing passkey if prompted.",
-          "expected_result": "The read serial matches Go."
-        },
-        {
-          "action": "Repeat the GET request using the five-second timeout.",
-          "expected_result": "Go’s local API is unreachable; no HTTP response is received."
-        }
-      ],
-      "cleanup": [
-        "Disconnect nRF Connect and return Go Home, including after interruption. Record any failure.",
-        "Select Stationary, restore the recorded Local Server setting, then return to Portable Home. Record any restoration failure, including after interruption."
-      ],
-      "references": [
-        "products/go/docs/orchestrator.md",
-        "products/go/docs/wifi_service.md",
-        "products/go/docs/ble_service.md"
-      ]
-    },
-    {
-      "id": "go.modes.portable-offline",
-      "title": "Switching to Energy Saving ends tracking and stops connectable Bluetooth",
-      "objective": "Verify a mode change ends recording, closes Bluetooth and redraws the reduced menu on battery and USB power.",
-      "category": "Modes & Sleep",
-      "sub_category": "Mode Transitions",
-      "applicability": [
-        "V1",
-        "V2"
-      ],
-      "setup": [
-        "An Android phone with nRF Connect and Bluetooth enabled.",
-        "Tracking is idle.",
-        "A USB power source."
-      ],
-      "steps": [
-        {
-          "action": "Disconnect USB. Select Portable mode, allowing up to one minute for startup if it restarts. Read the serial from Settings > About Device and return Home.",
-          "expected_result": "Portable is selected and the serial is recorded."
-        },
-        {
-          "action": "In nRF Connect, scan for up to 30 seconds and connect to AirGradient Go <last4>, matching the last four characters of the recorded serial. Read Serial Number String (0x2A25) under Device Information (0x180A), entering the displayed pairing passkey if prompted.",
-          "expected_result": "The read serial matches Go."
-        },
-        {
-          "action": "Select Main Menu > Start Tracking while the Bluetooth connection remains open.",
-          "expected_result": "Home shows the recording dot."
-        },
-        {
-          "action": "Keep the Bluetooth connection open and select Energy Saving mode. Watch startup for up to one minute.",
-          "expected_result": "nRF Connect reports disconnection. Go restarts into Energy Saving; Home has no recording or paused indicator."
-        },
-        {
-          "action": "Clear previous scan results in nRF Connect and scan for 30 seconds.",
-          "expected_result": "No connectable Go advertisement appears. Brief, non-connectable measurement broadcasts are allowed."
-        },
-        {
-          "action": "Open Main Menu, inspect the rows, then return Home.",
-          "expected_result": "Only Exit Menu, Operating Mode and Settings appear. Labels and highlighting are readable without a blank tracking row or leftover text."
-        },
-        {
-          "action": "Connect USB power. Select Portable mode, allowing up to one minute for Home, then repeat steps 2–6 with USB connected.",
-          "expected_result": "The Bluetooth, tracking-indicator and menu outcomes are the same. Go remains usable through the mode changes; a restart is not required with USB."
-        }
-      ],
-      "cleanup": [
-        "Stop this case’s session if still active, including after interruption. Leave saved routes intact; the test sessions’ route data is expendable.",
-        "Disconnect nRF Connect and USB, return Home and record any failure."
-      ],
-      "references": [
-        "products/go/docs/orchestrator.md",
-        "products/go/docs/wifi_service.md",
-        "products/go/docs/ble_service.md"
-      ]
-    },
-    {
-      "id": "go.modes.offline-portable",
-      "title": "Switching from Energy Saving to Portable enables Bluetooth",
-      "objective": "Verify Bluetooth becomes connectable after switching from Energy Saving to Portable.",
-      "category": "Modes & Sleep",
-      "sub_category": "Mode Transitions",
-      "applicability": [
-        "V1",
-        "V2"
-      ],
-      "setup": [
-        "An Android phone with nRF Connect and Bluetooth enabled.",
-        "Tracking is idle."
-      ],
-      "steps": [
-        {
-          "action": "Disconnect USB. Select Energy Saving mode, allowing up to one minute for startup if it restarts. Read the serial from Settings > About Device and return Home.",
-          "expected_result": "Energy Saving is selected and the serial is recorded."
-        },
-        {
-          "action": "Select Portable mode and watch startup for up to one minute. Open Main Menu, then return Home.",
-          "expected_result": "Go restarts into Portable. Start Tracking is visible again, and the menu rows and highlighting are readable without leftover content."
-        },
-        {
-          "action": "Clear previous scan results in nRF Connect, scan for up to 30 seconds and connect to AirGradient Go <last4>, matching the last four characters of the recorded serial. Read Serial Number String (0x2A25) under Device Information (0x180A), entering the displayed pairing passkey if prompted.",
-          "expected_result": "The connection succeeds and the read serial matches Go."
-        }
-      ],
-      "cleanup": [
-        "Disconnect nRF Connect and return Go Home, including after interruption. Record any failure."
-      ],
-      "references": [
-        "products/go/docs/orchestrator.md",
-        "products/go/docs/wifi_service.md",
-        "products/go/docs/ble_service.md"
-      ]
-    },
-    {
-      "id": "go.modes.stationary-offline",
-      "title": "Switching to Energy Saving stops local Wi-Fi access",
-      "objective": "Verify a mode change disables local Wi-Fi access on battery and USB power.",
-      "category": "Modes & Sleep",
-      "sub_category": "Mode Transitions",
-      "applicability": [
-        "V1",
-        "V2"
-      ],
-      "setup": [
-        "Go has saved credentials for the test Wi-Fi network.",
-        "The test computer is connected to that network.",
-        "Postman or an equivalent GUI API client supporting .local addresses is available.",
-        "A USB power source."
-      ],
-      "steps": [
-        {
-          "action": "Disconnect USB. Select Stationary mode, allowing up to one minute for startup if it restarts. Read and record the serial from Settings > About Device. Record Local Server under Settings > Operations, then select Enable. Return Home and allow up to 30 seconds for connection.",
-          "expected_result": "Home shows the connected Wi-Fi icon. Local Server is enabled."
-        },
-        {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout.",
-          "expected_result": "HTTP 200 is returned with the matching serialNumber."
-        },
-        {
-          "action": "Select Energy Saving mode and watch startup for up to one minute.",
-          "expected_result": "Go restarts into Energy Saving. Home has no Wi-Fi icon."
-        },
-        {
-          "action": "Repeat the GET request using the five-second timeout.",
-          "expected_result": "Go’s local API is unreachable; no HTTP response is received."
-        },
-        {
-          "action": "Connect USB power. Select Stationary mode, allowing up to one minute for Home and Wi-Fi connection, then repeat steps 2–4 with USB connected.",
-          "expected_result": "The Wi-Fi outcome is the same. Go remains usable through the mode changes; a restart is not required with USB."
-        }
-      ],
-      "cleanup": [
-        "Select Stationary, restore the recorded Local Server setting, then return to Energy Saving. Record any restoration failure, including after interruption.",
-        "Disconnect USB, return Home and record any failure."
-      ],
-      "references": [
-        "products/go/docs/orchestrator.md",
-        "products/go/docs/wifi_service.md"
-      ]
-    },
-    {
-      "id": "go.modes.offline-stationary",
-      "title": "Switching from Energy Saving to Stationary enables local Wi-Fi access",
-      "objective": "Verify saved Wi-Fi connects and the local API becomes available after leaving Energy Saving.",
-      "category": "Modes & Sleep",
-      "sub_category": "Mode Transitions",
-      "applicability": [
-        "V1",
-        "V2"
-      ],
-      "setup": [
-        "Go has saved credentials for the test Wi-Fi network.",
-        "The test computer is connected to that network.",
-        "Postman or an equivalent GUI API client supporting .local addresses is available.",
-        "Tracking is idle."
-      ],
-      "steps": [
-        {
-          "action": "Disconnect USB. Select Energy Saving mode, allowing up to one minute for startup if it restarts. Read and record the serial from Settings > About Device and return Home.",
-          "expected_result": "Energy Saving is selected and the serial is recorded."
-        },
-        {
-          "action": "Select Stationary mode and watch startup for up to one minute. Open Main Menu, then Settings > Operations > Local Server. Record its selection, select Enable and return Home.",
-          "expected_result": "Go restarts into Stationary and reaches Home with the connected Wi-Fi icon. Main Menu has no Tracking row; labels and highlighting are readable. Local Server is enabled."
-        },
-        {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout.",
-          "expected_result": "HTTP 200 is returned with the matching serialNumber."
-        }
-      ],
-      "cleanup": [
-        "Return Go Home, including after interruption. Record any failure.",
-        "Restore the recorded Local Server setting under Settings > Operations, including after interruption; record any restoration failure."
-      ],
-      "references": [
-        "products/go/docs/orchestrator.md",
-        "products/go/docs/wifi_service.md"
-      ]
-    },
-    {
-      "id": "go.modes.persist-offline",
-      "title": "Energy Saving survives a cold restart",
-      "objective": "Verify Energy Saving remains selected and connectable Bluetooth stays unavailable after a full power-off and startup.",
-      "category": "Modes & Sleep",
-      "sub_category": "Mode Persistence",
-      "applicability": [
-        "V1",
-        "V2"
-      ],
-      "setup": [
-        "An Android phone with nRF Connect and Bluetooth enabled.",
-        "Tracking is idle."
-      ],
-      "steps": [
-        {
-          "action": "Select Portable mode, allowing up to one minute for startup if it restarts. Read and record the serial from Settings > About Device and return Home.",
-          "expected_result": "Portable is selected and the serial is recorded."
-        },
-        {
-          "action": "In nRF Connect, scan for up to 30 seconds and connect to AirGradient Go <last4>, matching the last four characters of the recorded serial. Read Serial Number String (0x2A25) under Device Information (0x180A), entering the displayed pairing passkey if prompted.",
-          "expected_result": "The read serial matches Go, establishing that this unit and phone can communicate over Bluetooth."
-        },
-        {
-          "action": "Disconnect in nRF Connect. Select Energy Saving mode, allowing up to one minute for startup if it restarts, then return Home.",
-          "expected_result": "Energy Saving is selected and Home is displayed."
-        },
-        {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release Power and wait 10 seconds.",
-          "expected_result": "Powered off remains displayed; Go does not restart by itself."
-        },
-        {
-          "action": "Press and release Power. Allow up to five minutes for Home, then open Main Menu > Operating Mode.",
-          "expected_result": "Home appears and Energy Saving remains selected."
-        },
-        {
-          "action": "Return Home. Clear previous scan results in nRF Connect and scan for 30 seconds for the same Go identified in Portable mode.",
-          "expected_result": "No connectable Go advertisement appears. Brief, non-connectable measurement broadcasts are allowed."
-        }
-      ],
-      "cleanup": [
-        "Disconnect nRF Connect and return Go Home, including after interruption. Record any failure."
-      ],
-      "references": [
-        "products/go/docs/settings.md",
-        "products/go/docs/power_management.md",
-        "products/go/docs/ble_service.md"
+        "products/go/docs/local_server.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
       "id": "go.sleep.interval-300",
-      "title": "Energy Saving refreshes readings across two five-minute sleep cycles",
+      "title": "Go refreshes readings across two five-minute sleep cycles",
       "objective": "Verify Go automatically wakes, takes measurements, refreshes Home and returns to sleep for two consecutive cycles.",
-      "category": "Modes & Sleep",
+      "category": "Sleep",
       "sub_category": "Timer Wake",
       "applicability": [
         "V1",
@@ -2764,16 +2741,20 @@
       "setup": [
         "A USB data cable.",
         "A computer with access to the AirGradient logging tool.",
-        "The saved Energy Saving measurement interval is not a custom value."
+        "The saved Idle Interval is not a custom value."
       ],
       "steps": [
+        {
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi and select Off. Disconnect every BLE client.",
+          "expected_result": "Wi-Fi is Off, tracking is stopped and no Bluetooth client is connected."
+        },
         {
           "action": "Connect USB and start the AirGradient logging tool.",
           "expected_result": "Device logs are visible."
         },
         {
-          "action": "Select Energy Saving mode. Record the current measurement interval, then set it to 5 minutes. Return Home.",
-          "expected_result": "Energy Saving uses the five-minute interval."
+          "action": "Record Settings > Operations > Idle int. (Idle Interval), then set it to 5 minutes. Return Home.",
+          "expected_result": "Idle Interval is set to five minutes."
         },
         {
           "action": "If Home is unlocked, short-press Power to lock it. Watch the logs until the sleep marker appears, allowing up to one minute.",
@@ -2788,65 +2769,77 @@
         }
       ],
       "cleanup": [
-        "Wake and unlock with Power. Restore the recorded Energy Saving measurement interval and confirm its menu selection, including after interruption. Return Home, download the logs and disconnect the logging tool. Record any restoration failure."
+        "Wake and unlock with Power. Restore the recorded Idle Interval and confirm its menu selection, including after interruption. Return Home, download the logs and disconnect the logging tool. Record any restoration failure.",
+        "Restore the recorded Wi-Fi choice, including after interruption. If restoring On opens setup, reconnect using the original network credentials; record any restoration failure."
       ],
       "references": [
         "products/go/docs/power_management.md",
         "products/go/docs/sensor_producer.md",
-        "products/go/docs/orchestrator.md#prepare_for_sleep"
+        "products/go/docs/orchestrator.md#sleep-cycle",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
       "id": "go.ble.offline-measurements",
-      "title": "AirGradient app receives Energy Saving broadcasts",
-      "objective": "Verify the app receives Energy Saving broadcasts from Go.",
-      "category": "Modes & Sleep",
+      "title": "AirGradient app receives sleep-cycle broadcasts",
+      "objective": "Verify the app receives sleep-cycle broadcasts from Go.",
+      "category": "Sleep",
       "sub_category": "Timer Wake",
       "applicability": [
         "V1",
         "V2"
       ],
       "setup": [
-        "A phone with Bluetooth enabled and the AirGradient app supporting Energy Saving broadcasts.",
-        "The saved Energy Saving measurement interval is not a custom value."
+        "A phone with Bluetooth enabled and the AirGradient app supporting sleep-cycle broadcasts.",
+        "The saved Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Select Energy Saving mode. Record the current measurement interval, then set it to 5 minutes. Return Home.",
-          "expected_result": "Energy Saving uses the five-minute interval."
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi and select Off. Disconnect every BLE client.",
+          "expected_result": "Wi-Fi is Off, tracking is stopped and no Bluetooth client is connected."
+        },
+        {
+          "action": "Record Settings > Operations > Idle int. (Idle Interval), then set it to 5 minutes. Return Home.",
+          "expected_result": "Idle Interval is set to five minutes."
         },
         {
           "action": "Open the AirGradient app. If Go is unlocked, short-press Power to lock it. Keep Go near the phone and leave Go’s controls untouched for 11 minutes. Check the app for a new received measurement.",
-          "expected_result": "The app receives at least one new Energy Saving broadcast from Go. Individual missed broadcasts are acceptable.",
+          "expected_result": "The app receives at least one new sleep-cycle broadcast from Go. Individual missed broadcasts are acceptable.",
           "evidence": [
             "Save evidence of the received measurement."
           ]
         }
       ],
       "cleanup": [
-        "Wake and unlock Go with Power. Restore the recorded Energy Saving measurement interval and confirm its menu selection, including after interruption. Return Home and record any restoration failure."
+        "Wake and unlock Go with Power. Restore the recorded Idle Interval and confirm its menu selection, including after interruption. Return Home and record any restoration failure.",
+        "Restore the recorded Wi-Fi choice, including after interruption. If restoring On opens setup, reconnect using the original network credentials; record any restoration failure."
       ],
       "references": [
-        "products/go/go_ble_client.md#offline-measurement-broadcasts",
-        "products/go/docs/ble_service.md#offline-broadcast-lifecycle"
+        "products/go/go_ble_client.md#sleep-cycle-measurement-broadcasts",
+        "products/go/docs/ble_service.md#sleep-cycle-broadcast-lifecycle",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
       "id": "go.sleep.button-wake",
       "title": "Power wake restores usable touch controls after repeated sleeps",
       "objective": "Verify repeated Power wakes restore the retained display and usable touch controls, including after touching pads during sleep.",
-      "category": "Modes & Sleep",
+      "category": "Sleep",
       "sub_category": "Button Wake",
       "applicability": [
         "V1",
         "V2"
       ],
       "setup": [
-        "The saved Energy Saving measurement interval is not a custom value."
+        "The saved Idle Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Disconnect USB. Select Energy Saving mode, allowing up to one minute for startup if it restarts. Record its measurement interval and Auto Lock under Settings > Display & Touch. Set the interval to 5 minutes and Auto Lock to Off. Return Home and allow up to six minutes for numeric PM2.5 and CO2 readings. Save a Home photo.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi and select Off. Disconnect every BLE client.",
+          "expected_result": "Wi-Fi is Off, tracking is stopped and no Bluetooth client is connected."
+        },
+        {
+          "action": "Disconnect USB. Record Settings > Operations > Idle int. and Settings > Display & Touch > Auto Lock. Set the interval to 5 minutes and Auto Lock to Off. Return Home and allow up to six minutes for numeric PM2.5 and CO2 readings. Save a Home photo.",
           "expected_result": "Home shows readings to compare after waking."
         },
         {
@@ -2862,7 +2855,7 @@
           "expected_result": "All three pads respond, each selection opens the indicated screen, and both gestures work."
         },
         {
-          "action": "Repeat steps 2–4 twice. On the second cycle, after the 60-second sleep wait, touch and release each pad before pressing Power.",
+          "action": "Repeat the lock, sleep wait, Power wake and navigation steps twice. On the second cycle, after the 60-second sleep wait, touch and release each pad before pressing Power.",
           "expected_result": "Touch alone does not wake Go. After all three Power wakes, the retained Home frame and controls remain usable without immediate relocking.",
           "evidence": [
             "Record any unresponsive pad or unexpected action and the cycle when it occurred."
@@ -2870,11 +2863,13 @@
         }
       ],
       "cleanup": [
-        "Wake with Power and restore the recorded Energy Saving interval and Auto Lock, including after interruption. Confirm both selections, return Home and record any restoration failure."
+        "Wake with Power and restore the recorded Idle Interval and Auto Lock, including after interruption. Confirm both selections, return Home and record any restoration failure.",
+        "Restore the recorded Wi-Fi choice, including after interruption. If restoring On opens setup, reconnect using the original network credentials; record any restoration failure."
       ],
       "references": [
         "products/go/docs/power_management.md",
-        "products/go/docs/input_service.md"
+        "products/go/docs/input_service.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
@@ -2956,8 +2951,8 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode and connect USB power.",
-          "expected_result": "Portable is selected and external power is indicated."
+          "action": "Stop tracking if active and connect USB power.",
+          "expected_result": "Tracking is stopped and external power is indicated."
         },
         {
           "action": "Open Main Menu > Settings > Hardware Test > Battery Calibration and select Yes. Allow up to five minutes.",
@@ -2998,6 +2993,10 @@
       ],
       "steps": [
         {
+          "action": "Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "expected_result": "The original Auto Lock choice is recorded."
+        },
+        {
           "action": "Identify the fitted sensor and record the expected outcome: success for S12/SCD4x; unsupported for STCC4.",
           "expected_result": "The expected outcome is established before calibration. An unknown sensor blocks the test."
         },
@@ -3006,7 +3005,7 @@
           "expected_result": "Device logs are visible."
         },
         {
-          "action": "Select Portable mode. Leave the device stationary in the outdoor calibration location, measuring for at least three minutes.",
+          "action": "Stop tracking if active. Leave the device stationary in the outdoor calibration location, measuring for at least three minutes.",
           "expected_result": "The device remains powered and measuring in the calibration environment."
         },
         {
@@ -3019,7 +3018,8 @@
       ],
       "cleanup": [
         "Allow calibration to finish before moving the device, including after interruption.",
-        "Return Home, save the relevant logs, and disconnect the logging tool. Successful calibration changes the sensor baseline; restoring settings does not undo it."
+        "Return Home, save the relevant logs, and disconnect the logging tool. Successful calibration changes the sensor baseline; restoring settings does not undo it.",
+        "Restore the recorded Auto Lock choice, including after interruption."
       ],
       "references": [
         "products/go/docs/sensor_producer.md",
@@ -3042,28 +3042,28 @@
       ],
       "steps": [
         {
-          "action": "Select Stationary mode. Return Home and allow up to 30 seconds for connection.",
+          "action": "Stop tracking if active. Select Main Menu > Wi-Fi > Off, then On. Return Home and allow up to 30 seconds for connection.",
           "expected_result": "Home shows the connected Wi-Fi icon."
         },
         {
-          "action": "Set Temperature Unit under Settings > Display & Touch to F, and the measurement interval to 30 seconds.",
-          "expected_result": "Both menus show the selected values."
+          "action": "Set Temperature Unit under Settings > Display & Touch to F. Set Idle Interval and Tracking Interval under Settings > Operations to 30 seconds.",
+          "expected_result": "The menus show the selected values."
         },
         {
           "action": "Disconnect USB. Hold BOOT for at least two seconds, release and allow 30 seconds for restart.",
           "expected_result": "Getting Started appears."
         },
         {
-          "action": "Hold Menu for one second to complete onboarding. Inspect Operating Mode, Temperature Unit and measurement interval.",
-          "expected_result": "Home opens. Portable, C and 10s are selected."
+          "action": "Hold Menu for one second to complete onboarding. Inspect Main Menu > Wi-Fi, Temperature Unit, Idle Interval and Tracking Interval.",
+          "expected_result": "Home opens. Wi-Fi is Off, Temperature Unit is C, Idle Interval is 5 minutes and Tracking Interval is 10 seconds. The menu rows are readable."
         },
         {
-          "action": "Select Stationary mode while the previously saved network remains available. Observe for up to 30 seconds.",
+          "action": "Select Main Menu > Wi-Fi > On while the previously saved network remains available. Observe for up to 30 seconds.",
           "expected_result": "Wi-Fi setup opens instead of reconnecting to the saved network."
         }
       ],
       "cleanup": [
-        "Cancel Wi-Fi setup with Cancel setup > Yes if open, including after interruption. Leave Go onboarded in Portable mode and record any failure. Erased data and settings are not restored."
+        "Cancel any open setup with Cancel setup > Yes, including after interruption. Leave Go onboarded with Wi-Fi Off. Erased data and settings are not restored."
       ],
       "references": [
         "products/go/docs/ui_manager.md",
@@ -3094,15 +3094,15 @@
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the serial and installed version from Settings > About Device, and Temperature Unit from Settings > Display & Touch. Open the matching device in AirGradient Dashboard and record its firmware assignment.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi. Record the serial and installed version from Settings > About Device, and Temperature Unit from Settings > Display & Touch. Open the matching device in AirGradient Dashboard and record its firmware assignment.",
           "expected_result": "The device and dashboard serials match."
         },
         {
-          "action": "Assign the installed version in the dashboard during preparation. Connect USB and keep it connected through the update. Select Stationary mode and allow up to 30 seconds for connection. If Local Server appears under Settings > Operations, record its selection and select Enable. Return Home.",
+          "action": "Assign the installed version in the dashboard during preparation. Connect USB and keep it connected through the update. Select Main Menu > Wi-Fi > On and allow up to 30 seconds for connection. If Home Assistant appears under Settings > Operations, record its selection and select On. Return Home. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access.",
           "expected_result": "Home shows connected Wi-Fi and a charging bolt or external-power plug icon."
         },
         {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record configurationControl, cloudConnection and measurementInterval.",
+          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record configurationControl, cloudConnection and idleInterval.",
           "expected_result": "All three original values are recorded."
         },
         {
@@ -3110,15 +3110,15 @@
           "expected_result": "configurationControl becomes local."
         },
         {
-          "action": "Send PUT at the same URL with the same headers and raw JSON body {\"cloudConnection\":true,\"measurementInterval\":10}. Poll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
+          "action": "Send PUT at the same URL with the same headers and raw JSON body {\"cloudConnection\":true,\"idleInterval\":10}. Poll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
           "expected_result": "Cloud connection is enabled, the interval is 10 seconds and configuration control remains local."
         },
         {
-          "action": "Select Portable mode. Assign the approved newer version to Go in the dashboard, then select Stationary mode. Observe the update and restart, allowing up to 65 minutes.",
+          "action": "Set Main Menu > Wi-Fi to Off. Assign the approved newer version to Go in the dashboard, then select Main Menu > Wi-Fi > On, disconnect BLE clients and manually lock Home. Observe the update and restart, allowing up to 65 minutes.",
           "expected_result": "Updating firmware appears, followed by Restarting and Home. No Update failed message or repeated restart occurs."
         },
         {
-          "action": "Check the installed firmware version in About Device. Then check Temperature Unit and the measurement interval in Settings. Return Home, allow up to five minutes for numeric PM2.5 and CO2 readings, then observe for another 40 seconds.",
+          "action": "Check the installed firmware version in About Device. Then check Temperature Unit and the Idle Interval in Settings. Return Home, allow up to five minutes for numeric PM2.5 and CO2 readings, then observe for another 40 seconds. Manually lock Home after checking the menus so local access resumes for cleanup.",
           "expected_result": "The installed version matches the target. The recorded temperature unit and 10-second interval remain selected. At least three measurement updates complete.",
           "evidence": [
             "Save the installed version and a Home photo; capture any stalled or failed update."
@@ -3126,15 +3126,16 @@
         }
       ],
       "cleanup": [
-        "After the update finishes or fails, keep the installed version assigned during restoration.",
-        "Restore the recorded measurement interval, then cloud connection, then configuration control using PUT config. Poll GET config every two seconds for up to 10 seconds to confirm each restoration.",
-        "After API cleanup, restore Local Server if its selection was recorded and the option is available. Otherwise record any unrestored selection, including after interruption.",
-        "Select Portable mode, restore the original dashboard assignment and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware."
+        "After the update finishes or fails, keep the installed version assigned during restoration. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access before API restoration.",
+        "Restore the recorded Idle Interval, then cloud connection, then configuration control using PUT config. Poll GET config every two seconds for up to 10 seconds to confirm each restoration.",
+        "After API cleanup, restore Home Assistant if its selection was recorded and the option is available. Otherwise record any unrestored selection, including after interruption.",
+        "Set Main Menu > Wi-Fi to Off, restore the original dashboard assignment, then restore the recorded Wi-Fi preference and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware."
       ],
       "references": [
         "products/go/docs/ota_service.md",
         "components/airgradient-ota/README.md",
-        "products/go/docs/local_server.md"
+        "products/go/docs/local_server.md",
+        "products/go/docs/ui_manager.md"
       ]
     },
     {
@@ -3155,20 +3156,20 @@
         "Postman or an equivalent GUI API client supporting .local addresses is available.",
         "Access to the registered Go in AirGradient Dashboard.",
         "The installed Go firmware version is available for assignment in the dashboard.",
-        "An approved older Go firmware version supporting the tested board revision and the settings checked by this procedure is available for assignment in the dashboard.",
+        "An approved older Go firmware version supporting the tested board revision, Idle/Tracking intervals and the local API used by this procedure is available for assignment in the dashboard.",
         "A USB power source."
       ],
       "steps": [
         {
-          "action": "Select Portable mode. Record the serial and installed version from Settings > About Device, and Temperature Unit from Settings > Display & Touch. Open the matching device in AirGradient Dashboard and record its firmware assignment.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi. Record the serial and installed version from Settings > About Device, and Temperature Unit from Settings > Display & Touch. Open the matching device in AirGradient Dashboard and record its firmware assignment.",
           "expected_result": "The device and dashboard serials match."
         },
         {
-          "action": "Assign the installed version in the dashboard during preparation. Connect USB and keep it connected through the update. Select Stationary mode and allow up to 30 seconds for connection. If Local Server appears under Settings > Operations, record its selection and select Enable. Return Home.",
+          "action": "Assign the installed version in the dashboard during preparation. Connect USB and keep it connected through the update. Select Main Menu > Wi-Fi > On and allow up to 30 seconds for connection. If Home Assistant appears under Settings > Operations, record its selection and select On. Return Home. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access.",
           "expected_result": "Home shows connected Wi-Fi and a charging bolt or external-power plug icon."
         },
         {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record configurationControl, cloudConnection and measurementInterval.",
+          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record configurationControl, cloudConnection and idleInterval.",
           "expected_result": "All three original values are recorded."
         },
         {
@@ -3176,15 +3177,15 @@
           "expected_result": "configurationControl becomes local."
         },
         {
-          "action": "Send PUT at the same URL with the same headers and raw JSON body {\"cloudConnection\":true,\"measurementInterval\":10}. Poll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
+          "action": "Send PUT at the same URL with the same headers and raw JSON body {\"cloudConnection\":true,\"idleInterval\":10}. Poll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
           "expected_result": "Cloud connection is enabled, the interval is 10 seconds and configuration control remains local."
         },
         {
-          "action": "Select Portable mode. Assign the approved older version to Go in the dashboard, then select Stationary mode. Observe the update and restart, allowing up to 65 minutes.",
+          "action": "Set Main Menu > Wi-Fi to Off. Assign the approved older version to Go in the dashboard, then select Main Menu > Wi-Fi > On, disconnect BLE clients and manually lock Home. Observe the update and restart, allowing up to 65 minutes.",
           "expected_result": "Updating firmware appears, followed by Restarting and Home. No Update failed message or repeated restart occurs."
         },
         {
-          "action": "Check the installed firmware version in About Device. Then check Temperature Unit and the measurement interval in Settings. Return Home, allow up to five minutes for numeric PM2.5 and CO2 readings, then observe for another 40 seconds.",
+          "action": "Check the installed firmware version in About Device. Then check Temperature Unit and the Idle Interval in Settings. Return Home, allow up to five minutes for numeric PM2.5 and CO2 readings, then observe for another 40 seconds. Manually lock Home after checking the menus so local access resumes for cleanup.",
           "expected_result": "About Device reports the selected older version. The recorded temperature unit and 10-second interval remain selected. At least three measurement updates complete.",
           "evidence": [
             "Save the installed version and a Home photo; capture any stalled or failed update."
@@ -3192,15 +3193,16 @@
         }
       ],
       "cleanup": [
-        "After the update finishes or fails, keep the installed version assigned during restoration.",
-        "Restore the recorded measurement interval, then cloud connection, then configuration control using PUT config. Poll GET config every two seconds for up to 10 seconds to confirm each restoration.",
-        "After API cleanup, restore Local Server if its selection was recorded and the option is available. Otherwise record any unrestored selection, including after interruption.",
-        "Select Portable mode, restore the original dashboard assignment and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware."
+        "After the update finishes or fails, keep the installed version assigned during restoration. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access before API restoration.",
+        "Restore the recorded Idle Interval, then cloud connection, then configuration control using PUT config. Poll GET config every two seconds for up to 10 seconds to confirm each restoration.",
+        "After API cleanup, restore Home Assistant if its selection was recorded and the option is available. Otherwise record any unrestored selection, including after interruption.",
+        "Set Main Menu > Wi-Fi to Off, restore the original dashboard assignment, then restore the recorded Wi-Fi preference and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware."
       ],
       "references": [
         "products/go/docs/ota_service.md",
         "components/airgradient-ota/README.md",
-        "products/go/docs/local_server.md"
+        "products/go/docs/local_server.md",
+        "products/go/docs/ui_manager.md"
       ]
     }
   ]
