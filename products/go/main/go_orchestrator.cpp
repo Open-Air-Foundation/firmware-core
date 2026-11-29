@@ -1728,7 +1728,6 @@ bool Orchestrator::restart_for_tracking_if_needed(uint16_t duration_minutes) {
     AG_LOGE(TAG, "measurement log tracking-start sync failed");
   }
   if (save_pending_tracking_start(_config_store, true, duration_minutes)) {
-    _svc.storage_service.backup_cache();
     _svc.display_service.flush();
     AG_LOGI(TAG, "GPS wake in %lu ms: requesting silent tracking restart",
             static_cast<unsigned long>(remaining_ms));

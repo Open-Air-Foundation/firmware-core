@@ -14542,7 +14542,7 @@ TEST_CASE("Tracking restarts GPS above one minute on battery or USB",
   f.stub_bms.on_reset = [&] {
     CHECK(pending);
     CHECK(committed);
-    CHECK(test_spy::cache_backed_up);
+    CHECK_FALSE(test_spy::cache_backed_up);
     CHECK_FALSE(test_spy::route_started);
     CHECK(test_spy::gps_stopped);
     CHECK(DisplayService::spy_update_count == display_updates);
