@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "960fd68",
+  "rev": "b53aabd",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -2306,6 +2306,49 @@
       ],
       "references": [
         "products/go/docs/wifi_service.md"
+      ]
+    },
+    {
+      "id": "go.wifi.strongest-ap",
+      "title": "Stationary joins the strongest access point of a shared SSID",
+      "objective": "Verify Go connects to the access point with the strongest signal when two broadcast the same SSID, not to the first one a channel scan finds.",
+      "category": "Stationary Network",
+      "sub_category": "Reconnect",
+      "applicability": [
+        "V1",
+        "V2"
+      ],
+      "setup": [
+        "All routes, charts, settings and bonds on this unit are expendable.",
+        "Two 2.4 GHz WPA2 access points, A and B, on one network with DHCP, broadcasting the same SSID with the same credentials.",
+        "A on channel 11 and close to Go; B on channel 1 and far enough away that its signal at Go is weak but usable.",
+        "A computer with a browser and Wi-Fi settings.",
+        "Access to each access point's connected-client list."
+      ],
+      "steps": [
+        {
+          "action": "Disconnect USB from Go. Hold BOOT for at least two seconds, release, and allow 30 seconds for restart.",
+          "expected_result": "Getting Started appears."
+        },
+        {
+          "action": "Hold Menu for one second to complete onboarding. Read the serial from Settings > About Device to identify Go in the client lists. Select Stationary mode, then Use portal and confirm Yes.",
+          "expected_result": "Go displays the setup network name and password."
+        },
+        {
+          "action": "Connect the computer to the exact airgradient- network shown on Go using password cleanair. Open http://192.168.4.1/. Enter the shared SSID and password, leave Static IP disabled and select Connect. Observe Go for up to 30 seconds.",
+          "expected_result": "Connected! shows an IP address, followed by one automatic restart. Go reaches Home with the connected Wi-Fi icon."
+        },
+        {
+          "action": "Inspect the connected-client lists of A and B.",
+          "expected_result": "Go is listed on A, the stronger access point, and not on B."
+        },
+        {
+          "action": "Hold Power until Powered off is fully displayed, release and wait 10 seconds. Press and release Power. Once Home shows the connected Wi-Fi icon, inspect both client lists again. Repeat this power cycle twice more.",
+          "expected_result": "After each of the three power cycles Go reconnects without provisioning and is listed on A, not on B."
+        }
+      ],
+      "references": [
+        "components/airgradient-wifi/README.md"
       ]
     },
     {
