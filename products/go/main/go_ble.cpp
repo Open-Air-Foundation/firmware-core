@@ -1323,14 +1323,7 @@ void BleService::route_point_to_wire(const RoutePoint &point, uint8_t *out) {
     memcpy(out + offset, &v, sizeof(v));
     offset += sizeof(v);
   };
-  auto write_u8 = [&](uint8_t v) {
-    out[offset] = v;
-    offset += 1;
-  };
-  auto write_i16 = [&](int16_t v) {
-    memcpy(out + offset, &v, sizeof(v));
-    offset += sizeof(v);
-  };
+  auto write_u8 = [&](uint8_t v) { out[offset++] = v; };
 
   // timestamp (4)
   write_u32(static_cast<uint32_t>(point.timestamp));
@@ -1358,32 +1351,48 @@ void BleService::route_point_to_wire(const RoutePoint &point, uint8_t *out) {
   // gps_fix (1)
   write_u8(static_cast<uint8_t>(point.gps.fix.fix_type));
 
+  history_sensors_to_wire(point.sensors, point.battery_percentage, out + offset);
+}
+
+void BleService::history_sensors_to_wire(const MeasuresAGo &sensors, float battery_percentage,
+                                         uint8_t *out) {
+  size_t offset = 0;
+  auto write_f32 = [&](float v) {
+    memcpy(out + offset, &v, sizeof(v));
+    offset += sizeof(v);
+  };
+  auto write_i16 = [&](int16_t v) {
+    memcpy(out + offset, &v, sizeof(v));
+    offset += sizeof(v);
+  };
+  auto write_u8 = [&](uint8_t v) { out[offset++] = v; };
+
   // Sensor data — use sentinel values for invalid fields
-  const auto &th = point.sensors.temp_hum_a;
+  const auto &th = sensors.temp_hum_a;
   write_f32(th.is_temp_valid() ? th.temperature : MeasuresInvalid::TEMPERATURE);
   write_f32(th.is_hum_valid() ? th.humidity : MeasuresInvalid::HUMIDITY);
 
-  const auto &pm = point.sensors.pm_a;
+  const auto &pm = sensors.pm_a;
   write_f32(pm.is_pm_01_valid() ? pm.pm_01 : MeasuresInvalid::PM);
   write_f32(pm.is_pm_25_valid() ? pm.pm_25 : MeasuresInvalid::PM);
   write_f32(pm.is_pm_10_valid() ? pm.pm_10 : MeasuresInvalid::PM);
 
-  const auto &co2 = point.sensors.co2;
+  const auto &co2 = sensors.co2;
   write_i16(co2.is_valid() ? static_cast<int16_t>(co2.co2) : static_cast<int16_t>(-1));
 
-  const auto &tvoc_nox = point.sensors.tvoc_nox;
+  const auto &tvoc_nox = sensors.tvoc_nox;
   write_i16(tvoc_nox.is_tvoc_index_valid() ? static_cast<int16_t>(tvoc_nox.tvoc_index)
                                            : static_cast<int16_t>(-1));
   write_i16(tvoc_nox.is_nox_index_valid() ? static_cast<int16_t>(tvoc_nox.nox_index)
                                           : static_cast<int16_t>(-1));
 
   // pressure (4)
-  const auto &pres = point.sensors.pressure;
+  const auto &pres = sensors.pressure;
   write_f32(pres.is_pressure_valid() ? pres.pressure : MeasuresInvalid::PRESSURE);
 
   // battery_percentage (1) — 0–100 valid, 255 = invalid
-  write_u8(point.battery_percentage >= 0.0f ? static_cast<uint8_t>(point.battery_percentage)
-                                            : static_cast<uint8_t>(255));
+  write_u8(battery_percentage >= 0.0f ? static_cast<uint8_t>(battery_percentage)
+                                      : static_cast<uint8_t>(255));
 }
 
 // ---------------------------------------------------------------------------
@@ -2600,17 +2609,11 @@ void BleService::tick_history() {
       release_export();
       return;
     }
-    RoutePoint point{};
-    point.sensors = record.sensors;
-    point.battery_percentage = record.battery_percentage;
-    uint8_t route[ROUTE_POINT_WIRE_SIZE];
-    route_point_to_wire(point, route);
-    // Version 1: LE int64 UTC (0 unknown), followed by the route sensor payload.
-    // The first 25 bytes of RoutePointWire are timestamp and GPS, all omitted.
+    // Version 1: LE int64 UTC (0 unknown), followed by the shared sensor payload.
     const uint64_t utc = static_cast<uint64_t>(record.timestamp);
     for (size_t i = 0; i < sizeof(utc); ++i)
       wire[i] = static_cast<uint8_t>(utc >> (8 * i));
-    memcpy(wire + 8, route + 25, ROUTE_POINT_WIRE_SIZE - 25);
+    history_sensors_to_wire(record.sensors, record.battery_percentage, wire + sizeof(utc));
     length = MEASUREMENT_WIRE_SIZE;
   } else {
     RoutePoint point{};
@@ -2661,13 +2664,11 @@ void BleService::handle_measurement_list(uint32_t after) {
   cbor_encode_text_stringz(&map, "logs");
   cbor_encoder_create_array(&map, &list, found ? 1 : 0);
   if (found) {
-    cbor_encoder_create_map(&list, &entry, 6);
+    cbor_encoder_create_map(&list, &entry, 5);
     cbor_encode_text_stringz(&entry, "session");
     cbor_encode_uint(&entry, info.sequence);
     cbor_encode_text_stringz(&entry, "count");
     cbor_encode_uint(&entry, info.count);
-    cbor_encode_text_stringz(&entry, "boundary");
-    cbor_encode_uint(&entry, static_cast<uint32_t>(info.boundary));
     cbor_encode_text_stringz(&entry, "first_ts");
     cbor_encode_int(&entry, info.first_timestamp);
     cbor_encode_text_stringz(&entry, "last_ts");

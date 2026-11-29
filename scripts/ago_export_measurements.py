@@ -262,7 +262,7 @@ async def run(args: argparse.Namespace) -> None:
                 for log in logs:
                     print(f"session={log['session']} count={log.get('count')} "
                           f"first_ts={log.get('first_ts')} last_ts={log.get('last_ts')} "
-                          f"version={log.get('version')} boundary={log.get('boundary')}")
+                          f"version={log.get('version')}")
                 logger.info("%d measurement logs", len(logs))
                 return
             if args.session is not None:

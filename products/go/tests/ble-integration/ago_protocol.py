@@ -233,7 +233,7 @@ ROUTE_POINT_FIELDS = (
 
 # History session list entry keys
 SESSION_ENTRY_KEYS = {"id", "pts", "ts"}
-MEASUREMENT_LOG_ENTRY_KEYS = {"session", "count", "boundary", "first_ts", "last_ts", "version"}
+MEASUREMENT_LOG_ENTRY_KEYS = {"session", "count", "first_ts", "last_ts", "version"}
 MEASUREMENT_RECORD_WIRE_SIZE = 39
 MEASUREMENT_LOG_VERSION = 1
 MEASUREMENT_LOG_RECORD_LIMIT = 1024

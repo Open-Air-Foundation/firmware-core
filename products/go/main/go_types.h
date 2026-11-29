@@ -96,7 +96,6 @@ struct RtcAppState {
   Behavior behavior = Behavior::Idle;
   LockState lock_state = LockState::Locked;
   TrackingState tracking_state = TrackingState::Idle;
-  uint8_t measurement_log_boundary = 1; // MeasurementLogBoundary::ColdBoot
   uint32_t flags = static_cast<uint32_t>(RtcAppFlag::GpsEnabled);
   TrackingTiming tracking_timing{};
   // 5-digit session ID; 0 = no active session

@@ -47,8 +47,6 @@ struct RoutePoint {
   float battery_percentage = -1.0f; ///< Battery SOC (0–100 %), -1 = invalid
 };
 
-enum class MeasurementLogBoundary : uint32_t { ColdBoot = 1, Enabled, AfterTracking, RecordLimit };
-
 struct MeasurementLogRecord {
   int64_t timestamp = 0; // Zero means UTC is unknown; order is file sequence + index.
   MeasuresAGo sensors{};
@@ -65,7 +63,6 @@ static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
 struct MeasurementLogInfo {
   uint32_t sequence = 0;
   uint32_t count = 0;
-  MeasurementLogBoundary boundary = MeasurementLogBoundary::ColdBoot;
   int64_t first_timestamp = 0;
   int64_t last_timestamp = 0;
 };
@@ -264,12 +261,12 @@ public:
 
   static constexpr uint32_t STORAGE_RESERVE_KB = 5;
   static constexpr uint32_t LOG_RECORD_LIMIT = 1024;
-  bool set_log_boundary(MeasurementLogBoundary reason);
+  bool finish_measurements();
   bool append_measurement(const MeasurementLogRecord &record);
   bool sync_measurements();
   bool close_measurements();
-  MeasurementLogBoundary measurement_log_boundary() const { return _log_boundary; }
   uint32_t current_measurement_log() const { return _log_sequence; }
+  // Missing/invalid files start a new log on append; I/O errors remain retryable.
   bool resume_measurements(uint32_t sequence);
   // Ordered pagination, without allocating an array for the whole directory.
   bool next_measurement_log(uint32_t after, MeasurementLogInfo &out) const;
@@ -298,10 +295,10 @@ private:
   uint32_t _log_count = 0;
   uint32_t _log_sync_ms = UINT32_MAX;
   uint32_t _protected_log = 0;
-  MeasurementLogBoundary _log_boundary = MeasurementLogBoundary::ColdBoot;
   bool sync_measurement_file(FILE *file);
   bool create_measurement_log();
   bool reclaim_measurement_space();
+  bool next_measurement_sequence(uint32_t after, uint32_t &next) const;
   void format_log_path(uint32_t sequence, char *out, size_t capacity) const;
 
   bool has_measurement_space() const;

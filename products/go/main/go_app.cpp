@@ -442,8 +442,6 @@ void GoApp::run_fast_path(const RtcAppState &state) {
   save.gps_wake_deadline_ms = result.gps_wake_deadline_ms;
   if (result.has_measures) {
     save.measurement_log_sequence = _board.storage().current_measurement_log();
-    save.measurement_log_boundary =
-        static_cast<uint8_t>(_board.storage().measurement_log_boundary());
   }
 
   if (result.outcome == FastPathResult::Outcome::Sleep) {
@@ -598,8 +596,6 @@ GoApp::FastPathResult GoApp::execute_fast_path(const RtcAppState &state,
   // --- Display + sleep decision ---
   const PowerSnapshot power_snapshot = power.poll_bms();
   if (settings.log_measurements) {
-    if (state.measurement_log_sequence == 0)
-      stor.set_log_boundary(static_cast<MeasurementLogBoundary>(state.measurement_log_boundary));
     const bool resumed = state.measurement_log_sequence == 0 ||
                          stor.resume_measurements(state.measurement_log_sequence);
     MeasurementLogRecord record{};

@@ -1386,17 +1386,15 @@ TEST_CASE("Measurement logs continue across sleep and retain ordering without UT
   REQUIRE(storage.measurement_log_info(first, info));
   CHECK(info.count == 4);
   CHECK(info.first_timestamp == 0);
-  CHECK(info.boundary == MeasurementLogBoundary::ColdBoot);
   MeasurementLogRecord loaded{};
   REQUIRE(storage.read_measurement(first, 3, loaded));
   CHECK(loaded.sensors.pm_a.pm_25 == record.sensors.pm_a.pm_25);
   CHECK(storage.cached_count() == 0); // persistent logs never populate charts
-  storage.set_log_boundary(MeasurementLogBoundary::AfterTracking);
+  storage.finish_measurements();
   REQUIRE(storage.append_measurement(record));
   REQUIRE(storage.close_measurements());
   REQUIRE(storage.next_measurement_log(first, info));
   CHECK(info.sequence > first);
-  CHECK(info.boundary == MeasurementLogBoundary::AfterTracking);
   REQUIRE(storage.clear_measurements());
   REQUIRE(storage.append_measurement(record));
   CHECK(storage.current_measurement_log() > info.sequence);
@@ -1424,7 +1422,6 @@ TEST_CASE("Measurement logs rotate by count and repair torn tails", "[Storage][l
   REQUIRE(storage.close_measurements());
   MeasurementLogInfo info{};
   REQUIRE(storage.measurement_log_info(second, info));
-  CHECK(info.boundary == MeasurementLogBoundary::RecordLimit);
   CHECK(info.count == 1);
   char filename[64];
   snprintf(filename, sizeof(filename), "measures/log_%010u.bin", second);
@@ -1461,11 +1458,11 @@ TEST_CASE("Measurement exports protect a fixed snapshot and rolling never delete
   REQUIRE(snapshot.count == 1);
   REQUIRE(storage.append_measurement({}));
   CHECK(snapshot.count == 1);
-  storage.set_log_boundary(MeasurementLogBoundary::Enabled);
+  storage.finish_measurements();
   REQUIRE_FALSE(storage.delete_measurement_log(first));
   REQUIRE(storage.append_measurement({}));
   const auto second = storage.current_measurement_log();
-  storage.set_log_boundary(MeasurementLogBoundary::ColdBoot);
+  storage.finish_measurements();
   seam.free_kb = StorageService::STORAGE_RESERVE_KB;
   CHECK_FALSE(storage.append_measurement({}));
   MeasurementLogInfo info{};
@@ -1534,21 +1531,40 @@ TEST_CASE_METHOD(LogFixture, "Logging repairs a failed partial append before ret
   CHECK(loaded.sensors.temp_hum_a.temperature == record.sensors.temp_hum_a.temperature);
 }
 
-TEST_CASE_METHOD(LogFixture, "Logging fails closed on damaged or exhausted sequence",
+TEST_CASE_METHOD(LogFixture, "Logging recovers damaged counters without replacing existing logs",
                  "[Storage][logs]") {
   REQUIRE(storage.append_measurement({}));
-  REQUIRE(storage.set_log_boundary(MeasurementLogBoundary::Enabled));
-  uint32_t counter[2] = {7, 7};
-  SECTION("corrupt complement") {}
-  SECTION("exhausted sequence") {
-    counter[0] = UINT32_MAX;
-    counter[1] = 0;
+  REQUIRE(storage.finish_measurements());
+  // Even an unreadable log reserves its filename during recovery.
+  const auto unreadable = dir / "measures/log_0000000020.bin";
+  FILE *file = fopen(unreadable.c_str(), "wb");
+  REQUIRE(file != nullptr);
+  REQUIRE(fclose(file) == 0);
+  const auto counter_path = dir / "measures/sequence.bin";
+  SECTION("missing counter") { REQUIRE(std::filesystem::remove(counter_path)); }
+  SECTION("corrupt counter") {
+    const uint32_t counter[2] = {7, 7};
+    file = fopen(counter_path.c_str(), "wb");
+    REQUIRE(file != nullptr);
+    REQUIRE(fwrite(counter, sizeof(counter), 1, file) == 1);
+    REQUIRE(fclose(file) == 0);
   }
-  SECTION("missing counter with existing logs") {
-    REQUIRE(std::filesystem::remove(dir / "measures/sequence.bin"));
-    CHECK_FALSE(storage.append_measurement({}));
-    return;
-  }
+  SECTION("truncated counter") { std::filesystem::resize_file(counter_path, 3); }
+  REQUIRE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() == 21);
+  CHECK(std::filesystem::file_size(unreadable) == 0);
+  MeasurementLogRecord record{};
+  REQUIRE(storage.read_measurement(1, 0, record));
+  REQUIRE(storage.finish_measurements());
+  REQUIRE(storage.clear_measurements());
+  REQUIRE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() == 22);
+}
+
+TEST_CASE_METHOD(LogFixture, "Logging does not wrap exhausted identifiers", "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  const uint32_t counter[2] = {UINT32_MAX, 0};
   FILE *file = fopen((dir / "measures/sequence.bin").c_str(), "wb");
   REQUIRE(file != nullptr);
   REQUIRE(fwrite(counter, sizeof(counter), 1, file) == 1);
@@ -1560,18 +1576,98 @@ TEST_CASE_METHOD(LogFixture, "Logging fails closed on damaged or exhausted seque
   CHECK_FALSE(storage.next_measurement_log(1, info));
 }
 
-TEST_CASE_METHOD(LogFixture, "Logging boundaries create no files until append", "[Storage][logs]") {
-  for (const auto reason : {MeasurementLogBoundary::ColdBoot, MeasurementLogBoundary::Enabled,
-                            MeasurementLogBoundary::AfterTracking}) {
-    REQUIRE(storage.set_log_boundary(reason));
-    MeasurementLogInfo info{};
-    CHECK_FALSE(storage.next_measurement_log(0, info));
-    REQUIRE(storage.append_measurement({}));
-    REQUIRE(storage.close_measurements());
-    REQUIRE(storage.next_measurement_log(0, info));
-    CHECK(info.boundary == reason);
-    REQUIRE(storage.clear_measurements());
+TEST_CASE_METHOD(LogFixture,
+                 "Logging recovers after Clear Data removes logs with a damaged counter",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  std::filesystem::resize_file(dir / "measures/sequence.bin", 0);
+  REQUIRE(storage.clear_measurements());
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(storage.current_measurement_log(), info));
+  CHECK(info.count == 1);
+}
+
+TEST_CASE_METHOD(LogFixture, "Logging starts a successor for a missing or invalid retained file",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  const auto path = dir / "measures/log_0000000001.bin";
+  bool missing = false;
+  SECTION("missing") {
+    missing = true;
+    REQUIRE(std::filesystem::remove(path));
   }
+  SECTION("short header") { std::filesystem::resize_file(path, 3); }
+  SECTION("invalid header") {
+    FILE *file = fopen(path.c_str(), "r+b");
+    REQUIRE(file != nullptr);
+    REQUIRE(fputc(0, file) != EOF);
+    REQUIRE(fclose(file) == 0);
+  }
+  REQUIRE(storage.resume_measurements(1));
+  CHECK(storage.current_measurement_log() == 0);
+  REQUIRE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() == 2);
+  CHECK(std::filesystem::exists(path) == !missing);
+}
+
+TEST_CASE_METHOD(LogFixture, "Logging retries file access failures without allocating another ID",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  auto path = dir / "measures/log_0000000001.bin";
+  bool counter = false;
+  SECTION("log access") {}
+  SECTION("counter access") {
+    REQUIRE(storage.finish_measurements());
+    path = dir / "measures/sequence.bin";
+    counter = true;
+  }
+  const auto saved = dir / "saved.bin";
+  std::filesystem::rename(path, saved);
+  REQUIRE(std::filesystem::create_directory(path));
+  CHECK_FALSE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() == (counter ? 0 : 1));
+  REQUIRE(std::filesystem::remove(path));
+  std::filesystem::rename(saved, path);
+  REQUIRE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() == (counter ? 2 : 1));
+}
+
+TEST_CASE_METHOD(LogFixture, "Old log headers remain readable without reason metadata",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  FILE *file = fopen((dir / "measures/log_0000000001.bin").c_str(), "r+b");
+  REQUIRE(file != nullptr);
+  const uint32_t old_reason = 4;
+  REQUIRE(fseek(file, 16, SEEK_SET) == 0);
+  REQUIRE(fwrite(&old_reason, sizeof(old_reason), 1, file) == 1);
+  REQUIRE(fclose(file) == 0);
+  REQUIRE(storage.resume_measurements(1));
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(1, info));
+  CHECK(info.count == 2);
+}
+
+TEST_CASE_METHOD(LogFixture, "Finishing a log creates no file until append", "[Storage][logs]") {
+  REQUIRE(storage.finish_measurements());
+  MeasurementLogInfo info{};
+  CHECK_FALSE(storage.next_measurement_log(0, info));
+  REQUIRE(storage.append_measurement({}));
+  const auto first = storage.current_measurement_log();
+  REQUIRE(storage.finish_measurements());
+  CHECK(storage.current_measurement_log() == 0);
+  REQUIRE(storage.next_measurement_log(0, info));
+  CHECK(info.sequence == first);
+  CHECK_FALSE(storage.next_measurement_log(first, info));
+  REQUIRE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() > first);
 }
 
 TEST_CASE_METHOD(LogFixture, "Rolling deletes oldest eligible log and preserves export",
@@ -1579,9 +1675,9 @@ TEST_CASE_METHOD(LogFixture, "Rolling deletes oldest eligible log and preserves 
   REQUIRE(storage.append_measurement({}));
   MeasurementLogInfo snapshot{};
   REQUIRE(storage.protect_measurement_log(1, snapshot));
-  REQUIRE(storage.set_log_boundary(MeasurementLogBoundary::Enabled));
+  REQUIRE(storage.finish_measurements());
   REQUIRE(storage.append_measurement({}));
-  REQUIRE(storage.set_log_boundary(MeasurementLogBoundary::Enabled));
+  REQUIRE(storage.finish_measurements());
   REQUIRE(storage.append_measurement({}));
   CHECK_FALSE(storage.delete_measurement_log(3));
   seam.free_kb = StorageService::STORAGE_RESERVE_KB;
@@ -1613,17 +1709,14 @@ TEST_CASE_METHOD(LogFixture, "Export snapshot requires sync and retry preserves 
   storage.release_measurement_log();
 }
 
-TEST_CASE_METHOD(LogFixture, "Export syncs a closed requested log before acquiring ownership",
-                 "[Storage][logs]") {
+TEST_CASE_METHOD(LogFixture, "Closed log exports require no writes or sync", "[Storage][logs]") {
   REQUIRE(storage.append_measurement({}));
-  REQUIRE(storage.set_log_boundary(MeasurementLogBoundary::Enabled));
+  REQUIRE(storage.finish_measurements());
   MeasurementLogInfo snapshot{};
   const int syncs = seam.fsync_count;
   seam.fsync_return = -1;
-  CHECK_FALSE(storage.protect_measurement_log(1, snapshot));
-  CHECK(seam.fsync_count == syncs + 1);
-  seam.fsync_return = 0;
   REQUIRE(storage.protect_measurement_log(1, snapshot));
+  CHECK(seam.fsync_count == syncs);
   CHECK(snapshot.count == 1);
   CHECK_FALSE(storage.delete_measurement_log(1));
   storage.release_measurement_log();

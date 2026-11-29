@@ -3694,6 +3694,8 @@ TEST_CASE_METHOD(MeasurementHistoryFixture,
   int64_t timestamp = -1;
   REQUIRE(cbor_value_get_int64(&value, &timestamp) == CborNoError);
   CHECK(timestamp == 0);
+  REQUIRE(cbor_value_map_find_value(&entry, "boundary", &value) == CborNoError);
+  CHECK(cbor_value_get_type(&value) == CborInvalidType);
   service.handle_measurement_list(1);
   CHECK(find_entry(response(), "next")->uint_val == 0);
 }

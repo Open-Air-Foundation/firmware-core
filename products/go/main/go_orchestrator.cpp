@@ -219,13 +219,10 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
   _gps_enabled = _settings.gps_mode != GpsMode::AlwaysOff;
 
   if (cause == WakeCause::PowerOn) {
-    _svc.storage_service.set_log_boundary(MeasurementLogBoundary::ColdBoot);
+    _svc.storage_service.finish_measurements();
   } else if (_settings.log_measurements) {
     const auto retained = load_rtc_app_state();
     const uint32_t sequence = retained.measurement_log_sequence;
-    if (sequence == 0)
-      _svc.storage_service.set_log_boundary(
-          static_cast<MeasurementLogBoundary>(retained.measurement_log_boundary));
     if (sequence != 0 && !_svc.storage_service.resume_measurements(sequence))
       AG_LOGE(TAG, "measurement log resume failed");
   }
@@ -1711,10 +1708,8 @@ bool Orchestrator::restart_for_tracking_if_needed() {
     return true;
   }
 
-  if (!_svc.storage_service.close_measurements()) {
-    _svc.ui_manager.show_snackbar("Logging sync failed");
-    return false;
-  }
+  if (!_svc.storage_service.close_measurements())
+    AG_LOGE(TAG, "measurement log tracking-start sync failed");
   if (save_pending_tracking_start(_config_store, true)) {
     _svc.storage_service.backup_cache();
     _svc.display_service.flush();
@@ -1736,10 +1731,8 @@ bool Orchestrator::restart_for_tracking_if_needed() {
 }
 
 bool Orchestrator::begin_tracking_session() {
-  if (!_svc.storage_service.close_measurements()) {
-    _svc.ui_manager.show_snackbar("Logging sync failed");
-    return false;
-  }
+  if (!_svc.storage_service.close_measurements())
+    AG_LOGE(TAG, "measurement log tracking-start sync failed");
   const uint32_t session_id = generate_tracking_session_id(_svc.storage_service);
   if (session_id == 0 || !_svc.storage_service.create_route(session_id)) {
     AG_LOGE(TAG, "begin_tracking_session: failed to open route (session=%" PRIu32 ")", session_id);
@@ -1875,7 +1868,7 @@ void Orchestrator::stop_tracking() {
   AG_LOGI(TAG, "stop_tracking");
   const bool was_gps_active = is_gps_active();
   const uint32_t ended_session_id = _tracking_session_id;
-  _svc.storage_service.set_log_boundary(MeasurementLogBoundary::AfterTracking);
+  _svc.storage_service.finish_measurements();
   _svc.storage_service.end_route();
   _tracking_state = TrackingState::Idle;
   _tracking_session_id = 0;
@@ -2339,7 +2332,7 @@ void Orchestrator::apply_settings_runtime_delta(const GoSettings &previous_setti
   }
 
   if (previous_settings.log_measurements != _settings.log_measurements) {
-    if (!_svc.storage_service.set_log_boundary(MeasurementLogBoundary::Enabled))
+    if (!_svc.storage_service.finish_measurements())
       _svc.ui_manager.show_snackbar("Logging sync failed");
   }
 
@@ -2364,7 +2357,6 @@ bool Orchestrator::clear_data() {
   _tracking_timing = TrackingTiming{};
 
   _svc.ble_service.handle_history_end();
-  _svc.storage_service.release_measurement_log();
   const bool logs_cleared = _svc.storage_service.clear_measurements();
   _svc.storage_service.clear_cache();
   const bool routes_cleared = _svc.storage_service.clear_routes();
@@ -3796,8 +3788,6 @@ RtcAppState Orchestrator::snapshot_state() const {
       .behavior = _behavior,
       .lock_state = _lock_state,
       .tracking_state = _tracking_state,
-      .measurement_log_boundary =
-          static_cast<uint8_t>(_svc.storage_service.measurement_log_boundary()),
       .tracking_timing =
           tracking_session_active(_tracking_state) ? _tracking_timing : TrackingTiming{},
       .tracking_session_id = _tracking_session_id,

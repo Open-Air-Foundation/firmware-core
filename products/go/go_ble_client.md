@@ -1245,7 +1245,7 @@ Sent in response to `{"op":"list","kind":"measurements","after":0}`:
 {
   "type":"list", "kind":"measurements", "next":42,
   "logs":[{
-    "session":42, "count":300, "boundary":1,
+    "session":42, "count":300,
     "first_ts":0, "last_ts":1790000000, "version":1
   }]
 }
@@ -1253,12 +1253,13 @@ Sent in response to `{"op":"list","kind":"measurements","after":0}`:
 
 Each response contains at most one log with a sequence greater than `after`.
 Request each page explicitly using `next`.
+If the on-device sequence counter is damaged, it is recovered from remaining files;
+identifiers of previously deleted logs may then be reused.
 
 | Field | Type | Description |
 |---|---|---|
-| `session` | uint32 | File sequence for `start` and `delete`; not reused after deletion |
+| `session` | uint32 | File sequence for `start` and `delete`; retained across deletion and Clear Data |
 | `count` | uint | Records when listed; use `started.total` for downloads |
-| `boundary` | uint | File start reason: 1=cold boot, 2=logging enabled, 3=after tracking, 4=rollover |
 | `first_ts`, `last_ts` | int | First and last record's UTC Unix seconds; 0 means unknown |
 | `version` | uint | Measurement format version; currently 1 |
 | `next` | uint32 | Cursor for the next request; 0 marks the end |

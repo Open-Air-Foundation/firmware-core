@@ -14913,7 +14913,6 @@ extern int measurement_appends;
 extern int measurement_closes;
 extern bool measurements_cleared;
 extern MeasurementLogRecord last_measurement;
-extern MeasurementLogBoundary measurement_boundary;
 } // namespace test_spy
 
 TEST_CASE("Measurement logging records raw Idle samples and suspends throughout tracking",
@@ -14937,7 +14936,6 @@ TEST_CASE("Measurement logging records raw Idle samples and suspends throughout 
   CHECK(test_spy::measurement_appends == 1);
   CHECK(A::settings(orch).log_measurements);
   A::stop_tracking(orch);
-  CHECK(test_spy::measurement_boundary == MeasurementLogBoundary::AfterTracking);
   A::on_sensor_data(orch, raw);
   CHECK(test_spy::measurement_appends == 2);
   CHECK(test_spy::cache_measurement_called);
@@ -14970,7 +14968,7 @@ TEST_CASE("Logging setting activates only after persistence and disable preserve
   CHECK(test_spy::measurement_appends == (saved ? 0 : 1));
 }
 
-TEST_CASE("Logging ignores refresh and carries pending boundaries through sleep",
+TEST_CASE("Logging ignores refresh and retains an unopened log through sleep",
           "[Orchestrator][logs]") {
   TestFixture f;
   f.settings.log_measurements = true;
@@ -14980,10 +14978,9 @@ TEST_CASE("Logging ignores refresh and carries pending boundaries through sleep"
   refresh.sensor_data.origin = MeasurementOrigin::Refresh;
   A::dispatch(orch, refresh);
   CHECK(test_spy::measurement_appends == 0);
-  REQUIRE(f.storage_service.set_log_boundary(MeasurementLogBoundary::Enabled));
+  REQUIRE(f.storage_service.finish_measurements());
   const auto state = A::snapshot_state(orch);
   CHECK(state.measurement_log_sequence == 0);
-  CHECK(state.measurement_log_boundary == static_cast<uint8_t>(MeasurementLogBoundary::Enabled));
   A::settings(orch).log_measurements = false;
   A::on_sensor_data(orch, MeasuresAGo{});
   CHECK(test_spy::measurement_appends == 0);
@@ -15072,4 +15069,31 @@ TEST_CASE("Active exports leave measurements input and timers running and Clear 
   CHECK(test_spy::ble_history_end_called);
   CHECK_FALSE(f.ble_service.export_active());
   CHECK(test_spy::measurements_cleared);
+}
+
+namespace test_spy {
+extern bool measurement_sync_ok;
+}
+
+TEST_CASE("Measurement log sync failures do not block tracking or its GPS restart",
+          "[Orchestrator][logs]") {
+  TestFixture f;
+  f.settings.log_measurements = true;
+  auto orch = f.make_orchestrator();
+  test_spy::measurement_sync_ok = false;
+  bool restart = false;
+  SECTION("direct tracking start") { test_spy::gps_remaining_ms = 0; }
+  SECTION("GPS restart attempt") {
+    test_spy::gps_remaining_ms = GPS_RESET_THRESHOLD_MS + 1;
+    restart = true;
+  }
+  ALLOW_CALL(f.mock_config, set_bool(trompeloeil::_, trompeloeil::_))
+      .WITH(std::strcmp(_1, "trk_start") == 0)
+      .RETURN(ConfigStoreResult::OK);
+  ALLOW_CALL(f.mock_config, commit()).RETURN(ConfigStoreResult::OK);
+  REQUIRE(A::start_tracking(orch));
+  CHECK(test_spy::measurement_closes > 0);
+  CHECK(f.stub_bms.reset_requests == (restart ? 1 : 0));
+  CHECK(test_spy::route_started);
+  CHECK(A::tracking_state(orch) == TrackingState::Recording);
 }

@@ -45,7 +45,6 @@ async def _list_logs(client, collector, timeout: float) -> list[dict]:
         assert after < entry["session"] <= 0xFFFFFFFF
         assert response["next"] == entry["session"]
         assert 0 <= entry["count"] <= proto.MEASUREMENT_LOG_RECORD_LIMIT
-        assert entry["boundary"] in {1, 2, 3, 4}
         assert entry["version"] == proto.MEASUREMENT_LOG_VERSION
         # Unknown UTC is valid. Synchronization can move time in either direction.
         assert 0 <= entry["first_ts"] < 2**63

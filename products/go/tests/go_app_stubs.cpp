@@ -107,7 +107,6 @@ int measurement_resumes = 0;
 bool measurement_sync_ok = true;
 bool measurements_cleared = false;
 MeasurementLogRecord last_measurement{};
-MeasurementLogBoundary measurement_boundary = MeasurementLogBoundary::ColdBoot;
 bool cache_measurement_called = false;
 MeasuresAGo last_cached_measurement{};
 std::vector<MeasuresAGo> cached_measurements;
@@ -197,7 +196,6 @@ void reset() {
   measurement_sync_ok = true;
   measurements_cleared = false;
   last_measurement = {};
-  measurement_boundary = MeasurementLogBoundary::ColdBoot;
   buzzer_play_count = 0;
   led_animation_count = 0;
   synced_melody_count = 0;
@@ -1294,9 +1292,7 @@ bool StorageService::resume_measurements(uint32_t sequence) {
   _log_sequence = sequence;
   return true;
 }
-bool StorageService::set_log_boundary(MeasurementLogBoundary boundary) {
-  test_spy::measurement_boundary = boundary;
-  _log_boundary = boundary;
+bool StorageService::finish_measurements() {
   _log_sequence = 0;
   return close_measurements();
 }
