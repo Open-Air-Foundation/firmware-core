@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "go_config_types.h"
 #include "go_events.h"
 #include "measures_types.h"
@@ -74,8 +76,9 @@ public:
   /// Trigger a CO2 background calibration.
   /// Non-blocking: returns immediately.  The task runs the blocking
   /// SensorManager::calibrate_co2() and posts a Co2CalibrationDone event
-  /// when finished.
-  void request_co2_calibration();
+  /// when finished. target_ppm > 0 calibrates to that reference
+  /// concentration; 0 keeps the sensor's default.
+  void request_co2_calibration(int target_ppm = 0);
 
   /// Trigger PM sensor warmup after a power cycle.
   /// Non-blocking: the task advances PM-only warmup steps (~10 s total)
@@ -137,6 +140,9 @@ private:
   static constexpr uint32_t CO2_VALIDITY_MS = 120000;
   CO2Data _last_co2{};
   uint32_t _last_co2_ms = 0;
+  /// The target of the requested calibration, set by the caller's task and
+  /// taken once by this task.
+  std::atomic<int> _co2_cal_target_ppm{0};
 
   // A flag that indicate TVOC and NOx sampling enabled or not
   bool _sampler_enabled = false;

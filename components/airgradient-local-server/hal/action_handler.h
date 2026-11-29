@@ -26,6 +26,12 @@ public:
   // Rejected is a policy, state, or duplicate-command refusal; Busy indicates
   // temporary admission pressure that a client may retry.
   virtual ActionResult trigger(ActionId action) = 0;
+  // A CO2 calibration to the reference concentration target_ppm (POST
+  // calibrate-co2 with {"targetPpm": N}); same status mapping.
+  virtual ActionResult trigger_co2_calibration(int target_ppm) {
+    (void)target_ppm;
+    return {ActionStatus::NotSupported};
+  }
 };
 
 #endif // AG_LOCAL_SERVER_ACTION_HANDLER_H

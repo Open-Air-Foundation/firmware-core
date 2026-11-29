@@ -123,6 +123,15 @@ sample volume; clients must not infer a concentration unit from these fields.
 
 Voltages are rounded to two decimal places.
 
+#### Calibration Fields
+
+| Field | JSON Type | Units / Values | Description |
+|---|---|---|---|
+| `co2Calibration` | Object | — | The last CO2 calibration since start-up; omitted before the first. |
+| `co2Calibration.state` | String | `running`, `success`, `failed`, `unsupported` | Its state. |
+| `co2Calibration.targetPpm` | Integer | ppm | The reference concentration it calibrates to. |
+| `co2Calibration.time` | Integer | Unix seconds, UTC | When it ended; present once it has ended and the clock is set. |
+
 ```json
 {
   "serialNumber": "ABCDEF123456",
@@ -246,9 +255,24 @@ The v1 action catalog contains these actions:
 
 | Action | Endpoint | Request Body | Description |
 |---|---|---|---|
-| CO2 calibration | `POST /api/v1/actions/calibrate-co2` | None | Request CO2 calibration. |
+| CO2 calibration | `POST /api/v1/actions/calibrate-co2` | None, or `{"targetPpm": N}` | Request CO2 calibration, to the sensor's default reference or to `N` ppm. |
 | LED test | `POST /api/v1/actions/test-leds` | None | Request the device LED diagnostic. |
 | GPS test | `POST /api/v1/actions/test-gps` | None | Open the device live GPS test. |
+
+`calibrate-co2` calibrates to the sensor's default reference concentration
+(400 ppm on the S12) without a body. With `{"targetPpm": N}`, a whole number
+from 400 to 5000, it calibrates to `N` ppm: expose the sensor to a reference
+gas or air of that known concentration first. Any other key or value is
+refused with `400 invalid_value` naming `targetPpm`; a body that is not a JSON
+object with `400 invalid_body`.
+
+```sh
+curl -X POST "$AG_URL/api/v1/actions/calibrate-co2" -d '{"targetPpm": 450}'
+```
+
+The outcome is reported by `GET /api/v1/measures` (see
+[Calibration Fields](#calibration-fields)), for calibrations started from the
+local API, the device menu, BLE or the cloud alike.
 
 An action may be unavailable for a product, current device state, or device
 policy. Unsupported actions return `404 not_found`; rejected actions return

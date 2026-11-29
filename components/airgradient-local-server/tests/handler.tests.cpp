@@ -536,3 +536,72 @@ TEST_CASE("destruction unregisters remaining routes", "[lifecycle]") {
   }
   REQUIRE_FALSE(server.has_route(HttpMethod::Get, MEASURES));
 }
+
+TEST_CASE("calibrate-co2 takes an optional targetPpm", "[handler][actions]") {
+  RecordingHttpServer server;
+  FakeMeasuresProvider measures;
+  FakeActionHandler actions;
+  LocalServer ls(server, {measures, nullptr, ConfigAccess::Disabled, &actions});
+  REQUIRE(ls.begin());
+  auto post = [&](const char *body, HttpResponse &resp) {
+    TestHttpRequest req(HttpMethod::Post, CALIBRATE_CO2);
+    if (body != nullptr) {
+      req.set_body(body);
+    }
+    REQUIRE(server.invoke(HttpMethod::Post, CALIBRATE_CO2, req, resp));
+  };
+
+  SECTION("a target in 400..5000 ppm is passed on") {
+    for (const int target : {400, 1000, 5000}) {
+      HttpResponse resp;
+      const std::string body = "{\"targetPpm\":" + std::to_string(target) + "}";
+      post(body.c_str(), resp);
+      REQUIRE(resp.status == HttpStatus::Ok);
+      REQUIRE(actions.targeted);
+      REQUIRE(actions.last_target_ppm == target);
+      REQUIRE_FALSE(actions.triggered);
+    }
+  }
+
+  SECTION("no body keeps the default calibration") {
+    HttpResponse resp;
+    post(nullptr, resp);
+    REQUIRE(resp.status == HttpStatus::Ok);
+    REQUIRE(actions.triggered);
+    REQUIRE(actions.last_action == ActionId::CalibrateCo2);
+    REQUIRE_FALSE(actions.targeted);
+  }
+
+  SECTION("a target out of range or not a whole number is refused") {
+    for (const char *body : {R"({"targetPpm":399})", R"({"targetPpm":5001})",
+                             R"({"targetPpm":1000.5})", R"({"targetPpm":"1000"})",
+                             R"({"targetPpm":null})", R"({})", R"({"targetPpm":1000,"extra":1})"}) {
+      HttpResponse resp;
+      post(body, resp);
+      INFO(body);
+      REQUIRE(resp.status == HttpStatus::BadRequest);
+      REQUIRE(error_code(resp) == "invalid_value");
+      REQUIRE(error_field(resp) == "targetPpm");
+    }
+    REQUIRE_FALSE(actions.targeted);
+    REQUIRE_FALSE(actions.triggered);
+  }
+
+  SECTION("a body that is no JSON object is refused") {
+    for (const char *body : {"{bad", "[1000]", "1000"}) {
+      HttpResponse resp;
+      post(body, resp);
+      INFO(body);
+      REQUIRE(resp.status == HttpStatus::BadRequest);
+      REQUIRE(error_code(resp) == "invalid_body");
+    }
+    REQUIRE_FALSE(actions.targeted);
+  }
+
+  SECTION("the handler's refusal maps as for the other actions") {
+    actions.result_calibrate = {ActionStatus::Rejected};
+    HttpResponse resp;
+    post(R"({"targetPpm":1000})", resp);
+    REQUIRE(resp.status == HttpStatus::Forbidden);
+  }
+}

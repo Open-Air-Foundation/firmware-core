@@ -136,12 +136,14 @@ void SensorManager::pm_wake() {
   }
 }
 
-Co2CalibrationResult SensorManager::calibrate_co2() {
+Co2CalibrationResult SensorManager::calibrate_co2(int target_ppm) {
   if (!_sensors.co2 || !_sensors.co2->supports_calibration()) {
     return Co2CalibrationResult::Unsupported;
   }
 
-  if (!_sensors.co2->do_baseline_calibration()) {
+  const bool started = target_ppm > 0 ? _sensors.co2->do_baseline_calibration(target_ppm)
+                                      : _sensors.co2->do_baseline_calibration();
+  if (!started) {
     return Co2CalibrationResult::Failed;
   }
 

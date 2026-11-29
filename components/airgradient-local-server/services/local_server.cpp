@@ -7,9 +7,12 @@
 
 #include "services/local_server.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <utility>
+
+#include <cJSON.h>
 
 #include "ag_log.h"
 #include "internal/config_json.h"
@@ -298,13 +301,63 @@ void LocalServer::_handle_put_config(const HttpRequest &req, HttpResponse &resp)
   }
 }
 
-void LocalServer::_handle_action(ActionId action, const HttpRequest &, HttpResponse &resp) {
+namespace {
+// The reference concentrations a CO2 calibration takes: the S12's designed
+// measurement range (400 to 5000 ppm).
+constexpr int CO2_CALIBRATION_TARGET_MIN_PPM = 400;
+constexpr int CO2_CALIBRATION_TARGET_MAX_PPM = 5000;
+constexpr const char *FIELD_TARGET_PPM = "targetPpm";
+
+// Parse {"targetPpm": N}: InvalidBody for no JSON object, InvalidValue for
+// any other key, a missing or non-integral N, or one out of range.
+bool parse_co2_target(const char *body, size_t length, int &out, ApiErrorCode &error) {
+  cJSON *root = cJSON_ParseWithLength(body, length);
+  if (root == nullptr || !cJSON_IsObject(root)) {
+    cJSON_Delete(root);
+    error = ApiErrorCode::InvalidBody;
+    return false;
+  }
+  const cJSON *target = cJSON_GetObjectItemCaseSensitive(root, FIELD_TARGET_PPM);
+  const bool only_key = target != nullptr && cJSON_GetArraySize(root) == 1;
+  const bool whole = only_key && cJSON_IsNumber(target) && std::isfinite(target->valuedouble) &&
+                     target->valuedouble == std::floor(target->valuedouble);
+  const bool in_range = whole && target->valuedouble >= CO2_CALIBRATION_TARGET_MIN_PPM &&
+                        target->valuedouble <= CO2_CALIBRATION_TARGET_MAX_PPM;
+  if (in_range) {
+    out = static_cast<int>(target->valuedouble);
+  }
+  cJSON_Delete(root);
+  if (!in_range) {
+    error = ApiErrorCode::InvalidValue;
+  }
+  return in_range;
+}
+} // namespace
+
+void LocalServer::_handle_action(ActionId action, const HttpRequest &req, HttpResponse &resp) {
   if (_actions == nullptr) {
     _send_error(resp, ApiErrorCode::Internal, nullptr);
     return;
   }
 
-  const ActionResult result = _actions->trigger(action);
+  ActionResult result{};
+  if (action == ActionId::CalibrateCo2 && req.body_length() > 0) {
+    // A calibration to a given reference concentration; without a body the
+    // sensor's default target, as before.
+    if (!req.body_complete()) {
+      _send_error(resp, ApiErrorCode::InvalidBody, nullptr);
+      return;
+    }
+    int target_ppm = 0;
+    ApiErrorCode error = ApiErrorCode::InvalidBody;
+    if (!parse_co2_target(req.body(), req.body_length(), target_ppm, error)) {
+      _send_error(resp, error, error == ApiErrorCode::InvalidValue ? FIELD_TARGET_PPM : nullptr);
+      return;
+    }
+    result = _actions->trigger_co2_calibration(target_ppm);
+  } else {
+    result = _actions->trigger(action);
+  }
   switch (result.status) {
   case ActionStatus::Dispatched:
     // Fire-and-forget: empty success body.

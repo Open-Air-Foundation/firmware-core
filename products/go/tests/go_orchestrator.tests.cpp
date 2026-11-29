@@ -66,6 +66,7 @@ extern MeasurementOrigin last_measurement_origin;
 extern uint8_t last_iterations;
 extern SensorGroup last_groups;
 extern bool co2_calibration_requested;
+extern int co2_calibration_target_ppm;
 extern bool prepare_requested;
 extern uint32_t co2_abc_period_request_count;
 extern int last_co2_abc_period_days;
@@ -570,6 +571,9 @@ public:
 class OrchestratorTestAccess {
 public:
   static void dispatch(Orchestrator &o, const Event &evt) { o.dispatch(evt); }
+  static void start_co2_calibration(Orchestrator &o, int target_ppm) {
+    o.start_co2_calibration(target_ppm);
+  }
   static void check_timers(Orchestrator &o) { o.check_timers(); }
   static bool auto_lock_allowed(const Orchestrator &o) { return o.auto_lock_allowed(); }
   static uint32_t compute_queue_timeout_ms(const Orchestrator &o) {
@@ -13365,4 +13369,69 @@ TEST_CASE("cloud LED indicator retains its current state when the update cannot 
   CHECK(test_spy::led_back_update_co2_count == 0);
   CHECK(test_spy::led_back_update_aqi_count == 0);
   CHECK_FALSE(test_spy::ble_notify_config_called);
+}
+
+// A CO2 calibration to a target: from the local API to the producer, with its
+// state published for /api/v1/measures.
+TEST_CASE("local API calibration passes its target and publishes its state",
+          "[Orchestrator][calibration][local-api]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  f.local_api.set_access(ConfigAccess::ReadWrite);
+
+  REQUIRE(f.local_api.trigger_co2_calibration(1000).status == ActionStatus::Dispatched);
+  dispatch_next_local_request(f, orch);
+  CHECK(test_spy::co2_calibration_requested);
+  CHECK(test_spy::co2_calibration_target_ppm == 1000);
+  auto cal = f.local_api.get_system_info().co2_calibration;
+  REQUIRE(cal.has_value());
+  CHECK(cal->state == Co2CalibrationState::Running);
+  CHECK(cal->target_ppm == 1000);
+  CHECK_FALSE(cal->utc_s.has_value());
+
+  Event done{};
+  done.type = EventType::Co2CalibrationDone;
+  done.co2_cal_result = static_cast<uint8_t>(Co2CalibrationResult::Success);
+  A::dispatch(orch, done);
+  cal = f.local_api.get_system_info().co2_calibration;
+  REQUIRE(cal.has_value());
+  CHECK(cal->state == Co2CalibrationState::Success);
+  CHECK(cal->target_ppm == 1000);
+}
+
+TEST_CASE("a calibration without a target reports the sensor's default 400 ppm",
+          "[Orchestrator][calibration][local-api]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  f.local_api.set_access(ConfigAccess::ReadWrite);
+
+  REQUIRE(f.local_api.trigger(ActionId::CalibrateCo2).status == ActionStatus::Dispatched);
+  dispatch_next_local_request(f, orch);
+  CHECK(test_spy::co2_calibration_target_ppm == 0); // the sensor's own default
+  auto cal = f.local_api.get_system_info().co2_calibration;
+  REQUIRE(cal.has_value());
+  CHECK(cal->target_ppm == 400);
+
+  Event done{};
+  done.type = EventType::Co2CalibrationDone;
+  done.co2_cal_result = static_cast<uint8_t>(Co2CalibrationResult::Failed);
+  A::dispatch(orch, done);
+  cal = f.local_api.get_system_info().co2_calibration;
+  REQUIRE(cal.has_value());
+  CHECK(cal->state == Co2CalibrationState::Failed);
+}
+
+TEST_CASE("a sensor without calibration is reported unsupported",
+          "[Orchestrator][calibration][local-api]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  A::start_co2_calibration(orch, 450);
+  Event done{};
+  done.type = EventType::Co2CalibrationDone;
+  done.co2_cal_result = static_cast<uint8_t>(Co2CalibrationResult::Unsupported);
+  A::dispatch(orch, done);
+  const auto cal = f.local_api.get_system_info().co2_calibration;
+  REQUIRE(cal.has_value());
+  CHECK(cal->state == Co2CalibrationState::Unsupported);
+  CHECK(cal->target_ppm == 450);
 }

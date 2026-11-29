@@ -54,6 +54,7 @@ MeasurementOrigin last_measurement_origin = MeasurementOrigin::Scheduled;
 uint8_t last_iterations = 0;
 SensorGroup last_groups = SensorGroup::None;
 bool co2_calibration_requested = false;
+int co2_calibration_target_ppm = -1;
 bool prepare_requested = false;
 uint32_t co2_abc_period_request_count = 0;
 int last_co2_abc_period_days = 0;
@@ -294,6 +295,7 @@ void reset() {
   last_measurement_origin = MeasurementOrigin::Scheduled;
   last_iterations = 0;
   co2_calibration_requested = false;
+  co2_calibration_target_ppm = -1;
   prepare_requested = false;
   co2_abc_period_request_count = 0;
   last_co2_abc_period_days = 0;
@@ -537,7 +539,10 @@ void SensorProducer::request_measurement(uint8_t iterations, SensorGroup groups,
   test_spy::last_groups = groups;
 }
 
-void SensorProducer::request_co2_calibration() { test_spy::co2_calibration_requested = true; }
+void SensorProducer::request_co2_calibration(int target_ppm) {
+  test_spy::co2_calibration_requested = true;
+  test_spy::co2_calibration_target_ppm = target_ppm;
+}
 
 void SensorProducer::request_prepare() { test_spy::prepare_requested = true; }
 
