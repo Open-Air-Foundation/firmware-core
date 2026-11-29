@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <vector>
 
 static constexpr uint64_t EXPECTED_ROUTE_POINT_WIRE_SIZE = 56;
@@ -43,6 +44,9 @@ public:
     // No-arg notify records the current stored value as the notified payload.
     last_notified_value = last_value;
     notify_count++;
+    if (on_notify) {
+      on_notify();
+    }
     return notify_returns;
   }
 
@@ -50,6 +54,9 @@ public:
     // Records the supplied buffer; the stored (READ) value is left unchanged.
     last_notified_value.assign(data, data + len);
     notify_count++;
+    if (on_notify) {
+      on_notify();
+    }
     return notify_returns;
   }
 
@@ -62,6 +69,7 @@ public:
   int set_value_count = 0;
   int notify_count = 0;
   bool notify_returns = true;
+  std::function<void()> on_notify;
   AgBleWriteCallback write_cb;
 
   void reset() {
@@ -71,6 +79,7 @@ public:
     set_value_count = 0;
     notify_count = 0;
     notify_returns = true;
+    on_notify = nullptr;
   }
 };
 
@@ -367,11 +376,6 @@ public:
   static uint16_t config_properties() { return BleService::config_properties(); }
   static uint16_t history_properties() { return BleService::history_properties(); }
 
-  static void drain_history(BleService &svc) {
-    for (size_t i = 0; svc._export_streaming && svc._export_active && i < 65537; ++i)
-      svc.tick_history();
-    REQUIRE_FALSE(svc._export_streaming);
-  }
   // --- State readers ---
   static bool export_active(const BleService &svc) { return svc._export_active; }
   static uint32_t export_session_id(const BleService &svc) { return svc._export_session_id; }
@@ -547,7 +551,12 @@ class HistoryClock : public RTOS {
 public:
   uint64_t now = 0;
   uint64_t get_time_ms_impl() override { return now; }
-  void delay_ms_impl(uint32_t) override { FAIL("History must not block on backpressure"); }
+  std::function<void()> on_delay;
+  void delay_ms_impl(uint32_t ms) override {
+    now += ms;
+    REQUIRE(on_delay);
+    on_delay();
+  }
 };
 static HistoryClock history_clock;
 struct HistoryClockSetup {
@@ -2825,7 +2834,7 @@ TEST_CASE("BLE: on_disconnect clears state and restarts advertising") {
   CHECK(svc.is_connected() == false);
   CHECK(svc.is_authenticated() == false);
   CHECK(BleServiceTestAccess::export_active(svc) == false);
-  svc.tick_history(); // Storage cleanup runs on the application task.
+  svc.handle_history_end(); // Application-task disconnect cleanup.
   CHECK(BleServiceTestAccess::export_session_id(svc) == 0);
   CHECK(server.start_advertising_count == 1);
 }
@@ -2966,7 +2975,6 @@ TEST_CASE("BLE: handle_history_start sends error for non-existent session") {
   default_ble_server.peer_authenticated = true;
 
   svc.handle_history_start(99999);
-  BleServiceTestAccess::drain_history(svc);
 
   REQUIRE(!history_char.last_value.empty());
   CHECK(history_char.last_value[0] == 0x00);
@@ -2989,7 +2997,6 @@ TEST_CASE("BLE: handle_history_start completes an empty session") {
   default_ble_server.peer_authenticated = true;
 
   svc.handle_history_start(10001);
-  BleServiceTestAccess::drain_history(svc);
 
   REQUIRE(history_char.all_values.size() == 2);
 
@@ -3032,7 +3039,6 @@ TEST_CASE("BLE: handle_history_start streams points and sends done") {
   default_ble_server.peer_authenticated = true;
 
   svc.handle_history_start(10001);
-  BleServiceTestAccess::drain_history(svc);
 
   // Should have sent multiple notifications:
   // 1. started (CBOR tag 0x00)
@@ -3069,7 +3075,6 @@ TEST_CASE("BLE: history export sends raw route points") {
   default_ble_server.peer_authenticated = true;
 
   svc.handle_history_start(10001);
-  BleServiceTestAccess::drain_history(svc);
 
   const auto binary =
       std::find_if(history_char.all_values.begin(), history_char.all_values.end(),
@@ -3101,12 +3106,10 @@ TEST_CASE("BLE: history fill sends raw route points") {
   default_ble_server.peer_authenticated = true;
 
   svc.handle_history_start(10001);
-  BleServiceTestAccess::drain_history(svc);
 
   history_char.all_values.clear();
   uint32_t index = 0;
   svc.handle_history_fill(&index, 1);
-  BleServiceTestAccess::drain_history(svc);
 
   const auto binary =
       std::find_if(history_char.all_values.begin(), history_char.all_values.end(),
@@ -3129,7 +3132,6 @@ TEST_CASE("BLE: handle_history_fill sends error when no active download") {
 
   uint32_t indices[] = {0, 1};
   svc.handle_history_fill(indices, 2);
-  BleServiceTestAccess::drain_history(svc);
 
   REQUIRE(!history_char.last_value.empty());
   CHECK(history_char.last_value[0] == 0x00);
@@ -3154,12 +3156,10 @@ TEST_CASE("BLE: handle_history_fill retransmits requested points") {
   BleServiceTestAccess::set_connected(svc, true);
   default_ble_server.peer_authenticated = true;
   svc.handle_history_start(10001);
-  BleServiceTestAccess::drain_history(svc);
   history_char.reset();
 
   uint32_t indices[] = {0, 2};
   svc.handle_history_fill(indices, 2);
-  BleServiceTestAccess::drain_history(svc);
 
   // Should have sent: 2 binary data + 1 done
   REQUIRE(history_char.notify_count >= 3);
@@ -3309,7 +3309,6 @@ TEST_CASE("BLE: handle_history_delete ends active export for deleted session") {
   BleServiceTestAccess::set_connected(svc, true);
   default_ble_server.peer_authenticated = true;
   svc.handle_history_start(10001);
-  BleServiceTestAccess::drain_history(svc);
   history_char.reset();
 
   svc.handle_history_delete(10001);
@@ -3611,6 +3610,7 @@ struct MeasurementHistoryFixture {
   MeasurementHistoryFixture() {
     storage_spy::reset();
     history_clock.now = 0;
+    history_clock.on_delay = nullptr;
     server.peer_authenticated = true;
     BleServiceTestAccess::set_connected(service, true);
     BleServiceTestAccess::set_history_char(service, &characteristic);
@@ -3620,7 +3620,11 @@ struct MeasurementHistoryFixture {
     record.battery_percentage = 72;
     storage_spy::measurements = {record, record};
   }
-  ~MeasurementHistoryFixture() { service.handle_history_end(); }
+  ~MeasurementHistoryFixture() {
+    characteristic.notify_returns = true;
+    service.handle_history_end();
+    history_clock.on_delay = nullptr;
+  }
   auto response() {
     REQUIRE(characteristic.last_value.size() > 1);
     REQUIRE(characteristic.last_value[0] == 0);
@@ -3630,21 +3634,24 @@ struct MeasurementHistoryFixture {
 };
 
 TEST_CASE_METHOD(MeasurementHistoryFixture,
-                 "Measurement history uses an incremental fixed snapshot and 39-byte wire records",
+                 "Measurement history completes a blocking fixed snapshot with 39-byte records",
                  "[BLE][logs]") {
+  characteristic.on_notify = [&] {
+    if (characteristic.set_value_count == 1) {
+      storage_spy::measurements.push_back({}); // Outside the snapshot captured before started.
+    }
+  };
   service.handle_measurement_start(1);
   REQUIRE(service.export_active());
-  REQUIRE(characteristic.all_values.size() == 1); // setup never streams synchronously
-  auto started = response();
+  REQUIRE(characteristic.all_values.size() == 3); // started, binary batch, done before return
+  const auto &header = characteristic.all_values[0];
+  auto started = decode_cbor_map(header.data() + 1, header.size() - 1);
   CHECK(find_entry(started, "total")->uint_val == 2);
   CHECK(find_entry(started, "pt_size")->uint_val == 39);
   CHECK(find_entry(started, "version")->uint_val == 1);
   CHECK(find_entry(started, "kind")->text_val == "measurements");
-  storage_spy::measurements.push_back({}); // New append is outside the snapshot.
-  service.tick_history();
-  REQUIRE(characteristic.all_values.size() == 2);
-  const auto packet = characteristic.last_value;
-  REQUIRE(packet.size() == 42); // 3 bytes framing + 39 bytes record
+  const auto packet = characteristic.all_values[1];
+  REQUIRE(packet.size() == 3 + 2 * 39);
   CHECK(packet[0] == 1);
   CHECK(packet[1] == 0);
   CHECK(packet[2] == 0);
@@ -3656,24 +3663,66 @@ TEST_CASE_METHOD(MeasurementHistoryFixture,
   uint8_t route[56]{};
   BleServiceTestAccess::route_point_to_wire(point, route);
   CHECK(std::equal(route + 25, route + 56, packet.begin() + 11));
-  service.tick_history();
-  CHECK(characteristic.last_value[1] == 1);
-  service.tick_history();
   CHECK(find_entry(response(), "sent")->uint_val == 2);
-  CHECK(service.export_active()); // Recovery window survives initial pass.
   CHECK_FALSE(storage.delete_measurement_log(1));
   const uint32_t outside = 2;
   service.handle_history_fill(&outside, 1);
   CHECK(find_entry(response(), "err")->text_val == "invalid_index");
   const uint32_t index = 0;
+  const auto before_fill = characteristic.all_values.size();
   service.handle_history_fill(&index, 1);
-  service.tick_history();
-  CHECK(characteristic.last_value == packet);
-  service.tick_history();
+  REQUIRE(characteristic.all_values.size() == before_fill + 2);
+  const auto &filled = characteristic.all_values[before_fill];
+  REQUIRE(filled.size() == 42);
+  CHECK(std::equal(filled.begin(), filled.end(), packet.begin()));
   CHECK(find_entry(response(), "sent")->uint_val == 1);
+  service.handle_history_fill(nullptr, 0);
+  CHECK(find_entry(response(), "sent")->uint_val == 0);
+  CHECK(service.export_active());
   service.handle_history_end();
   CHECK_FALSE(service.export_active());
   CHECK(storage.delete_measurement_log(1));
+}
+
+TEST_CASE_METHOD(MeasurementHistoryFixture, "Route History retains four-point blocking batches",
+                 "[BLE][history]") {
+  storage_spy::sessions = {{10001, 7, 0}};
+  storage_spy::points.resize(7);
+  service.handle_history_start(10001);
+  REQUIRE(characteristic.all_values.size() == 4); // started, 4 points, 3 points, done
+  const auto &first = characteristic.all_values[1];
+  const auto &last = characteristic.all_values[2];
+  REQUIRE(first.size() == 3 + 4 * 56);
+  REQUIRE(last.size() == 3 + 3 * 56);
+  CHECK(first[0] == 1);
+  CHECK(first[1] == 0);
+  CHECK(last[0] == 1);
+  CHECK(last[1] == 4);
+  CHECK(find_entry(response(), "sent")->uint_val == 7);
+  const uint32_t missing[] = {100, 1};
+  service.handle_history_fill(missing, 2);
+  CHECK(find_entry(response(), "sent")->uint_val ==
+        1); // Existing route fill skips unreadable indices.
+}
+
+TEST_CASE_METHOD(MeasurementHistoryFixture, "History retries backpressure inside the handler",
+                 "[BLE][history]") {
+  characteristic.notify_returns = false;
+  unsigned retries = 0;
+  history_clock.on_delay = [&] {
+    ++retries;
+    characteristic.notify_returns = true;
+  };
+  SECTION("measurement log") { service.handle_measurement_start(1); }
+  SECTION("route") {
+    storage_spy::sessions = {{10001, 1, 0}};
+    storage_spy::points.resize(1);
+    service.handle_history_start(10001);
+  }
+  CHECK(retries == 1);
+  CHECK(history_clock.now == 1);
+  CHECK(find_entry(response(), "type")->text_val == "done");
+  CHECK(service.export_active());
 }
 
 TEST_CASE_METHOD(MeasurementHistoryFixture,
@@ -3700,39 +3749,49 @@ TEST_CASE_METHOD(MeasurementHistoryFixture,
   CHECK(find_entry(response(), "next")->uint_val == 0);
 }
 
-TEST_CASE_METHOD(
-    MeasurementHistoryFixture,
-    "Measurement history releases protection on failure disconnect timeout and replacement",
-    "[BLE][logs]") {
-  service.handle_measurement_start(1);
-  REQUIRE(service.export_active());
-  SECTION("read failure") {
-    storage_spy::measurements.clear();
-    service.tick_history();
+TEST_CASE_METHOD(MeasurementHistoryFixture,
+                 "Measurement history releases protection on failure disconnect and replacement",
+                 "[BLE][logs]") {
+  SECTION("read failure during initial download") {
+    characteristic.on_notify = [&] {
+      if (characteristic.set_value_count == 1) {
+        storage_spy::measurements.clear();
+      }
+    };
+    service.handle_measurement_start(1);
     CHECK(find_entry(response(), "err")->text_val == "flash_error");
   }
-  SECTION("disconnect") {
-    BleServiceTestAccess::on_disconnect(service, 1, 0);
-    service.tick_history();
+  SECTION("read failure during fill") {
+    service.handle_measurement_start(1);
+    storage_spy::measurements.clear();
+    const uint32_t index = 0;
+    service.handle_history_fill(&index, 1);
+    CHECK(find_entry(response(), "err")->text_val == "flash_error");
   }
-  SECTION("notification backpressure remains incremental and times out") {
+  SECTION("disconnect during notification retries") {
     characteristic.notify_returns = false;
-    const int attempts = characteristic.notify_count;
-    service.tick_history();
-    CHECK(characteristic.notify_count == attempts + 1);
-    CHECK(service.export_active());
-    history_clock.now = 60000;
-    service.tick_history();
+    history_clock.on_delay = [&] { BleServiceTestAccess::on_disconnect(service, 1, 0); };
+    service.handle_measurement_start(1);
   }
-  SECTION("inactivity after initial pass") {
-    BleServiceTestAccess::drain_history(service);
-    history_clock.now = 59999;
-    service.tick_history();
-    CHECK(service.export_active());
-    history_clock.now = 60000;
-    service.tick_history();
+  SECTION("disconnect between passes") {
+    service.handle_measurement_start(1);
+    REQUIRE(service.export_active());
+    BleServiceTestAccess::on_disconnect(service, 1, 0);
+    service.handle_history_end(); // Application-task disconnect handler.
   }
-  SECTION("replacement with nonexistent track") { service.handle_history_start(10001); }
+  SECTION("disconnect after a binary notification") {
+    characteristic.on_notify = [&] {
+      if (characteristic.last_value[0] == 1) {
+        BleServiceTestAccess::on_disconnect(service, 1, 0);
+      }
+    };
+    service.handle_measurement_start(1);
+    CHECK(characteristic.all_values.size() == 2); // No done after disconnect.
+  }
+  SECTION("replacement with nonexistent route") {
+    service.handle_measurement_start(1);
+    service.handle_history_start(10001);
+  }
   CHECK_FALSE(service.export_active());
   CHECK(storage.delete_measurement_log(1));
 }
@@ -3755,8 +3814,9 @@ TEST_CASE_METHOD(MeasurementHistoryFixture,
     CHECK_FALSE(service.export_active());
     CHECK(storage.delete_measurement_log(1));
   }
-  SECTION("failed setup notification") {
+  SECTION("disconnect while sending setup") {
     characteristic.notify_returns = false;
+    history_clock.on_delay = [&] { BleServiceTestAccess::on_disconnect(service, 1, 0); };
     service.handle_measurement_start(1);
     CHECK_FALSE(service.export_active());
     CHECK(storage.delete_measurement_log(1));

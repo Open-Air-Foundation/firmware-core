@@ -100,6 +100,10 @@ static constexpr size_t BINARY_HEADER_SIZE = 3;
 /// Conservative estimate; actual limit depends on negotiated MTU.
 static constexpr size_t MAX_NOTIFY_PAYLOAD = 244;
 
+/// Keep the existing four-record History read/notification batch.
+static constexpr uint16_t HISTORY_READ_BATCH = 4;
+static constexpr uint32_t NOTIFY_RETRY_DELAY_MS = 1;
+
 /// Sessions per page in paginated list response.
 static constexpr uint16_t SESSIONS_PER_PAGE = 6;
 
@@ -760,7 +764,7 @@ void BleService::on_disconnect(uint16_t conn_handle, int reason) {
 
   _connected.store(false);
 
-  // Application-task tick releases storage ownership after disconnect.
+  // The transfer or application-task disconnect handler releases storage ownership.
   _export_active.store(false);
 
   if (_connectable.load()) {
@@ -1156,26 +1160,47 @@ void BleService::handle_history_fill(const uint32_t *indices, size_t count) {
     notify_history_error(BLE_VAL_ERR_NO_ACTIVE_DOWNLOAD);
     return;
   }
-  if (_export_streaming || (count != 0 && indices == nullptr) ||
-      count > BleHistoryDecodeResult::MAX_FILL_POINTS) {
-    notify_history_error(BLE_VAL_ERR_BUSY);
+  if ((count != 0 && indices == nullptr) || count > BleHistoryDecodeResult::MAX_FILL_POINTS) {
+    notify_history_error("invalid_index");
     return;
   }
-  for (size_t i = 0; i < count; ++i) {
-    if (indices[i] >= _export_total) {
-      notify_history_error("invalid_index");
-      return;
+  if (_export_measurements) {
+    for (size_t i = 0; i < count; ++i) {
+      if (indices[i] >= _export_total) {
+        notify_history_error("invalid_index");
+        return;
+      }
     }
   }
-  if (count != 0) {
-    std::copy(indices, indices + count, _fill_indices);
+
+  uint32_t sent = 0;
+  for (size_t i = 0; i < count && export_active() && _connected.load(); ++i) {
+    uint8_t wire[ROUTE_POINT_WIRE_SIZE];
+    size_t length = ROUTE_POINT_WIRE_SIZE;
+    if (_export_measurements) {
+      MeasurementLogRecord record{};
+      if (!_storage.read_measurement(_export_session_id, indices[i], record)) {
+        notify_history_error(BLE_VAL_ERR_FLASH_ERROR);
+        release_export();
+        return;
+      }
+      measurement_to_wire(record, wire);
+      length = MEASUREMENT_WIRE_SIZE;
+    } else {
+      RoutePoint point{};
+      if (_storage.read_route_points(_export_session_id, indices[i], &point, 1) == 0) {
+        AG_LOGW(TAG, "fill: could not read point %" PRIu32, indices[i]);
+        continue;
+      }
+      route_point_to_wire(point, wire);
+    }
+    if (!send_history_binary(static_cast<uint16_t>(indices[i]), wire, length)) {
+      release_export();
+      return;
+    }
+    ++sent;
   }
-  _export_offset = _export_total;
-  _fill_count = count;
-  _fill_offset = 0;
-  _pass_sent = 0;
-  _export_streaming = true;
-  _export_activity_ms = RTOS::get_time_ms();
+  send_history_done(sent);
 }
 
 void BleService::handle_history_end() {
@@ -1279,7 +1304,13 @@ bool BleService::send_history_cbor(const uint8_t *cbor_data, size_t cbor_len) {
     return false;
   }
 
-  return is_authenticated() && _history_char->notify();
+  while (is_authenticated()) {
+    if (_history_char->notify()) {
+      return true;
+    }
+    RTOS::delay_ms(NOTIFY_RETRY_DELAY_MS);
+  }
+  return false;
 }
 
 bool BleService::send_history_binary(uint16_t first_point_index, const uint8_t *data,
@@ -1306,7 +1337,13 @@ bool BleService::send_history_binary(uint16_t first_point_index, const uint8_t *
     return false;
   }
 
-  return is_authenticated() && _history_char->notify();
+  while (is_authenticated()) {
+    if (_history_char->notify()) {
+      return true;
+    }
+    RTOS::delay_ms(NOTIFY_RETRY_DELAY_MS);
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -2548,9 +2585,7 @@ BleHistoryDecodeResult BleService::decode_history_write(const uint8_t *buf, size
 
 void BleService::release_export() {
   _export_active = false;
-  _export_streaming = false;
   _export_session_id = 0;
-  _fill_count = _fill_offset = 0;
   _storage.release_measurement_log();
 }
 
@@ -2562,13 +2597,8 @@ void BleService::begin_export(uint32_t id, uint32_t count, bool measurements) {
   }
   _export_session_id = id;
   _export_total = count;
-  _export_offset = 0;
-  _fill_count = _fill_offset = 0;
-  _pass_sent = 0;
   _export_measurements = measurements;
   _export_active = true;
-  _export_streaming = true;
-  _export_activity_ms = RTOS::get_time_ms();
   uint8_t buf[CBOR_BUF_SIZE];
   CborEncoder encoder, map;
   cbor_encoder_init(&encoder, buf, sizeof(buf), 0);
@@ -2590,76 +2620,75 @@ void BleService::begin_export(uint32_t id, uint32_t count, bool measurements) {
   cbor_encoder_close_container(&encoder, &map);
   if (!send_history_cbor(buf, cbor_encoder_get_buffer_size(&encoder, buf))) {
     release_export();
+    return;
   }
+
+  uint32_t sent = 0;
+  RoutePoint batch[HISTORY_READ_BATCH];
+  for (uint32_t offset = 0; offset < count && export_active() && _connected.load();) {
+    const uint16_t to_read =
+        static_cast<uint16_t>(std::min(static_cast<uint32_t>(HISTORY_READ_BATCH), count - offset));
+    uint8_t wire[HISTORY_READ_BATCH * ROUTE_POINT_WIRE_SIZE];
+    uint16_t read = 0;
+    size_t record_size = ROUTE_POINT_WIRE_SIZE;
+    if (measurements) {
+      record_size = MEASUREMENT_WIRE_SIZE;
+      for (; read < to_read; ++read) {
+        MeasurementLogRecord record{};
+        if (!_storage.read_measurement(id, offset + read, record)) {
+          notify_history_error(BLE_VAL_ERR_FLASH_ERROR);
+          release_export();
+          return;
+        }
+        measurement_to_wire(record, wire + read * record_size);
+      }
+    } else {
+      read = _storage.read_route_points(id, offset, batch, to_read);
+      if (read == 0) {
+        notify_history_error(BLE_VAL_ERR_FLASH_ERROR);
+        release_export();
+        return;
+      }
+      for (uint16_t i = 0; i < read; ++i) {
+        route_point_to_wire(batch[i], wire + i * record_size);
+      }
+    }
+    if (!send_history_binary(static_cast<uint16_t>(offset), wire, read * record_size)) {
+      release_export();
+      return;
+    }
+    offset += read;
+    sent += read;
+  }
+  send_history_done(sent);
 }
 
-void BleService::tick_history() {
+void BleService::send_history_done(uint32_t sent) {
   if (!export_active() || !is_authenticated()) {
     release_export();
     return;
   }
-  const uint32_t now = RTOS::get_time_ms();
-  if (now - _export_activity_ms >= EXPORT_IDLE_MS) {
+  uint8_t buf[64];
+  CborEncoder encoder, map;
+  cbor_encoder_init(&encoder, buf, sizeof(buf), 0);
+  cbor_encoder_create_map(&encoder, &map, 2);
+  cbor_encode_text_stringz(&map, BLE_KEY_TYPE);
+  cbor_encode_text_stringz(&map, BLE_VAL_TYPE_DONE);
+  cbor_encode_text_stringz(&map, BLE_KEY_SENT);
+  cbor_encode_uint(&map, sent);
+  cbor_encoder_close_container(&encoder, &map);
+  if (!send_history_cbor(buf, cbor_encoder_get_buffer_size(&encoder, buf))) {
     release_export();
-    return;
   }
-  if (!_export_streaming) {
-    return;
+}
+
+void BleService::measurement_to_wire(const MeasurementLogRecord &record, uint8_t *out) {
+  // Version 1: LE int64 UTC (0 unknown), followed by the shared sensor payload.
+  const uint64_t utc = static_cast<uint64_t>(record.timestamp);
+  for (size_t i = 0; i < sizeof(utc); ++i) {
+    out[i] = static_cast<uint8_t>(utc >> (8 * i));
   }
-  const bool filling = _fill_count != 0;
-  const bool done = filling ? _fill_offset >= _fill_count : _export_offset >= _export_total;
-  if (done) {
-    uint8_t buf[64];
-    CborEncoder encoder, map;
-    cbor_encoder_init(&encoder, buf, sizeof(buf), 0);
-    cbor_encoder_create_map(&encoder, &map, 2);
-    cbor_encode_text_stringz(&map, "type");
-    cbor_encode_text_stringz(&map, "done");
-    cbor_encode_text_stringz(&map, "sent");
-    cbor_encode_uint(&map, _pass_sent);
-    cbor_encoder_close_container(&encoder, &map);
-    if (send_history_cbor(buf, cbor_encoder_get_buffer_size(&encoder, buf))) {
-      _export_streaming = false;
-      _fill_count = _fill_offset = 0;
-      _export_activity_ms = now;
-    }
-    return;
-  }
-  const uint32_t index = filling ? _fill_indices[_fill_offset] : _export_offset;
-  uint8_t wire[ROUTE_POINT_WIRE_SIZE];
-  size_t length = ROUTE_POINT_WIRE_SIZE;
-  if (_export_measurements) {
-    MeasurementLogRecord record{};
-    if (!_storage.read_measurement(_export_session_id, index, record)) {
-      notify_history_error(BLE_VAL_ERR_FLASH_ERROR);
-      release_export();
-      return;
-    }
-    // Version 1: LE int64 UTC (0 unknown), followed by the shared sensor payload.
-    const uint64_t utc = static_cast<uint64_t>(record.timestamp);
-    for (size_t i = 0; i < sizeof(utc); ++i) {
-      wire[i] = static_cast<uint8_t>(utc >> (8 * i));
-    }
-    history_sensors_to_wire(record.sensors, record.battery_percentage, wire + sizeof(utc));
-    length = MEASUREMENT_WIRE_SIZE;
-  } else {
-    RoutePoint point{};
-    if (_storage.read_route_points(_export_session_id, index, &point, 1) != 1) {
-      notify_history_error(BLE_VAL_ERR_FLASH_ERROR);
-      release_export();
-      return;
-    }
-    route_point_to_wire(point, wire);
-  }
-  if (send_history_binary(static_cast<uint16_t>(index), wire, length)) {
-    if (filling) {
-      ++_fill_offset;
-    } else {
-      ++_export_offset;
-    }
-    ++_pass_sent;
-    _export_activity_ms = now;
-  }
+  history_sensors_to_wire(record.sensors, record.battery_percentage, out + sizeof(utc));
 }
 
 void BleService::handle_measurement_start(uint32_t sequence) {

@@ -320,8 +320,7 @@ fresh pairing, charging/disconnect notifications, or GPS-restart reconnect
 recovery. Route History tests skip downloads without an eligible route. Measurement
 History tests discard one received record to exercise gap filling but do not
 simulate radio loss. They do not establish persistence across reboot, storage
-reclamation under pressure, live-writer deletion rejection, or the 60-second
-export timeout. Passing schema and notification checks does not establish physical sensor accuracy or calibration quality.
+reclamation under pressure or live-writer deletion rejection. Passing schema and notification checks does not establish physical sensor accuracy or calibration quality.
 
 To inspect collection without connecting to a device:
 

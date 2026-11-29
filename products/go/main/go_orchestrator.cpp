@@ -445,10 +445,6 @@ uint32_t Orchestrator::compute_queue_timeout_ms() const {
     return static_cast<int32_t>(deadline - now) <= 0 ? 0u : deadline - now;
   };
 
-  if (_svc.ble_service.export_active()) {
-    next = std::min(next, BleService::HISTORY_POLL_MS);
-  }
-
   // Sensor measurement + BMS deadlines are paused while sensitive services
   // are paused (Provisioning / ProvisioningConfirm).  Their _last_*_ms
   // values stay frozen and are rebased to "now" on resume so the next
@@ -566,7 +562,6 @@ uint32_t Orchestrator::compute_queue_timeout_ms() const {
 }
 
 void Orchestrator::check_timers() {
-  _svc.ble_service.tick_history();
   uint32_t now = static_cast<uint32_t>(RTOS::get_time_ms());
 
   uint32_t interval =
@@ -2533,6 +2528,7 @@ void Orchestrator::on_ble_disconnected() {
     return;
   }
   AG_LOGI(TAG, "BLE client disconnected");
+  _svc.ble_service.handle_history_end();
   _svc.ui_manager.dismiss_pairing_passkey();
   if (_setup_session_active && _provisioning_sensitive_services_paused &&
       _svc.wifi.ble_provisioning_attached()) {
@@ -2747,7 +2743,7 @@ void Orchestrator::on_ble_history_write() {
   }
   BleHistoryDecodeResult result = BleService::decode_history_write(buf, len);
 
-  // Reject new export reads while the provisioning radio is active
+  // Reject the blocking export reads while the provisioning radio is active
   // so provisioning notifies aren't starved; control/cleanup ops still run.
   if ((_svc.wifi.is_provisioning() || _setup_session_active) &&
       (result.op == BleHistoryOp::List || result.op == BleHistoryOp::Start ||

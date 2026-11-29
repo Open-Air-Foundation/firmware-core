@@ -15019,7 +15019,6 @@ TEST_CASE("HTTP logging activates one preference after persistence across tracki
 }
 
 namespace test_spy {
-extern int ble_history_ticks;
 extern uint32_t ble_measurement_list_after;
 extern uint32_t ble_measurement_start;
 extern uint32_t ble_measurement_delete;
@@ -15053,22 +15052,22 @@ TEST_CASE("Measurement History commands dispatch independently of tracking ident
   CHECK(A::tracking_state(orch) == TrackingState::Recording);
 }
 
-TEST_CASE("Active exports leave measurements input and timers running and Clear Data ends export",
-          "[Orchestrator][logs][ble]") {
+TEST_CASE("Clear Data and disconnect release the History export", "[Orchestrator][logs][ble]") {
   TestFixture f;
   auto orch = f.make_orchestrator();
   BleServiceTestAccess::exporting(f.ble_service, true);
-  CHECK(A::compute_queue_timeout_ms(orch) <= BleService::HISTORY_POLL_MS);
-  A::check_timers(orch);
-  CHECK(test_spy::ble_history_ticks == 1);
-  A::on_sensor_data(orch, MeasuresAGo{});
-  CHECK(test_spy::cache_measurement_called);
-  A::unlock(orch);
-  CHECK(A::lock_state(orch) == LockState::Unlocked);
-  REQUIRE(A::clear_data(orch));
+  SECTION("Clear Data") {
+    REQUIRE(A::clear_data(orch));
+    CHECK(test_spy::measurements_cleared);
+  }
+  SECTION("disconnect") {
+    test_spy::ble_connected = false;
+    Event event{};
+    event.type = EventType::BleDisconnected;
+    A::dispatch(orch, event);
+  }
   CHECK(test_spy::ble_history_end_called);
   CHECK_FALSE(f.ble_service.export_active());
-  CHECK(test_spy::measurements_cleared);
 }
 
 namespace test_spy {

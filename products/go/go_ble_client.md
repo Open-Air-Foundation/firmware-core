@@ -1336,13 +1336,12 @@ operations).
 | `"sent"` | uint | Records submitted successfully for notification in this pass; not a client receipt acknowledgement |
 
 After `done`, check received indices and use `fill` for gaps, then `end`.
-An empty `fill` returns `sent:0`; a record read failure ends the download with
-`flash_error`.
+An empty `fill` returns `sent:0`. A measurement record read failure ends the
+download with `flash_error`; route fill skips unreadable indices.
 
-The download remains active after `done` but closes on disconnect, transfer
-failure, or 60 seconds without progress or a new `fill`. Listing does not renew
-this timeout. After silent expiration, `fill` returns `no_active_download`;
-send `start` again.
+The download remains active after `done` until `end`, replacement by another
+download, disconnect, or transfer failure. Send `end` when finished to release
+the measurement log for automatic deletion.
 
 #### Download Ended
 
@@ -1375,7 +1374,7 @@ Sent when an operation fails.
 | Error String | Cause |
 |---|---|
 | `"session_not_found"` | The requested route session ID does not exist |
-| `"no_active_download"` | `fill` was sent without an active export, including after timeout |
+| `"no_active_download"` | `fill` was sent without an active export |
 | `"flash_error"` | Measurement snapshot setup failed (including missing file or sync failure), or a record read failed |
 | `"delete_failed"` | File deletion failed, including a missing log or the current measurement writer |
 | `"unsupported_export"` | Export exceeds 65,535 records |
@@ -1915,7 +1914,7 @@ errors and [Config Response](#response) for validation and persistence behavior.
 | Error | Meaning | Recovery |
 |---|---|---|
 | `"session_not_found"` | Route session ID does not exist | Re-list route sessions |
-| `"no_active_download"` | No export is active, including after timeout | Send `start` again |
+| `"no_active_download"` | No export is active | Send `start` again |
 | `"flash_error"` | Measurement snapshot setup or a record read failed | Re-list, then retry `start` or skip the file |
 | `"delete_failed"` | Delete failed or file is the current measurement writer | End logging to close the writer, or retry a different file |
 | `"unsupported_export"` | More than 65,535 records | Skip the export; this protocol cannot transfer it |

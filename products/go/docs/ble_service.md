@@ -355,8 +355,8 @@ has no elapsed-time limit; persistent notification-send failure while connected
 can delay all queue-driven work. Do not assume history export is non-blocking.
 
 Implementation: `send_history_cbor()` and `send_history_binary()` both contain
-the retry loop. They also check `_connected` on each retry and abort if the
-client disconnected mid-stream.
+the retry loop. They check the authenticated link on each retry and abort if
+the client disconnects or loses authentication mid-stream.
 
 #### Storage Read Pattern
 

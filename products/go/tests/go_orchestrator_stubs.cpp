@@ -179,7 +179,6 @@ bool ble_delete_all_bonds_called = false;
 bool ble_delete_all_bonds_result = true;
 bool ble_disconnect_observer_set = false; ///< last set_disconnect_observer() arg was non-null
 uint32_t ble_disconnect_observer_set_count = 0;
-int ble_history_ticks = 0;
 uint32_t ble_measurement_list_after = UINT32_MAX;
 uint32_t ble_measurement_start = 0;
 uint32_t ble_measurement_delete = 0;
@@ -421,7 +420,6 @@ void reset() {
   ble_delete_all_bonds_result = true;
   ble_disconnect_observer_set = false;
   ble_disconnect_observer_set_count = 0;
-  ble_history_ticks = 0;
   ble_measurement_list_after = UINT32_MAX;
   ble_measurement_start = ble_measurement_delete = 0;
   ble_history_list_called = false;
@@ -1609,7 +1607,6 @@ bool StorageService::clear_measurements() {
   return test_spy::measurement_sync_ok;
 }
 
-void BleService::tick_history() { ++test_spy::ble_history_ticks; }
 void BleService::handle_measurement_list(uint32_t after) {
   test_spy::ble_measurement_list_after = after;
 }
