@@ -341,6 +341,15 @@ void OtaBleService::_on_data_write(const uint8_t *data, size_t len) {
 
 void OtaBleService::set_on_progress(OtaProgressCallback cb) { _on_progress = cb; }
 
+void OtaBleService::discard_pending_start() {
+  if (_state != State::Starting) {
+    return;
+  }
+  _is_active.store(false);
+  _pending.store(Cmd::None);
+  _state = State::Idle;
+}
+
 OtaStatus OtaBleService::run(uint32_t timeout_ms) {
   // Idle gate: optionally park up to timeout_ms waiting for a START, then bail
   // out cheaply if none latched.

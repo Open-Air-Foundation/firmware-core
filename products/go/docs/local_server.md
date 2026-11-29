@@ -231,6 +231,11 @@ the persisted setting; the normal boot path retries it. There is no request
 identifier, completion resource, correlation token, or automatic retry. Clients
 that need confirmation poll `GET /api/v1/config` against their own deadline.
 
+Tracking duration is controlled on-device or through
+[BLE commands](../go_ble_client.md#tracking-duration), not this API.
+`duration_min` and `tracking_duration` are rejected as unknown configuration
+fields, and tracking action routes are not provided.
+
 ### Actions
 
 `POST /api/v1/actions/calibrate-co2` admits an action into the same four-entry

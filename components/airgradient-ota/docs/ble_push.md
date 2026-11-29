@@ -25,6 +25,13 @@ An idle return is `Ok` even when no transfer occurred, so do not reboot merely
 because `run()` returned `Ok`. Track the `Starting` progress event and terminal
 outcome. Install the progress callback before running the service.
 
+Before calling `run()`, the owning product task can call
+`discard_pending_start()` to silently discard a latched START when product
+policy prevents an update. It clears the pending command and active latch
+without touching the image writer or publishing progress or a Status response.
+It only acts in the internal `Starting` state; it does not cancel a transfer
+that is already running.
+
 `Starting` fires on the product task before partition preparation; use it to
 pause competing work and inhibit sleep. Progress and terminal callbacks also
 run on this task. `is_active()` is readable across tasks. The product owns
@@ -144,6 +151,7 @@ the product is expected to reboot; the service itself never reboots.
 ## Verification
 
 The [component tests](../README.md#tests) cover protocol bounds, command/state
-sequencing, byte counts, writer failures, and progress callbacks. Native tests
+sequencing, discarding a pending START without writer calls or notifications,
+byte counts, writer failures, and progress callbacks. Native tests
 do not establish real BLE throughput, task stack headroom, flash timing, or
 live blocking-loop behavior; those require hardware verification.

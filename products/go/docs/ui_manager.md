@@ -111,7 +111,8 @@ orchestrator what happened:
 
 | UIAction | Trigger | Notes |
 |---|---|---|
-| `StartTracking` | Main Menu: "Start Tracking" | Shown when Idle |
+| `StartTracking` | Duration option after Main Menu: "Start Tracking" | Starts only when an option is selected; carries `duration_minutes` |
+| `SetTrackingDuration` | Duration option from Tracking menu | Replaces or cancels the active countdown; carries `duration_minutes` |
 | `PauseTracking` | Tracking: "Pause Tracking" | Retains the session |
 | `ResumeTracking` | Tracking: "Resume Tracking" | Continues the retained session |
 | `StopTracking` | Tracking: "Stop Tracking" | Ends a Recording or Paused session |
@@ -137,6 +138,11 @@ partial failure).
 flowchart TD
     Home --> MainMenu
     MainMenu -- Exit --> Home
+    MainMenu -- Start Tracking --> Duration["Duration picker"]
+    Duration -- Choose for new session or Exit --> Home
+    Duration -- Back --> Parent["Main or Tracking menu"]
+    TrackingMenu -- Duration --> Duration
+    Duration -- Choose for active session --> TrackingMenu
     MainMenu -- Tracking --> TrackingMenu
     TrackingMenu -- Back --> MainMenu
     TrackingMenu -- Status --> TrackingStatus
@@ -171,16 +177,18 @@ flowchart TD
 
 MainMenu has four rows: Exit Menu (0), Start Tracking / Tracking (1), Wi-Fi (2),
 and Settings (3). GPS Test remains available regardless of Wi-Fi preference.
-When Idle, Start Tracking starts a session and returns
-Home. When Recording or Paused, Tracking opens `Screen::TrackingMenu` with Exit,
-Back, Status, Pause Tracking / Resume Tracking, and Stop Tracking. Status is
-selected on entry. Back returns to MainMenu with Tracking selected; Exit and
-the action rows return Home.
+When Idle, Start Tracking opens the [duration picker](#tracking-duration).
+Selecting a duration starts the session and returns Home. When Recording or
+Paused, Tracking opens `Screen::TrackingMenu` with Exit, Back, Status,
+Pause Tracking / Resume Tracking, Stop Tracking, and the duration row. Status is
+selected on entry. Back returns to MainMenu with Tracking selected; Exit, Pause,
+Resume, and Stop return Home.
 
 `sync_tracking_state()` keeps the menu aligned with BLE and other state changes.
-If a remote Stop ends the session while TrackingMenu or TrackingStatus is open,
-it returns directly to MainMenu with Start Tracking selected. The paused state uses a two-bar icon in the recording dot's
-position.
+If a Stop or countdown expiry ends the session while TrackingMenu,
+TrackingStatus, or the active-session duration picker is open, it returns
+directly to MainMenu with Start Tracking selected. The paused state uses a
+two-bar icon in the recording dot's position.
 
 Wi-Fi lists Off and On and emits `SettingsChanged`. Enabling it requests setup;
 saved-network connection or provisioning may replace Home. Changing an interval
@@ -191,7 +199,7 @@ rows follow this order:
 
 | Menu | Content Rows |
 |---|---|
-| Tracking | Status, Pause Tracking or Resume Tracking, Stop Tracking |
+| Tracking | Status, Pause Tracking or Resume Tracking, Stop Tracking, Stop after / Stop in |
 | Settings | Operations, Display & Touch, Hardware Test, Clear Data, Setup Guide, About Device |
 | Wi-Fi | Wi-Fi, Home Assistant |
 | Operations | Idle Interval, Tracking Interval, GPS Mode, Auto Lock, CO2 Calibration, Buzzer, Log Measurement |
@@ -227,6 +235,25 @@ Tag-list plumbing (`dispatch_tag_list`, `open_tag_list`, `SaveTag`) remains
 unreachable from the menu. Shutdown, PairingPasskey, Info, Provisioning, and
 ProvisioningConfirm are opened directly by the orchestrator and retain their
 existing controls.
+
+### Tracking Duration
+
+Start Tracking opens `SettingsChoice` with Off selected. Options are Off,
+15, 30, 60, 120, 240, and 480 minutes. Choosing an option emits `StartTracking`
+and returns Home; Back or Exit cancels without starting a session.
+
+During Recording or Paused, the Tracking menu's last row shows `Stop after: Off`
+or `Stop in: <minutes>m`. Remaining minutes are rounded up and recomputed when
+the menu is rendered, such as during navigation; there is no countdown-only
+refresh. Selecting this row opens the same picker. A choice emits
+`SetTrackingDuration` and returns to Tracking with that row selected. Off cancels
+auto-stop, while a positive value replaces the countdown from now. Pause does
+not pause the countdown.
+
+The picker uses its parent menu to distinguish starting a new session from
+changing an active one. It is a session action, not a persisted setting, and
+opens with Off selected rather than selecting a previous duration. Runtime
+ownership belongs to [Tracking Auto-Stop](orchestrator.md#tracking-auto-stop).
 
 ### Tracking Status
 
@@ -313,7 +340,7 @@ factory-state write and reboot path.
 |---|---|---|---|
 | Home (metrics) | None, PM2.5, CO2, Temperature, Humidity, TVOC, NOx, Pressure, Altitude; skip Temperature/Humidity below 300 s | Yes | N/A |
 | MainMenu | Circular; four rows | Yes | N/A |
-| TrackingMenu | Circular (5 rows) | Yes | None |
+| TrackingMenu | Circular (6 rows) | Yes | None |
 | TrackingStatus | Circular (3 selectable rows, 6 informational rows) | Yes | None; Session/GPS view switch |
 | Settings / Operations / DisplayTouch / HardwareTest | Circular | Yes | None; at most 9 rows including Exit/Back |
 | SettingsChoice | Circular | Yes | Sliding window (8 items) |

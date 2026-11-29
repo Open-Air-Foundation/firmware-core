@@ -67,8 +67,24 @@ bool save_go_settings(ConfigStore &store, const GoSettings &settings);
 void print_settings(const GoSettings &settings);
 
 // One-shot intent only: no session or point exists before the BQ reset.
+struct TrackingStartSnapshot {
+  int32_t co2_ppm;
+  float pm25_ugm3;
+  float temperature_c;
+  float humidity_pct;
+  int32_t tvoc_index;
+  int32_t nox_index;
+  float pressure_hpa;
+  float altitude_m;
+  uint16_t duration_minutes = 0;
+};
+
+static_assert(sizeof(TrackingStartSnapshot) == 36);
+
 bool pending_tracking_start(ConfigStore &store);
-bool save_pending_tracking_start(ConfigStore &store, bool pending);
+bool pending_tracking_snapshot(ConfigStore &store, TrackingStartSnapshot &out);
+bool save_pending_tracking_start(ConfigStore &store, bool pending,
+                                 const TrackingStartSnapshot &snapshot = {});
 
 // ---------------------------------------------------------------------------
 // Factory fuel-gauge learning state (production-level, separate from user

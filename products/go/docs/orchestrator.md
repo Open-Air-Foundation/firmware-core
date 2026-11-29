@@ -93,7 +93,10 @@ lock state, cached display, and completed measurements. Receiver sleep deadlines
 are restored by boot wiring; GPS activity follows current settings and tracking.
 
 A silent tracking restart consumes the saved one-shot start intent and creates
-a new session. It does not restore stale receiver deadlines after the power cycle.
+a new session. It restores the saved display readings and renders the started
+session before sensor warmup finishes; see the
+[silent restart flow](gps_service.md#starting-tracking-while-gps-sleeps).
+It does not restore stale receiver deadlines after the power cycle.
 Timer and button wake with Wi-Fi enabled imply runtime fallback; a scan-selected
 SSID in the handoff permits a new connection attempt.
 
@@ -239,6 +242,7 @@ the nearest deadline.
 | BMS status poll | `BMS_STATUS_POLL_INTERVAL_MS` (5000 ms) | Sensitive services not paused |
 | External watchdog | `EXT_WDT_INTERVAL_MS` (60000 ms) | Always — never suppressed during a setup session |
 | Inactivity | `auto_lock_seconds * 1000` | `auto_lock_allowed()`: unlocked, auto-lock > 0, no setup session, focus screen, Hardware Test screen, or Tracking Status |
+| Tracking auto-stop | Selected session deadline on the retained monotonic clock | Countdown enabled, Recording or Paused; included in the queue timeout |
 | Tracking Status | `TRACKING_STATUS_REFRESH_INTERVAL_MS` (5000 ms); rejected submissions retry after `TRACKING_STATUS_REFRESH_RETRY_MS` (100 ms) | Status visible, unlocked, and Recording or Paused |
 | Snackbar refresh | `SNACKBAR_DURATION_MS + SNACKBAR_CLEAR_GRACE_MS` (3200 ms, one-shot) | Transient snackbar submitted, sensitive services not paused |
 | Home feedback retry | `DISPLAY_FEEDBACK_RETRY_MS` (100 ms) | Rejected feedback pending on Home, background updates allowed |
@@ -416,7 +420,8 @@ remain protected from History deletion until stopped.
 
 `stop_tracking()` accepts Recording or Paused. It calls `end_route()`, sets Idle,
 clears the session ID, deactivates GPS if no longer needed, and shows
-`"Tracking stop = NNNNN"`. Status reports `tracking=false`, `session=0`, `trk=0`.
+`"Tracking stop = NNNNN"`. It clears the countdown and publishes Idle status with
+the stop reason; see the [Status contract](../go_ble_client.md#6-status-characteristic).
 The stop path remains best-effort and does not propagate close errors.
 
 The "actually recording" state is derived, not stored:
@@ -436,6 +441,28 @@ for Recording or Paused. Clients use `trk` to distinguish the three states;
 return — the storage layer logs the underlying error, and the session
 keeps running so subsequent appends can retry against a recovered NAND.
 A failed explicit Resume keeps the session Paused so the user can retry or Stop. Active sessions prevent deep sleep.
+
+#### Tracking Auto-Stop
+
+The orchestrator owns the session's optional `_tracking_stop_ms` deadline.
+Start defaults to no deadline. A duration from 1 to 1440 minutes sets it relative
+to session creation; a duration update replaces it relative to the time the
+command is applied. Zero cancels auto-stop without ending the session. Updates
+require Recording or Paused and do not create a new route or change its cadence.
+
+The deadline uses `RTOS::get_retained_time_ms()`, so GPS/UTC corrections do not
+move it. Pausing leaves the deadline running. `compute_queue_timeout_ms()`
+includes the remaining time; `check_timers()` checks expiry after the watchdog
+and before the Tracking Status lifecycle. Expiry uses the normal stop path with
+`TrackingStopReason::Duration`, publishing a Status transition without a command
+result. This is serviced by the event loop, not a separate timer task.
+
+Stop and boot clear the deadline. Only the requested duration for a pending
+[GPS start reset](gps_service.md#starting-tracking-while-gps-sleeps) is carried
+through NVS; an existing session is never resumed by reboot. The
+[UI manager](ui_manager.md#tracking-duration) owns picker and label behavior;
+the [BLE reference](../go_ble_client.md#tracking-duration) owns command validation
+and notifications. Local HTTP has no tracking-duration interface.
 
 #### Tracking Timing Helpers
 
@@ -878,8 +905,9 @@ eligibility, quiescing, display updates, and reboot or resume.
 BLE retains the 2 s poll in `check_timers()` using `_last_ota_check_ms`. It runs
 with BLE initialized and an authenticated client or a latched `is_ble_active()`.
 The latch keeps a START-then-disconnect transfer from being stranded after
-authentication clears. An active transfer runs `run_ble()` after quiescing and
-painting.
+authentication clears. While tracking is Recording or Paused, the poll calls
+`discard_ble_start()` to silently clear a pending START without a response or
+interrupting tracking. Otherwise it runs `run_ble()` after quiescing and painting.
 
 Wi-Fi uses `WifiOtaAvailable` from cloud, which has finished its probe and
 already disarmed itself. `on_wifi_ota_available()` requires Wi-Fi service ownership, online,
@@ -1290,7 +1318,8 @@ measurement completes.
 ## Verification
 
 - [Orchestrator tests](../tests/go_orchestrator.tests.cpp) cover boot handoff,
-  lock/unlock, tracking transitions and storage failures, settings persistence,
+  lock/unlock, tracking transitions, countdown expiry while Recording or Paused,
+  silent restart snapshots, storage failures, settings persistence,
   provisioning, local API admission, OTA resume, display retries, and PM timing.
 - [Application tests](../tests/go_app.tests.cpp) cover boot-path selection and
   promotion into the orchestrator.

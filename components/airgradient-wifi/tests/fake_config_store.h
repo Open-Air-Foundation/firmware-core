@@ -8,6 +8,7 @@
 #ifndef AG_WIFI_FAKE_CONFIG_STORE_H
 #define AG_WIFI_FAKE_CONFIG_STORE_H
 
+#include <cstring>
 #include <map>
 #include <string>
 
@@ -70,12 +71,29 @@ public:
     return ConfigStoreResult::OK;
   }
 
+  ConfigStoreResult get_blob(const char *key, void *out, size_t size) override {
+    auto it = _blobs.find(key);
+    if (it == _blobs.end()) {
+      return ConfigStoreResult::NOT_FOUND;
+    }
+    if (it->second.size() != size) {
+      return ConfigStoreResult::ERROR;
+    }
+    std::memcpy(out, it->second.data(), size);
+    return ConfigStoreResult::OK;
+  }
+  ConfigStoreResult set_blob(const char *key, const void *data, size_t size) override {
+    _blobs[key] = std::string(static_cast<const char *>(data), size);
+    return ConfigStoreResult::OK;
+  }
+
   ConfigStoreResult erase(const char *key) override {
     bool erased = false;
     erased |= _ints.erase(key) > 0;
     erased |= _bools.erase(key) > 0;
     erased |= _strings.erase(key) > 0;
     erased |= _floats.erase(key) > 0;
+    erased |= _blobs.erase(key) > 0;
     return erased ? ConfigStoreResult::OK : ConfigStoreResult::NOT_FOUND;
   }
   ConfigStoreResult commit() override {
@@ -88,6 +106,7 @@ public:
   std::map<std::string, std::string> _strings;
   std::map<std::string, bool> _bools;
   std::map<std::string, float> _floats;
+  std::map<std::string, std::string> _blobs;
   int commit_count = 0;
   bool commit_should_fail = false; // force commit() to fail (persist-error tests)
 };

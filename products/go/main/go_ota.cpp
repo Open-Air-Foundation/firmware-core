@@ -29,6 +29,8 @@ void OtaService::handle_disconnect() { _ble_ota.handle_disconnect(); }
 
 bool OtaService::is_ble_active() const { return _ble_ota.is_active(); }
 
+void OtaService::discard_ble_start() { _ble_ota.discard_pending_start(); }
+
 OtaStatus OtaService::run_ble() {
   // START is already latched (is_ble_active() returned true), so run(0) drives
   // the transfer immediately with no idle park.

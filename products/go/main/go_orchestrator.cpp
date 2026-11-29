@@ -212,6 +212,7 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
           static_cast<int>(handoff.initial_lock_state));
 
   // A reboot never resumes a tracking session; stored records remain intact.
+  _tracking_stop_ms = 0;
   _tracking_timing = {};
   _tracking_state = TrackingState::Idle;
   _tracking_session_id = 0;
@@ -289,8 +290,20 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
 
   if (handoff.tracking_restart) {
     // Consume intent before starting: ordinary reboots must never resume a session.
+    TrackingStartSnapshot snapshot{};
+    if (pending_tracking_snapshot(_config_store, snapshot)) {
+      // Saved presentation values are not fresh sensor data.
+      _corrected_measures.co2.co2 = snapshot.co2_ppm;
+      _corrected_measures.pm_a.pm_25 = snapshot.pm25_ugm3;
+      _corrected_measures.temp_hum_a.temperature = snapshot.temperature_c;
+      _corrected_measures.temp_hum_a.humidity = snapshot.humidity_pct;
+      _corrected_measures.tvoc_nox.tvoc_index = snapshot.tvoc_index;
+      _corrected_measures.tvoc_nox.nox_index = snapshot.nox_index;
+      _corrected_measures.pressure.pressure = snapshot.pressure_hpa;
+      _corrected_measures.pressure.altitude = snapshot.altitude_m;
+    }
     if (save_pending_tracking_start(_config_store, false)) {
-      (void)begin_tracking_session();
+      (void)begin_tracking_session(snapshot.duration_minutes);
     } else {
       AG_LOGE(TAG, "Unable to consume pending tracking start");
       _svc.ui_manager.show_snackbar("Tracking start could not be saved");
@@ -363,6 +376,10 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
     reconcile_connectivity(handoff.wifi_ssid);
   }
   reconcile_runtime(false);
+  if (handoff.tracking_restart) {
+    // Show the started session and saved readings without waiting for sensor warmup.
+    update_display(/*wait=*/true);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -444,6 +461,13 @@ uint32_t Orchestrator::compute_queue_timeout_ms() const {
   const auto until = [now](uint32_t deadline) {
     return static_cast<int32_t>(deadline - now) <= 0 ? 0u : deadline - now;
   };
+
+  if (_tracking_stop_ms != 0) {
+    const uint64_t elapsed_now = RTOS::get_retained_time_ms();
+    const uint64_t remaining =
+        _tracking_stop_ms > elapsed_now ? _tracking_stop_ms - elapsed_now : 0;
+    next = std::min(next, static_cast<uint32_t>(remaining));
+  }
 
   // Sensor measurement + BMS deadlines are paused while sensitive services
   // are paused (Provisioning / ProvisioningConfirm).  Their _last_*_ms
@@ -621,6 +645,9 @@ void Orchestrator::check_timers() {
     _last_ext_wdt_ms = now;
   }
 
+  // --- Tracking duration timer ---
+  check_tracking_deadline();
+
   // Observe page exits before applying inactivity, including a remote Stop.
   if (_tracking_status_was_visible || _svc.ui_manager.current_screen() == Screen::TrackingStatus) {
     sync_tracking_status_lifecycle();
@@ -658,7 +685,10 @@ void Orchestrator::check_timers() {
       (_svc.ble_service.is_authenticated() || _svc.ota.is_ble_active())) {
     if ((now - _last_ota_check_ms) >= OTA_BLE_POLL_INTERVAL_MS) {
       _last_ota_check_ms = now;
-      if (_svc.ota.is_ble_active()) {
+      if (_svc.ota.is_ble_active() && tracking_session_active(_tracking_state)) {
+        // Ignore OTA while Recording or Paused, without interrupting tracking.
+        _svc.ota.discard_ble_start();
+      } else if (_svc.ota.is_ble_active()) {
         // Latched START is a committed transfer — quiesce + paint up front.
         _ota_committed = false;
         enter_ota();
@@ -1535,7 +1565,7 @@ void Orchestrator::on_input(const InputEventData &input) {
 
   switch (result.action) {
   case UIAction::StartTracking:
-    start_tracking();
+    start_tracking(result.duration_minutes);
     break;
   case UIAction::PauseTracking:
     pause_tracking();
@@ -1545,6 +1575,9 @@ void Orchestrator::on_input(const InputEventData &input) {
     break;
   case UIAction::StopTracking:
     stop_tracking();
+    break;
+  case UIAction::SetTrackingDuration:
+    (void)set_tracking_duration(result.duration_minutes);
     break;
   case UIAction::SettingsChanged:
     apply_settings_change();
@@ -1699,19 +1732,33 @@ void Orchestrator::unlock() {
   update_display();
 }
 
-bool Orchestrator::restart_for_tracking_if_needed() {
+bool Orchestrator::restart_for_tracking_if_needed(uint16_t duration_minutes) {
   // The caller stops the GPS worker before inspecting the receiver deadline.
   const uint32_t remaining_ms = _svc.gps_service.sleep_remaining_ms();
   if (remaining_ms <= GPS_RESET_THRESHOLD_MS) {
     return true;
   }
 
+  _svc.ui_manager.reset_to_home();
+  _svc.ui_manager.show_snackbar("Starting tracking...", /*persistent=*/true);
+  update_display(/*wait=*/true);
+  _svc.display_service.flush();
+
+  const TrackingStartSnapshot snapshot{
+      .co2_ppm = _corrected_measures.co2.co2,
+      .pm25_ugm3 = _corrected_measures.pm_a.pm_25,
+      .temperature_c = _corrected_measures.temp_hum_a.temperature,
+      .humidity_pct = _corrected_measures.temp_hum_a.humidity,
+      .tvoc_index = _corrected_measures.tvoc_nox.tvoc_index,
+      .nox_index = _corrected_measures.tvoc_nox.nox_index,
+      .pressure_hpa = _corrected_measures.pressure.pressure,
+      .altitude_m = _corrected_measures.pressure.altitude,
+      .duration_minutes = duration_minutes,
+  };
   if (!_svc.storage_service.close_measurements()) {
     AG_LOGE(TAG, "measurement log tracking-start sync failed");
   }
-  if (save_pending_tracking_start(_config_store, true)) {
-    _svc.storage_service.backup_cache();
-    _svc.display_service.flush();
+  if (save_pending_tracking_start(_config_store, true, snapshot)) {
     AG_LOGI(TAG, "GPS wake in %lu ms: requesting silent tracking restart",
             static_cast<unsigned long>(remaining_ms));
     if (_svc.power_service.request_system_power_reset()) {
@@ -1729,7 +1776,7 @@ bool Orchestrator::restart_for_tracking_if_needed() {
   return true;
 }
 
-bool Orchestrator::begin_tracking_session() {
+bool Orchestrator::begin_tracking_session(uint16_t duration_minutes) {
   if (!_svc.storage_service.close_measurements()) {
     AG_LOGE(TAG, "measurement log tracking-start sync failed");
   }
@@ -1749,15 +1796,23 @@ bool Orchestrator::begin_tracking_session() {
   }
   _tracking_session_id = session_id;
   _tracking_state = TrackingState::Recording;
+  (void)set_tracking_duration(duration_minutes);
+  _svc.ble_service.set_tracking_stop_reason(TrackingStopReason::None);
   _behavior = Behavior::Tracking;
   if (!tracking_timing_start(_tracking_timing,
                              tracking_seconds_from_ms(RTOS::get_retained_time_ms()))) {
     _tracking_timing = TrackingTiming{};
   }
+  char msg[48];
+  (void)snprintf(msg, sizeof(msg), "Tracking start = %05" PRIu32, _tracking_session_id);
+  _svc.ui_manager.show_snackbar(msg);
   return true;
 }
 
-bool Orchestrator::start_tracking() {
+bool Orchestrator::start_tracking(uint16_t duration_minutes) {
+  if (duration_minutes > TRACKING_DURATION_MAX_MINUTES) {
+    return false;
+  }
   if (_setup_session_active || _svc.wifi.is_provisioning() || _svc.ota.is_ble_active() ||
       _ota_committed) {
     return false;
@@ -1772,13 +1827,13 @@ bool Orchestrator::start_tracking() {
   if (gps_stopped) {
     // Finish any in-flight sleep command before inspecting its deadline.
     _svc.gps_service.stop();
-    if (!restart_for_tracking_if_needed()) {
+    if (!restart_for_tracking_if_needed(duration_minutes)) {
       (void)_svc.gps_service.start(gps_sleep_interval_ms());
       return false;
     }
   }
 
-  if (!begin_tracking_session()) {
+  if (!begin_tracking_session(duration_minutes)) {
     if (gps_stopped) {
       (void)_svc.gps_service.start(gps_sleep_interval_ms());
     }
@@ -1796,9 +1851,6 @@ bool Orchestrator::start_tracking() {
     }
   }
 
-  char msg[48];
-  (void)snprintf(msg, sizeof(msg), "Tracking start = %05" PRIu32, _tracking_session_id);
-  _svc.ui_manager.show_snackbar(msg);
   update_display();
   _svc.ble_service.notify_tracking_status(_latest_power, _latest_gps, _tracking_session_id,
                                           _tracking_state);
@@ -1860,12 +1912,14 @@ bool Orchestrator::resume_tracking() {
   return true;
 }
 
-void Orchestrator::stop_tracking() {
+void Orchestrator::stop_tracking(TrackingStopReason reason) {
   if (!tracking_session_active(_tracking_state)) {
     return;
   }
 
   AG_LOGI(TAG, "stop_tracking");
+  _tracking_stop_ms = 0;
+  _svc.ble_service.set_tracking_stop_reason(reason);
   const bool was_gps_active = is_gps_active();
   const uint32_t ended_session_id = _tracking_session_id;
   _svc.storage_service.finish_measurements();
@@ -1886,6 +1940,32 @@ void Orchestrator::stop_tracking() {
   update_display(/*wait=*/true);
   _svc.ble_service.notify_tracking_status(_latest_power, _latest_gps, _tracking_session_id,
                                           _tracking_state);
+}
+
+bool Orchestrator::set_tracking_duration(uint16_t minutes) {
+  if (!tracking_session_active(_tracking_state) || minutes > TRACKING_DURATION_MAX_MINUTES) {
+    return false;
+  }
+  const uint64_t deadline_ms = RTOS::get_retained_time_ms() + minutes * TRACKING_MINUTE_MS;
+  _tracking_stop_ms = minutes == 0 ? 0 : deadline_ms;
+  return true;
+}
+
+uint32_t Orchestrator::tracking_remaining_minutes() const {
+  if (_tracking_stop_ms == 0) {
+    return TRACKING_TIME_INVALID_S;
+  }
+  const uint64_t now = RTOS::get_retained_time_ms();
+  return now >= _tracking_stop_ms
+             ? 0
+             : static_cast<uint32_t>((_tracking_stop_ms - now + TRACKING_MINUTE_MS - 1) /
+                                     TRACKING_MINUTE_MS);
+}
+
+void Orchestrator::check_tracking_deadline() {
+  if (_tracking_stop_ms != 0 && RTOS::get_retained_time_ms() >= _tracking_stop_ms) {
+    stop_tracking(TrackingStopReason::Duration);
+  }
 }
 
 bool Orchestrator::mark_onboarding_done() {
@@ -2608,10 +2688,11 @@ void Orchestrator::on_ble_config_write() {
     _svc.ble_service.notify_command_result(BleCommand::Set, false, BLE_VAL_ERR_UNKNOWN_CONFIG_KEY);
     return;
   }
-  if (result.op == BleConfigOp::Set && result.has_invalid_config_values) {
-    AG_LOGW(TAG, "BLE config set rejected: invalid config value");
-    _svc.ble_service.notify_command_result(BleCommand::Set, false,
-                                           BLE_VAL_ERR_INVALID_CONFIG_VALUE);
+  if (result.has_invalid_config_values) {
+    AG_LOGW(TAG, "BLE write rejected: invalid config value");
+    _svc.ble_service.notify_command_result(result.op == BleConfigOp::Set ? BleCommand::Set
+                                                                         : result.cmd,
+                                           false, BLE_VAL_ERR_INVALID_CONFIG_VALUE);
     return;
   }
   if (result.op == BleConfigOp::Set && result.recognized_config_key_count > 1) {
@@ -2676,7 +2757,7 @@ void Orchestrator::on_ble_config_write() {
       }
       // start_tracking() already fired the inline snackbar + Status notify
       // on failure; just propagate the bool to the command result.
-      const bool ok = start_tracking();
+      const bool ok = start_tracking(result.duration_minutes);
       _svc.ble_service.notify_command_result(result.cmd, ok,
                                              ok ? nullptr : BLE_VAL_ERR_FLASH_ERROR);
     } break;
@@ -2700,6 +2781,14 @@ void Orchestrator::on_ble_config_write() {
       }
       _svc.ble_service.notify_command_result(result.cmd, ok,
                                              ok ? nullptr : BLE_VAL_ERR_FLASH_ERROR);
+    } break;
+    case BleCommand::SetTrackingDuration: {
+      const bool ok = set_tracking_duration(result.duration_minutes);
+      _svc.ble_service.notify_command_result(result.cmd, ok,
+                                             ok ? nullptr : BLE_VAL_ERR_NOT_TRACKING);
+      if (ok) {
+        update_display();
+      }
     } break;
     case BleCommand::ReleaseBle:
       request_ble_release();
@@ -3374,8 +3463,8 @@ void Orchestrator::resume_provisioning_sensitive_services() {
 // ---------------------------------------------------------------------------
 
 bool Orchestrator::wifi_ota_allowed() const {
-  return wifi_services_allowed() && _svc.wifi.is_online() && !_setup_session_active &&
-         !_settings.disable_cloud;
+  return !tracking_session_active(_tracking_state) && wifi_services_allowed() &&
+         _svc.wifi.is_online() && !_setup_session_active && !_settings.disable_cloud;
 }
 
 void Orchestrator::on_wifi_ota_available() {
@@ -3659,6 +3748,7 @@ BuildContext Orchestrator::build_context() const {
               .pass = _accel_pass,
           },
       .tracking_status = tracking_status,
+      .tracking_remaining_minutes = tracking_remaining_minutes(),
   };
 }
 

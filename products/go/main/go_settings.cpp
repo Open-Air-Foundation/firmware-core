@@ -8,6 +8,7 @@
 static constexpr const char *TAG = "Settings";
 
 static constexpr const char *KEY_PENDING_TRACKING_START = "trk_start";
+static constexpr const char *KEY_PENDING_TRACKING_SNAPSHOT = "trk_snap";
 
 MeasurementCorrections effective_measurement_corrections(const GoSettings &settings,
                                                          TrackingState tracking,
@@ -25,9 +26,35 @@ bool pending_tracking_start(ConfigStore &store) {
   return store.get_bool(KEY_PENDING_TRACKING_START, pending) == ConfigStoreResult::OK && pending;
 }
 
-bool save_pending_tracking_start(ConfigStore &store, bool pending) {
-  return store.set_bool(KEY_PENDING_TRACKING_START, pending) == ConfigStoreResult::OK &&
-         store.commit() == ConfigStoreResult::OK;
+bool pending_tracking_snapshot(ConfigStore &store, TrackingStartSnapshot &out) {
+  TrackingStartSnapshot snapshot{};
+  if (store.get_blob(KEY_PENDING_TRACKING_SNAPSHOT, &snapshot, sizeof(snapshot)) !=
+          ConfigStoreResult::OK ||
+      snapshot.duration_minutes > TRACKING_DURATION_MAX_MINUTES) {
+    return false;
+  }
+  out = snapshot;
+  return true;
+}
+
+bool save_pending_tracking_start(ConfigStore &store, bool pending,
+                                 const TrackingStartSnapshot &snapshot) {
+  // Store the request before its latch; this is one-shot intent, not a preference.
+  if (pending && (snapshot.duration_minutes > TRACKING_DURATION_MAX_MINUTES ||
+                  store.set_blob(KEY_PENDING_TRACKING_SNAPSHOT, &snapshot, sizeof(snapshot)) !=
+                      ConfigStoreResult::OK)) {
+    return false;
+  }
+  if (store.set_bool(KEY_PENDING_TRACKING_START, pending) != ConfigStoreResult::OK) {
+    return false;
+  }
+  if (!pending) {
+    const auto erased = store.erase(KEY_PENDING_TRACKING_SNAPSHOT);
+    if (erased != ConfigStoreResult::OK && erased != ConfigStoreResult::NOT_FOUND) {
+      return false;
+    }
+  }
+  return store.commit() == ConfigStoreResult::OK;
 }
 
 namespace {

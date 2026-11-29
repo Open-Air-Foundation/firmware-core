@@ -8,6 +8,7 @@
 #ifndef CONFIG_STORE_H
 #define CONFIG_STORE_H
 
+#include <cstddef>
 #include <string>
 
 enum class ConfigStoreResult {
@@ -31,6 +32,10 @@ public:
 
   virtual ConfigStoreResult get_float(const char *key, float &out) = 0;
   virtual ConfigStoreResult set_float(const char *key, float value) = 0;
+
+  // Read a blob of exactly size bytes; a stored size mismatch returns ERROR.
+  virtual ConfigStoreResult get_blob(const char *key, void *out, size_t size) = 0;
+  virtual ConfigStoreResult set_blob(const char *key, const void *data, size_t size) = 0;
 
   virtual ConfigStoreResult erase(const char *key) = 0;
   virtual ConfigStoreResult commit() = 0;

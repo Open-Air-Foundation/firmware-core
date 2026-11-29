@@ -66,6 +66,9 @@ public:
   /// caller (orchestrator) task.  Returns the result.
   OtaStatus run_ble();
 
+  /// Silently discard a BLE START before preparing or writing the image.
+  void discard_ble_start();
+
   /// Lightweight availability probe. Called by the cloud worker; never
   /// touches the writer, display, or watchdog. Ok means an image is offered.
   OtaStatus check_wifi_update() const;

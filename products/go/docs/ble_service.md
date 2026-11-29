@@ -233,6 +233,13 @@ Recording and Paused. Route-write eligibility is the orchestrator's separate
 `is_recording()` decision; BLE Status does not prove that the last append was
 durable. See [Tracking Lifecycle](orchestrator.md#tracking-lifecycle).
 
+The orchestrator sets the cached stop reason before publishing tracking status.
+The same `stop` value appears in full Reads and tracking deltas. It resets on
+successful Start, survives BLE reconnects, and is not persisted across reboots.
+Duration arguments are command data in `BleConfigDecodeResult`, not settings;
+accepted duration updates emit only a command result. See the
+[duration contract](../go_ble_client.md#tracking-duration).
+
 `notify_config(prev, cur)` refreshes the full Read snapshot before publishing a
 changed-fields delta, so a client reacting with a Read sees the new settings.
 A no-op or a change invisible to BLE produces no delta. The stored snapshot and
