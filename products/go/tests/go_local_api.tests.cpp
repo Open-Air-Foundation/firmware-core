@@ -1411,3 +1411,48 @@ TEST_CASE("Go local API indicator honors control policy and cannot ride a recove
     CHECK(fixture.receive_request().config.back_led_indicator == BackLedIndicator::Co2);
   }
 }
+
+TEST_CASE("Go local API publishes the CO2 sensor's settings") {
+  Fixture fixture;
+  CHECK_FALSE(fixture.service->get_system_info().co2_sensor.has_value());
+  Co2SensorStatus st;
+  st.valid = true;
+  st.meter_control = 0xEE;
+  st.pressure_dhpa = 10307;
+  st.co2_uncompensated = 413;
+  fixture.service->publish_co2_sensor(st);
+  auto got = fixture.service->get_system_info().co2_sensor;
+  REQUIRE(got.has_value());
+  CHECK(got->meter_control == 0xEE);
+  REQUIRE(got->pressure_hpa.has_value());
+  CHECK(*got->pressure_hpa == 1030.7f);
+  REQUIRE(got->co2_uncompensated.has_value());
+  CHECK(*got->co2_uncompensated == 413);
+  CHECK_FALSE(got->abc_period_hours.has_value()); // not read
+  st.abc_period_hours = 180;
+  fixture.service->publish_co2_sensor(st);
+  got = fixture.service->get_system_info().co2_sensor;
+  REQUIRE(got->abc_period_hours.has_value());
+  CHECK(*got->abc_period_hours == 180);
+
+  // a pressure register never written since power-on, and unread values
+  st.pressure_dhpa = 0xFFFF;
+  st.co2_uncompensated = -1;
+  fixture.service->publish_co2_sensor(st);
+  got = fixture.service->get_system_info().co2_sensor;
+  CHECK_FALSE(got->pressure_hpa.has_value());
+  CHECK_FALSE(got->co2_uncompensated.has_value());
+  // outside the register's 300..1300 hPa
+  for (const uint16_t dhpa : {2999, 13001}) {
+    st.pressure_dhpa = dhpa;
+    fixture.service->publish_co2_sensor(st);
+    CHECK_FALSE(fixture.service->get_system_info().co2_sensor->pressure_hpa.has_value());
+  }
+
+  // a failed read keeps the last settings
+  Co2SensorStatus failed;
+  fixture.service->publish_co2_sensor(failed);
+  got = fixture.service->get_system_info().co2_sensor;
+  REQUIRE(got.has_value());
+  CHECK(got->meter_control == 0xEE);
+}

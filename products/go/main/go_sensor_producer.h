@@ -139,6 +139,10 @@ private:
   /// The last ambient pressure was taken by the CO2 sensor (a failure after
   /// a success is logged once).
   bool _co2_pressure_fed = false;
+  /// The CO2 sensor's settings are read back this often.
+  static constexpr uint32_t CO2_STATUS_EVERY_MS = 10000;
+  bool _co2_status_read = false;
+  uint32_t _last_co2_status_ms = 0;
   uint32_t _last_co2_ms = 0;
 
   // A flag that indicate TVOC and NOx sampling enabled or not

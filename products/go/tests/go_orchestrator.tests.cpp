@@ -13366,3 +13366,26 @@ TEST_CASE("cloud LED indicator retains its current state when the update cannot 
   CHECK(test_spy::led_back_update_aqi_count == 0);
   CHECK_FALSE(test_spy::ble_notify_config_called);
 }
+
+TEST_CASE("SensorDataReady hands the CO2 sensor's settings to the local API",
+          "[Orchestrator][local-api][co2-sensor]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  Event evt{};
+  evt.type = EventType::SensorDataReady;
+  evt.sensor_data.co2_status.valid = true;
+  evt.sensor_data.co2_status.meter_control = 0xE0;
+  evt.sensor_data.co2_status.abc_period_hours = 168;
+  A::dispatch(orch, evt);
+  auto got = f.local_api.get_system_info().co2_sensor;
+  REQUIRE(got.has_value());
+  CHECK(got->meter_control == 0xE0);
+  REQUIRE(got->abc_period_hours.has_value());
+  CHECK(*got->abc_period_hours == 168);
+
+  // a measurement without a fresh read keeps them
+  Event plain{};
+  plain.type = EventType::SensorDataReady;
+  A::dispatch(orch, plain);
+  CHECK(f.local_api.get_system_info().co2_sensor.has_value());
+}

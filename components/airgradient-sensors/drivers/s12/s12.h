@@ -127,6 +127,16 @@ public:
    */
   bool set_ambient_pressure_hpa(float hpa) override;
 
+  /**
+   * @brief Read the S12's settings back, by I2C reads only: meter control
+   *        (HR19), the pressure it compensates for (HR47), the ABC period
+   *        (HR14) and the filtered CO2 without pressure compensation (IR10).
+   *
+   * Meter control is required; a register that fails to read keeps its
+   * "unknown" default in `out`.
+   */
+  bool read_status(Co2SensorStatus &out) override;
+
 private:
   i2c_master_bus_handle_t _i2c_bus;
   i2c_master_dev_handle_t _dev_handle;

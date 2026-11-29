@@ -61,6 +61,13 @@ public:
     return false;
   }
 
+  /// Read the sensor's own settings back (reads only, no writes). Returns
+  /// true and fills `out` (valid set) when the sensor answered.
+  virtual bool read_status(Co2SensorStatus &out) {
+    (void)out;
+    return false;
+  }
+
 private:
 };
 

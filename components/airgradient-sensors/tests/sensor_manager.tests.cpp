@@ -47,6 +47,7 @@ public:
   IMPLEMENT_MOCK1(set_abc_period_days);
   IMPLEMENT_CONST_MOCK0(supports_ambient_pressure);
   IMPLEMENT_MOCK1(set_ambient_pressure_hpa);
+  IMPLEMENT_MOCK1(read_status);
 };
 
 class MockO3No2Sensor : public trompeloeil::mock_interface<O3No2Sensor> {
@@ -2272,5 +2273,30 @@ TEST_CASE("CO2 ambient pressure", "[SensorManager]") {
     REQUIRE_CALL(mock_co2, supports_ambient_pressure()).RETURN(true);
     REQUIRE_CALL(mock_co2, set_ambient_pressure_hpa(1030.9f)).RETURN(false);
     REQUIRE(manager.set_co2_ambient_pressure(p) == Co2PressureResult::Failed);
+  }
+}
+
+TEST_CASE("CO2 sensor status", "[SensorManager]") {
+  MockCO2Sensor mock_co2;
+  Sensors sensors{};
+  sensors.co2 = &mock_co2;
+  SensorManager manager(sensors);
+  Co2SensorStatus st;
+  SECTION("none without a CO2 sensor") {
+    Sensors none{};
+    SensorManager m(none);
+    REQUIRE_FALSE(m.co2_status(st));
+  }
+  SECTION("the sensor's answer") {
+    REQUIRE_CALL(mock_co2, read_status(trompeloeil::_))
+        .LR_SIDE_EFFECT(_1.valid = true; _1.meter_control = 0xEE)
+        .RETURN(true);
+    REQUIRE(manager.co2_status(st));
+    CHECK(st.meter_control == 0xEE);
+  }
+  SECTION("a failed read") {
+    REQUIRE_CALL(mock_co2, read_status(trompeloeil::_)).RETURN(false);
+    REQUIRE_FALSE(manager.co2_status(st));
+    CHECK_FALSE(st.valid);
   }
 }

@@ -177,6 +177,15 @@ Co2PressureResult SensorManager::set_co2_ambient_pressure(const PressureData &pr
                                                                    : Co2PressureResult::Failed;
 }
 
+bool SensorManager::co2_status(Co2SensorStatus &out) {
+  out = Co2SensorStatus{};
+  if (!_sensors.co2 || !_sensors.co2->read_status(out)) {
+    out.valid = false;
+    return false;
+  }
+  return out.valid;
+}
+
 bool SensorManager::configure_tvoc_nox_index(uint32_t sampling_interval_ms,
                                              int tvoc_learning_offset, int nox_learning_offset) {
   _index_configured = false;

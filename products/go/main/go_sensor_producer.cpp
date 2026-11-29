@@ -389,6 +389,16 @@ void SensorProducer::handle_measurement(uint32_t notify_value) {
   Event event{};
   event.type = EventType::SensorDataReady;
   event.sensor_data.measures = basic;
+  // The CO2 sensor's settings ride on the measurement, read back every
+  // CO2_STATUS_EVERY_MS by I2C reads only.
+  if (has_group(measurement_groups, SensorGroup::Other)) {
+    const uint32_t now = static_cast<uint32_t>(RTOS::get_time_ms());
+    if (!_co2_status_read || now - _last_co2_status_ms >= CO2_STATUS_EVERY_MS) {
+      _co2_status_read = true;
+      _last_co2_status_ms = now;
+      _manager.co2_status(event.sensor_data.co2_status);
+    }
+  }
   if ((notify_value & NOTIFY_REFRESH) != 0) {
     event.sensor_data.origin = MeasurementOrigin::Refresh;
   } else {

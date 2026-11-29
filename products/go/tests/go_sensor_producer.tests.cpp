@@ -762,6 +762,7 @@ public:
   IMPLEMENT_MOCK0(temp_hum_data);
   IMPLEMENT_CONST_MOCK0(supports_ambient_pressure);
   IMPLEMENT_MOCK1(set_ambient_pressure_hpa);
+  IMPLEMENT_MOCK1(read_status);
 };
 
 TEST_CASE("SensorProducer feeds the measured pressure to the CO2 sensor", "[SensorProducer]") {
@@ -770,6 +771,7 @@ TEST_CASE("SensorProducer feeds the measured pressure to the CO2 sensor", "[Sens
   ALLOW_CALL(mock_co2, supports_temp_hum()).RETURN(false);
   ALLOW_CALL(mock_pressure, supports_temp_hum()).RETURN(false);
   ALLOW_CALL(mock_co2, supports_ambient_pressure()).RETURN(true);
+  ALLOW_CALL(mock_co2, read_status(trompeloeil::_)).RETURN(false);
   Sensors sensors{};
   sensors.co2 = &mock_co2;
   sensors.pressure = &mock_pressure;
@@ -806,6 +808,53 @@ TEST_CASE("SensorProducer feeds the measured pressure to the CO2 sensor", "[Sens
     FORBID_CALL(mock_co2, set_ambient_pressure_hpa(trompeloeil::_));
     access.handle_measurement(SensorProducerTestAccess::encode_notify(1, SensorGroup::PM));
   }
+}
+
+// The CO2 sensor's settings ride on the measurement event, read at most every
+// 10 s (I2C reads only).
+TEST_CASE("SensorProducer reads the CO2 sensor's settings every 10 s", "[SensorProducer]") {
+  MockCO2SensorWithPressure mock_co2;
+  ALLOW_CALL(mock_co2, supports_temp_hum()).RETURN(false);
+  ALLOW_CALL(mock_co2, supports_ambient_pressure()).RETURN(true);
+  ALLOW_CALL(mock_co2, read(trompeloeil::_)).SIDE_EFFECT(_1 = CO2Data{600}).RETURN(true);
+  Sensors sensors{};
+  sensors.co2 = &mock_co2;
+  SensorManager manager(sensors);
+
+  uint64_t now = 0;
+  Event captured{};
+  MockRTOS mock_rtos;
+  RTOS::set_instance(&mock_rtos);
+  ALLOW_CALL(mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  ALLOW_CALL(mock_rtos, queue_send_impl(trompeloeil::_, trompeloeil::_, trompeloeil::_))
+      .LR_SIDE_EFFECT(captured = *static_cast<const Event *>(_2))
+      .RETURN(true);
+
+  SensorProducer producer(manager, &event_queue_sentinel, {});
+  SensorProducerTestAccess access(producer);
+  int reads = 0;
+  ALLOW_CALL(mock_co2, read_status(trompeloeil::_))
+      .LR_SIDE_EFFECT(++reads; _1.valid = true; _1.meter_control = 0xEE; _1.co2_uncompensated = 610)
+      .RETURN(true);
+  auto measure = [&](SensorGroup group = SensorGroup::Other) {
+    access.handle_measurement(SensorProducerTestAccess::encode_notify(1, group));
+    return captured.sensor_data.co2_status;
+  };
+
+  Co2SensorStatus st = measure();
+  CHECK(reads == 1);
+  CHECK(st.valid);
+  CHECK(st.meter_control == 0xEE);
+  CHECK(st.co2_uncompensated == 610);
+  now = 9999;
+  CHECK_FALSE(measure().valid);
+  CHECK(reads == 1);
+  now = 10000;
+  CHECK(measure().valid);
+  CHECK(reads == 2);
+  now = 30000;
+  CHECK_FALSE(measure(SensorGroup::PM).valid); // no CO2 measured, nothing read
+  CHECK(reads == 2);
 }
 
 // ===========================================================================

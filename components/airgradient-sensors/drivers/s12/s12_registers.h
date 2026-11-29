@@ -24,6 +24,21 @@ inline constexpr float PRESSURE_MIN_HPA = 300.0f;  // register 3000
 inline constexpr float PRESSURE_MAX_HPA = 1300.0f; // register 13000
 inline constexpr float PRESSURE_UNITS_PER_HPA = 10.0f;
 
+// IR10 "Measured concentration, filtered, not pressure compensated", ppm.
+inline constexpr uint8_t REG_CO2_UNCOMPENSATED_MSB = 0x12;
+
+// Meter control (HR19) bit 1 set disables ABC; an ABC period (HR14) of 0 or
+// 65535 h disables it too.
+inline constexpr uint8_t METER_CONTROL_ABC_DISABLE = 1U << 1;
+inline constexpr uint16_t ABC_PERIOD_OFF = 0;
+inline constexpr uint16_t ABC_PERIOD_OFF_TOO = 0xFFFF;
+
+/// ABC runs only with meter control bit 1 clear and a period of 1..65534 h.
+inline bool abc_enabled(uint8_t meter_control, uint16_t period_hours) {
+  return (meter_control & METER_CONTROL_ABC_DISABLE) == 0 && period_hours != ABC_PERIOD_OFF &&
+         period_hours != ABC_PERIOD_OFF_TOO;
+}
+
 /// The register value of a pressure in hPa, rounded to 0.1 hPa. False, and
 /// `out` untouched, for a pressure outside 300..1300 hPa or not finite: the
 /// S12 would compensate with its range's end instead.

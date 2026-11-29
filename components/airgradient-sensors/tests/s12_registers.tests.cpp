@@ -35,3 +35,14 @@ TEST_CASE("S12 barometric pressure outside 300..1300 hPa is refused", "[S12]") {
   CHECK_FALSE(s12::pressure_register_value(std::numeric_limits<float>::infinity(), v));
   CHECK(v == 4242); // untouched when refused
 }
+
+// TDE15927 rev 3: ABC is off with meter control bit 1 set, or with an ABC
+// period of 0 or 65535 hours.
+TEST_CASE("S12 ABC is on only with bit 1 clear and a period of 1..65534 h", "[S12]") {
+  CHECK(s12::abc_enabled(0xE0, 180));
+  CHECK(s12::abc_enabled(0xE0, 1));
+  CHECK(s12::abc_enabled(0xE0, 65534));
+  CHECK_FALSE(s12::abc_enabled(0xE2, 180));
+  CHECK_FALSE(s12::abc_enabled(0xE0, 0));
+  CHECK_FALSE(s12::abc_enabled(0xE0, 65535));
+}

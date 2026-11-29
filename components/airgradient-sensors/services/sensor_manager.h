@@ -153,6 +153,10 @@ public:
   /// compensation (the S12 has no barometer and needs it from the host).
   Co2PressureResult set_co2_ambient_pressure(const PressureData &pressure);
 
+  /// The CO2 sensor's settings, read back. False (out.valid false) without a
+  /// CO2 sensor or when it did not answer.
+  bool co2_status(Co2SensorStatus &out);
+
   /// Run a single warmup cycle: TVOC/NOx conditioning + PM discard read.
   ///
   /// Does NOT pace itself — caller controls timing between calls.
