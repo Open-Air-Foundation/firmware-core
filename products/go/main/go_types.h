@@ -101,6 +101,8 @@ struct RtcAppState {
   // 5-digit session ID; 0 = no active session
   uint32_t tracking_session_id = 0;
 
+  uint32_t measurement_log_sequence = 0;
+
   // Expected GPS wake on retained clock; zero if no sleep is scheduled.
   uint64_t gps_wake_deadline_ms = 0;
 

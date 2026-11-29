@@ -1,7 +1,7 @@
 # BLE Service
 
 BLE peripheral service for AirGradient Go. Exposes sensor measurements,
-device status, configuration, and stored route data to a connected phone app
+device status, configuration, routes, and measurement logs to a connected phone app
 over a custom data GATT service. Availability follows
 [connectivity ownership](orchestrator.md#connectivity-ownership).
 Called synchronously by the orchestrator for data output; NimBLE callbacks run
@@ -107,17 +107,17 @@ ordering and [`go_ble.h`](../main/go_ble.h) for full signatures.
 | `handle_history_list()` | Reads sessions from storage, sends paginated CBOR session list notifications (6 per page). |
 | `handle_history_start(session_id)` | Verifies the route file exists, sends `"started"`, streams all points as binary, then sends `"done"`. Existing empty sessions complete with zero points. Aborts with `"error"` on flash failure. |
 | `handle_history_fill(point_indices, count)` | Sends binary notifications for requested points, then `"done"`. |
-| `handle_history_end()` | Sets `_export_active = false`, sends `"ended"`. |
+| `handle_history_end()` | Releases the active export and measurement-file protection, then sends `"ended"` when authenticated. |
 | `handle_history_delete(session_id)` | Verifies the route file exists, ends export if active for this session, deletes the route file, and sends `"deleted"` or `"error"`. Empty sessions are valid. Caller must check active tracking conflict first. |
 | `notify_history_error(err)` | Sends a history error notification. Used by orchestrator for errors detected before delegation (e.g., `"session_active"`). |
 
 All History responses can wait for BLE transmit capacity, including control
 responses from List, End, and Delete.
 
-History export reads raw route points and encodes those values directly. Both
-`handle_history_start()` and `handle_history_fill()` leave correction policy to
-the BLE client. Route files are never rewritten, and route points do not carry a
-correction-version identifier.
+History export encodes raw route and measurement records directly, leaving
+correction policy to the BLE client. Stored files are never rewritten for export
+and records do not carry a correction-version identifier. Measurement handlers
+and their snapshot lifecycle are described under [History Export](#history-export).
 
 ### Connection State
 
@@ -284,10 +284,11 @@ a later write can overwrite an unconsumed write. A failed event-queue send is
 not retried. Clients must serialize operations rather than treat a GATT write
 acknowledgement as application completion.
 
-`_connected` is atomic. The pending buffers have individual `RtosMutex` guards.
-History export state is mostly manipulated by the orchestrator, but the
-NimBLE disconnect callback also clears `_export_active`; that state has no
-mutex. This is an existing concurrency limitation, not a single-writer guarantee.
+`_connected` and `_export_active` are atomic. The pending buffers have individual
+`RtosMutex` guards. The NimBLE disconnect callback clears export activity and
+posts the disconnect event; export cleanup and storage-protection release run
+on the orchestrator task, either as the transfer exits or when that event is
+handled.
 
 ```mermaid
 sequenceDiagram
@@ -335,13 +336,22 @@ The firmware keeps an export session open after the initial stream so clients
 can request missing point indices with `fill`; `done` marks completion of one
 send pass, while `end` releases the export session.
 
-History reads raw route files through `StorageService`; correction policy belongs
-to the client. Export never rewrites stored points. The orchestrator rejects
+History reads raw routes and measurement logs through `StorageService`;
+correction policy belongs to the client. Export never rewrites stored points. The orchestrator rejects
 deletion of its current Recording or Paused session before delegating to BLE.
 
 Session listing allocates a vector of IDs and sends paginated results. Start
 and Delete use `route_file_exists()` to distinguish a valid empty session from
 a missing file; a zero point count alone cannot make that distinction.
+Measurement listing uses a sequence cursor and returns at most one readable
+file per request without allocating a full list of IDs.
+
+Measurement Start synchronizes the selected file if it is the open writer,
+captures its record count, and protects it against deletion. That count bounds
+the initial stream and subsequent fills even if logging later appends records.
+End, replacement Start, transfer failure, disconnect cleanup, exported-log
+deletion, and Clear Data release protection. There is no idle export timeout.
+The dataset selector distinguishes route IDs from measurement sequences.
 
 #### Server-Side Pacing
 
@@ -355,22 +365,26 @@ has no elapsed-time limit; persistent notification-send failure while connected
 can delay all queue-driven work. Do not assume history export is non-blocking.
 
 Implementation: `send_history_cbor()` and `send_history_binary()` both contain
-the retry loop. They also check `_connected` on each retry and abort if the
-client disconnected mid-stream.
+the retry loop. They check the authenticated link on each retry and abort if
+the client disconnects or loses authentication mid-stream.
 
 #### Storage Read Pattern
 
-`handle_history_start()` reads points in batches of 4 (`ROUTE_READ_BATCH`),
-converts each to wire format via `route_point_to_wire()`, and sends the
-batch in a single binary notification. `handle_history_fill()` reads and
-sends points one at a time.
+Both Start handlers use `begin_export()` to send batches of up to four records
+(`HISTORY_READ_BATCH`). Routes use `read_route_points()`; measurement logs are
+read one record at a time into the outgoing batch. `handle_history_fill()` reads
+and sends requested records individually. Route fill skips unreadable indices;
+measurement fill rejects indices outside the snapshot and aborts on read failure.
 
 `route_point_to_wire()` converts each native `RoutePoint` into the packed
 little-endian representation using `memcpy` for floating-point bit conversion.
 Do not send the native struct: its layout differs from
 [RoutePointWire](../go_ble_client.md#appendix-routepointwire-binary-format).
-The current batch is four 56-byte points plus a three-byte header, or 227 bytes;
-a final partial batch is smaller. Batching does not adapt to the negotiated MTU.
+`measurement_to_wire()` writes the 64-bit UTC followed by the same sensor/battery
+encoding used for routes. Full batches are 227 bytes for routes or 159 bytes for
+measurement logs, including the three-byte header; final batches can be smaller.
+Batching does not adapt to the negotiated MTU. See the
+[client MTU requirements](../go_ble_client.md#required-mtus-by-operation).
 
 #### Download State Machine
 
@@ -379,7 +393,7 @@ stateDiagram-v2
     [*] --> Idle
     Idle --> Streaming: start
     Streaming --> Ready: stream completes
-    Streaming --> Idle: disconnect or route read failure
+    Streaming --> Idle: disconnect or transfer failure
     Ready --> Ready: fill / done
     Ready --> Idle: end or disconnect
     Ready --> Idle: delete exported session
@@ -392,7 +406,8 @@ stateDiagram-v2
   the exported session).
 - **list** is allowed regardless of export state once the orchestrator can
   dispatch the request; incoming commands do not interrupt the blocking stream.
-- **Disconnect**: `on_disconnect()` sets `_export_active = false`.
+- **Disconnect**: `on_disconnect()` clears activity atomically; the transfer or
+  orchestrator disconnect handler then releases the export and protected file.
 - **Delete**: when dispatched, an exported session is ended before deletion.
   The orchestrator first rejects its active Recording or Paused route and
   applies provisioning/contention policy before starting export work.

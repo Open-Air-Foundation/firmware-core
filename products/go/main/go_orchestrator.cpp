@@ -119,6 +119,10 @@ static bool merge_config_update(const GoConfigUpdate &update, GoConfigSource sou
     candidate.tracking_interval_seconds = update.tracking_interval_seconds;
     has_update = true;
   }
+  if (has_go_config_field(update.update_mask, GoConfigField::LogMeasurements)) {
+    candidate.log_measurements = update.log_measurements;
+    has_update = true;
+  }
   if (has_go_config_field(update.update_mask, GoConfigField::IdleInterval)) {
     candidate.idle_interval_seconds = update.idle_interval_seconds;
     has_update = true;
@@ -213,6 +217,16 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
   _tracking_session_id = 0;
   _behavior = Behavior::Idle;
   _gps_enabled = _settings.gps_mode != GpsMode::AlwaysOff;
+
+  if (cause == WakeCause::PowerOn) {
+    _svc.storage_service.finish_measurements();
+  } else if (_settings.log_measurements) {
+    const auto retained = load_rtc_app_state();
+    const uint32_t sequence = retained.measurement_log_sequence;
+    if (sequence != 0 && !_svc.storage_service.resume_measurements(sequence)) {
+      AG_LOGE(TAG, "measurement log resume failed");
+    }
+  }
 
   // Waking from the sleep cycle with Wi-Fi enabled implies prior fallback.
   _wifi_fallback =
@@ -1167,6 +1181,15 @@ void Orchestrator::on_sensor_data(const MeasuresAGo &data, MeasurementOrigin ori
 
   if (origin == MeasurementOrigin::Scheduled) {
     _svc.storage_service.cache_measurement(_raw_measures);
+    if (_settings.log_measurements && _tracking_state == TrackingState::Idle) {
+      MeasurementLogRecord record{};
+      record.timestamp = time(nullptr);
+      record.sensors = _raw_measures;
+      record.battery_percentage = _latest_power.battery_percentage;
+      if (!_svc.storage_service.append_measurement(record)) {
+        AG_LOGE(TAG, "measurement log append failed");
+      }
+    }
     // Record
     if (is_recording()) {
       RoutePoint p{};
@@ -1683,6 +1706,9 @@ bool Orchestrator::restart_for_tracking_if_needed() {
     return true;
   }
 
+  if (!_svc.storage_service.close_measurements()) {
+    AG_LOGE(TAG, "measurement log tracking-start sync failed");
+  }
   if (save_pending_tracking_start(_config_store, true)) {
     _svc.storage_service.backup_cache();
     _svc.display_service.flush();
@@ -1704,6 +1730,9 @@ bool Orchestrator::restart_for_tracking_if_needed() {
 }
 
 bool Orchestrator::begin_tracking_session() {
+  if (!_svc.storage_service.close_measurements()) {
+    AG_LOGE(TAG, "measurement log tracking-start sync failed");
+  }
   const uint32_t session_id = generate_tracking_session_id(_svc.storage_service);
   if (session_id == 0 || !_svc.storage_service.create_route(session_id)) {
     AG_LOGE(TAG, "begin_tracking_session: failed to open route (session=%" PRIu32 ")", session_id);
@@ -1839,6 +1868,7 @@ void Orchestrator::stop_tracking() {
   AG_LOGI(TAG, "stop_tracking");
   const bool was_gps_active = is_gps_active();
   const uint32_t ended_session_id = _tracking_session_id;
+  _svc.storage_service.finish_measurements();
   _svc.storage_service.end_route();
   _tracking_state = TrackingState::Idle;
   _tracking_session_id = 0;
@@ -2301,6 +2331,12 @@ void Orchestrator::apply_settings_runtime_delta(const GoSettings &previous_setti
                                                            _settings.nox_learning_offset);
   }
 
+  if (previous_settings.log_measurements != _settings.log_measurements) {
+    if (!_svc.storage_service.finish_measurements()) {
+      AG_LOGE(TAG, "measurement log settings-change sync failed");
+    }
+  }
+
   if (_svc.ble_service.is_connected()) {
     _svc.ble_service.notify_config(previous_settings, _settings);
   }
@@ -2321,6 +2357,8 @@ bool Orchestrator::clear_data() {
   }
   _tracking_timing = TrackingTiming{};
 
+  _svc.ble_service.handle_history_end();
+  const bool logs_cleared = _svc.storage_service.clear_measurements();
   _svc.storage_service.clear_cache();
   const bool routes_cleared = _svc.storage_service.clear_routes();
 
@@ -2329,10 +2367,14 @@ bool Orchestrator::clear_data() {
                                    _tracking_state);
   }
 
-  _svc.ui_manager.show_snackbar(routes_cleared ? "Data cleared" : "Data clear failed");
+  if (routes_cleared && logs_cleared) {
+    _svc.ui_manager.show_snackbar("Data cleared");
+  } else {
+    _svc.ui_manager.show_snackbar("Data clear failed");
+  }
   update_display();
 
-  return routes_cleared;
+  return routes_cleared && logs_cleared;
 }
 
 bool Orchestrator::factory_reset(bool preserve_corrections) {
@@ -2437,6 +2479,10 @@ void Orchestrator::shutdown(ShipModeRequest reason) {
   }
   _svc.storage_service.backup_cache();
 
+  if (!_svc.storage_service.close_measurements()) {
+    AG_LOGE(TAG, "measurement log shutdown sync failed");
+  }
+
   // 3. Disable peripherals to reduce power draw before final shutdown.
   _svc.power_service.set_pm_power(false);
   _svc.gps_service.stop();
@@ -2485,6 +2531,7 @@ void Orchestrator::on_ble_disconnected() {
     return;
   }
   AG_LOGI(TAG, "BLE client disconnected");
+  _svc.ble_service.handle_history_end();
   _svc.ui_manager.dismiss_pairing_passkey();
   if (_setup_session_active && _provisioning_sensitive_services_paused &&
       _svc.wifi.ble_provisioning_attached()) {
@@ -2712,11 +2759,19 @@ void Orchestrator::on_ble_history_write() {
   switch (result.op) {
   case BleHistoryOp::List:
     AG_LOGI(TAG, "BLE history: list");
-    _svc.ble_service.handle_history_list();
+    if (result.measurement_log) {
+      _svc.ble_service.handle_measurement_list(result.after);
+    } else {
+      _svc.ble_service.handle_history_list();
+    }
     break;
   case BleHistoryOp::Start:
     AG_LOGI(TAG, "BLE history: start session %" PRIu32, result.session_id);
-    _svc.ble_service.handle_history_start(result.session_id);
+    if (result.measurement_log) {
+      _svc.ble_service.handle_measurement_start(result.session_id);
+    } else {
+      _svc.ble_service.handle_history_start(result.session_id);
+    }
     break;
   case BleHistoryOp::Fill:
     AG_LOGI(TAG, "BLE history: fill %u points", static_cast<unsigned>(result.point_count));
@@ -2728,7 +2783,10 @@ void Orchestrator::on_ble_history_write() {
     break;
   case BleHistoryOp::Delete:
     AG_LOGI(TAG, "BLE history: delete session %" PRIu32, result.session_id);
-    if (tracking_session_active(_tracking_state) && _tracking_session_id == result.session_id) {
+    if (result.measurement_log) {
+      _svc.ble_service.handle_measurement_delete(result.session_id);
+    } else if (tracking_session_active(_tracking_state) &&
+               _tracking_session_id == result.session_id) {
       _svc.ble_service.notify_history_error(BLE_VAL_ERR_SESSION_ACTIVE);
     } else {
       _svc.ble_service.handle_history_delete(result.session_id);
@@ -3673,6 +3731,9 @@ void Orchestrator::prepare_for_sleep(uint32_t sleep_duration_ms) {
   _svc.display_service.deep_sleep();
 
   // Flush and close storage before the CPU reboots.
+  if (!_svc.storage_service.close_measurements()) {
+    AG_LOGE(TAG, "measurement log sleep sync failed");
+  }
   _svc.storage_service.end_route();
 
   _svc.storage_service.backup_cache();
@@ -3739,6 +3800,8 @@ RtcAppState Orchestrator::snapshot_state() const {
       .tracking_timing =
           tracking_session_active(_tracking_state) ? _tracking_timing : TrackingTiming{},
       .tracking_session_id = _tracking_session_id,
+      .measurement_log_sequence =
+          _settings.log_measurements ? _svc.storage_service.current_measurement_log() : 0,
       .gps_wake_deadline_ms = _svc.gps_service.sleep_deadline_ms(),
   };
   state.set_flag(RtcAppFlag::GpsEnabled, _gps_enabled);

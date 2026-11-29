@@ -9,6 +9,7 @@
 #include "go_ble.h"
 #include "go_ble_protocol.h"
 #include "go_storage.h"
+#include "rtos.h"
 #include "hal/ble_server.h"
 
 #include <cbor.h>
@@ -20,6 +21,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <vector>
 
 static constexpr uint64_t EXPECTED_ROUTE_POINT_WIRE_SIZE = 56;
@@ -42,6 +44,9 @@ public:
     // No-arg notify records the current stored value as the notified payload.
     last_notified_value = last_value;
     notify_count++;
+    if (on_notify) {
+      on_notify();
+    }
     return notify_returns;
   }
 
@@ -49,6 +54,9 @@ public:
     // Records the supplied buffer; the stored (READ) value is left unchanged.
     last_notified_value.assign(data, data + len);
     notify_count++;
+    if (on_notify) {
+      on_notify();
+    }
     return notify_returns;
   }
 
@@ -61,6 +69,7 @@ public:
   int set_value_count = 0;
   int notify_count = 0;
   bool notify_returns = true;
+  std::function<void()> on_notify;
   AgBleWriteCallback write_cb;
 
   void reset() {
@@ -70,6 +79,7 @@ public:
     set_value_count = 0;
     notify_count = 0;
     notify_returns = true;
+    on_notify = nullptr;
   }
 };
 
@@ -159,12 +169,20 @@ struct SessionEntry {
 
 static std::vector<SessionEntry> sessions;
 static std::vector<RoutePoint> points;
+static std::vector<MeasurementLogRecord> measurements;
+static bool snapshot_ok = true;
+static bool measurement_exists = true;
+static uint32_t measurement_writer = 0;
+static uint32_t deleted_measurement = 0;
 static uint32_t total_capacity_kb = 0;
 static uint32_t used_kb = 0;
 static bool delete_route_returns = true;
 static uint32_t last_deleted_session_id = 0;
 
 static void reset() {
+  measurements.clear();
+  snapshot_ok = measurement_exists = true;
+  measurement_writer = deleted_measurement = 0;
   sessions.clear();
   points.clear();
   total_capacity_kb = 0;
@@ -255,6 +273,38 @@ time_t StorageService::get_session_start_time(uint32_t session_id) const {
 uint32_t StorageService::total_capacity_kb() const { return storage_spy::total_capacity_kb; }
 
 uint32_t StorageService::used_kb() const { return storage_spy::used_kb; }
+
+bool StorageService::read_measurement(uint32_t sequence, uint32_t index,
+                                      MeasurementLogRecord &out) const {
+  if (sequence != 1 || !storage_spy::measurement_exists ||
+      index >= storage_spy::measurements.size())
+    return false;
+  out = storage_spy::measurements[index];
+  return true;
+}
+bool StorageService::next_measurement_log(uint32_t after, MeasurementLogInfo &out) const {
+  if (after >= 1 || !storage_spy::measurement_exists)
+    return false;
+  out = {};
+  out.sequence = 1;
+  out.count = storage_spy::measurements.size();
+  return true;
+}
+bool StorageService::protect_measurement_log(uint32_t sequence, MeasurementLogInfo &out) {
+  if (sequence != 1 || !storage_spy::snapshot_ok || _protected_log != 0 ||
+      !next_measurement_log(0, out))
+    return false;
+  _protected_log = sequence;
+  return true;
+}
+bool StorageService::delete_measurement_log(uint32_t sequence) {
+  if (!storage_spy::measurement_exists || sequence != 1 || sequence == _protected_log ||
+      sequence == storage_spy::measurement_writer)
+    return false;
+  storage_spy::deleted_measurement = sequence;
+  storage_spy::measurement_exists = false;
+  return true;
+}
 
 // ===========================================================================
 // BleServiceTestAccess — friend class for private member access
@@ -497,6 +547,23 @@ static NandStorage *null_nand_ptr = nullptr;
 /// mock for advertising assertions construct their own MockBleServer and
 /// inject it via BleServiceTestAccess::set_server().
 static MockBleServer default_ble_server;
+class HistoryClock : public RTOS {
+public:
+  uint64_t now = 0;
+  uint64_t get_time_ms_impl() override { return now; }
+  std::function<void()> on_delay;
+  void delay_ms_impl(uint32_t ms) override {
+    now += ms;
+    REQUIRE(on_delay);
+    on_delay();
+  }
+};
+static HistoryClock history_clock;
+struct HistoryClockSetup {
+  HistoryClockSetup() { RTOS::set_instance(&history_clock); }
+  ~HistoryClockSetup() { RTOS::set_instance(nullptr); }
+};
+static HistoryClockSetup history_clock_setup;
 
 /// Helper: constructs a valid MeasuresAGo with all sensors reading valid data.
 static MeasuresAGo make_valid_measures() {
@@ -867,7 +934,7 @@ TEST_CASE("BLE: encode_status clamps negative battery values to 0") {
 // CBOR encoding: Config
 // ---------------------------------------------------------------------------
 
-TEST_CASE("BLE: encode_config produces 19 keys with compact device config") {
+TEST_CASE("BLE: encode_config produces 20 keys with compact device config") {
   StorageService storage(*null_cache_ptr, *null_nand_ptr);
   BleService svc(nullptr, storage, default_ble_server);
   auto settings = make_default_settings();
@@ -877,7 +944,7 @@ TEST_CASE("BLE: encode_config produces 19 keys with compact device config") {
   REQUIRE(len > 0);
 
   auto entries = decode_cbor_map(buf, len);
-  CHECK(entries.size() == 19);
+  CHECK(entries.size() == 20);
 
   CHECK(find_entry(entries, "tracking_int") != nullptr);
   CHECK(find_entry(entries, "idle_int") != nullptr);
@@ -1104,7 +1171,7 @@ TEST_CASE("BLE: notify_config sends altitude-unit-only changes") {
 
   const auto read_entries =
       decode_cbor_map(config_char.last_value.data(), config_char.last_value.size());
-  CHECK(read_entries.size() == 19);
+  CHECK(read_entries.size() == 20);
   CHECK(find_entry(read_entries, "alt_ft")->bool_val);
 
   const auto notify_entries = decode_cbor_map(config_char.last_notified_value.data(),
@@ -1136,7 +1203,7 @@ TEST_CASE("BLE: notify_config sends delta and keeps READ as full snapshot") {
   REQUIRE(config_char.notify_count == 1);
 
   auto read_entries = decode_cbor_map(config_char.last_value.data(), config_char.last_value.size());
-  CHECK(read_entries.size() == 19); // full snapshot, no "type"
+  CHECK(read_entries.size() == 20); // full snapshot, no "type"
   CHECK(find_entry(read_entries, "type") == nullptr);
 
   auto notify_entries = decode_cbor_map(config_char.last_notified_value.data(),
@@ -2767,6 +2834,7 @@ TEST_CASE("BLE: on_disconnect clears state and restarts advertising") {
   CHECK(svc.is_connected() == false);
   CHECK(svc.is_authenticated() == false);
   CHECK(BleServiceTestAccess::export_active(svc) == false);
+  svc.handle_history_end(); // Application-task disconnect cleanup.
   CHECK(BleServiceTestAccess::export_session_id(svc) == 0);
   CHECK(server.start_advertising_count == 1);
 }
@@ -2801,6 +2869,7 @@ TEST_CASE("BLE: handle_history_list sends session list with pagination fields") 
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_list();
 
@@ -2826,6 +2895,7 @@ TEST_CASE("BLE: handle_history_list empty list sends one page with count zero") 
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_list();
 
@@ -2855,6 +2925,7 @@ TEST_CASE("BLE: handle_history_list paginates large session lists") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_list();
 
@@ -2901,6 +2972,7 @@ TEST_CASE("BLE: handle_history_start sends error for non-existent session") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_start(99999);
 
@@ -2922,6 +2994,7 @@ TEST_CASE("BLE: handle_history_start completes an empty session") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_start(10001);
 
@@ -2963,6 +3036,7 @@ TEST_CASE("BLE: handle_history_start streams points and sends done") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_start(10001);
 
@@ -2998,6 +3072,7 @@ TEST_CASE("BLE: history export sends raw route points") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_start(10001);
 
@@ -3028,6 +3103,7 @@ TEST_CASE("BLE: history fill sends raw route points") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_start(10001);
 
@@ -3052,6 +3128,7 @@ TEST_CASE("BLE: handle_history_fill sends error when no active download") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   uint32_t indices[] = {0, 1};
   svc.handle_history_fill(indices, 2);
@@ -3077,8 +3154,9 @@ TEST_CASE("BLE: handle_history_fill retransmits requested points") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
-  BleServiceTestAccess::set_export_active(svc, true);
-  BleServiceTestAccess::set_export_session_id(svc, 10001);
+  default_ble_server.peer_authenticated = true;
+  svc.handle_history_start(10001);
+  history_char.reset();
 
   uint32_t indices[] = {0, 2};
   svc.handle_history_fill(indices, 2);
@@ -3100,6 +3178,7 @@ TEST_CASE("BLE: handle_history_end clears export state and sends ended") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
   BleServiceTestAccess::set_export_active(svc, true);
   BleServiceTestAccess::set_export_session_id(svc, 10042);
 
@@ -3134,6 +3213,7 @@ TEST_CASE("BLE: handle_history_delete sends error for non-existent session") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_delete(99999);
 
@@ -3156,6 +3236,7 @@ TEST_CASE("BLE: handle_history_delete succeeds and sends deleted response") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_delete(10001);
 
@@ -3179,6 +3260,7 @@ TEST_CASE("BLE: handle_history_delete deletes an empty session") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_delete(10001);
 
@@ -3202,6 +3284,7 @@ TEST_CASE("BLE: handle_history_delete sends error when storage delete fails") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.handle_history_delete(10001);
 
@@ -3224,8 +3307,9 @@ TEST_CASE("BLE: handle_history_delete ends active export for deleted session") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
-  BleServiceTestAccess::set_export_active(svc, true);
-  BleServiceTestAccess::set_export_session_id(svc, 10001);
+  default_ble_server.peer_authenticated = true;
+  svc.handle_history_start(10001);
+  history_char.reset();
 
   svc.handle_history_delete(10001);
 
@@ -3248,6 +3332,7 @@ TEST_CASE("BLE: handle_history_delete does not end export for different session"
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
   BleServiceTestAccess::set_export_active(svc, true);
   BleServiceTestAccess::set_export_session_id(svc, 20001);
 
@@ -3264,6 +3349,7 @@ TEST_CASE("BLE: notify_history_error sends error notification") {
   MockBleCharacteristic history_char;
   BleServiceTestAccess::set_history_char(svc, &history_char);
   BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
 
   svc.notify_history_error(BLE_VAL_ERR_SESSION_ACTIVE);
 
@@ -3514,4 +3600,315 @@ TEST_CASE("BLE: wifi preference accepts only booleans and shares the config regi
   const auto len = encode_set_uint(buf, sizeof(buf), "wifi", 1);
   CHECK(BleService::decode_config_write(buf, len, settings).has_invalid_config_values);
   CHECK_FALSE(settings.wifi_enabled);
+}
+
+struct MeasurementHistoryFixture {
+  StorageService storage{*null_cache_ptr, *null_nand_ptr};
+  MockBleServer server;
+  BleService service{nullptr, storage, server};
+  MockBleCharacteristic characteristic;
+  MeasurementHistoryFixture() {
+    storage_spy::reset();
+    history_clock.now = 0;
+    history_clock.on_delay = nullptr;
+    server.peer_authenticated = true;
+    BleServiceTestAccess::set_connected(service, true);
+    BleServiceTestAccess::set_history_char(service, &characteristic);
+    MeasurementLogRecord record{};
+    record.timestamp = 0x123456789LL;
+    record.sensors = make_valid_measures();
+    record.battery_percentage = 72;
+    storage_spy::measurements = {record, record};
+  }
+  ~MeasurementHistoryFixture() {
+    characteristic.notify_returns = true;
+    service.handle_history_end();
+    history_clock.on_delay = nullptr;
+  }
+  auto response() {
+    REQUIRE(characteristic.last_value.size() > 1);
+    REQUIRE(characteristic.last_value[0] == 0);
+    return decode_cbor_map(characteristic.last_value.data() + 1,
+                           characteristic.last_value.size() - 1);
+  }
+};
+
+TEST_CASE_METHOD(MeasurementHistoryFixture,
+                 "Measurement history completes a blocking fixed snapshot with 39-byte records",
+                 "[BLE][logs]") {
+  characteristic.on_notify = [&] {
+    if (characteristic.set_value_count == 1) {
+      storage_spy::measurements.push_back({}); // Outside the snapshot captured before started.
+    }
+  };
+  service.handle_measurement_start(1);
+  REQUIRE(service.export_active());
+  REQUIRE(characteristic.all_values.size() == 3); // started, binary batch, done before return
+  const auto &header = characteristic.all_values[0];
+  auto started = decode_cbor_map(header.data() + 1, header.size() - 1);
+  CHECK(find_entry(started, "total")->uint_val == 2);
+  CHECK(find_entry(started, "pt_size")->uint_val == 39);
+  CHECK(find_entry(started, "version")->uint_val == 1);
+  CHECK(find_entry(started, "kind")->text_val == "measurements");
+  const auto packet = characteristic.all_values[1];
+  REQUIRE(packet.size() == 3 + 2 * 39);
+  CHECK(packet[0] == 1);
+  CHECK(packet[1] == 0);
+  CHECK(packet[2] == 0);
+  const uint8_t timestamp[] = {0x89, 0x67, 0x45, 0x23, 0x01, 0, 0, 0};
+  CHECK(std::equal(std::begin(timestamp), std::end(timestamp), packet.begin() + 3));
+  RoutePoint point{};
+  point.sensors = storage_spy::measurements[0].sensors;
+  point.battery_percentage = 72;
+  uint8_t route[56]{};
+  BleServiceTestAccess::route_point_to_wire(point, route);
+  CHECK(std::equal(route + 25, route + 56, packet.begin() + 11));
+  CHECK(find_entry(response(), "sent")->uint_val == 2);
+  CHECK_FALSE(storage.delete_measurement_log(1));
+  const uint32_t outside = 2;
+  service.handle_history_fill(&outside, 1);
+  CHECK(find_entry(response(), "err")->text_val == "invalid_index");
+  const uint32_t index = 0;
+  const auto before_fill = characteristic.all_values.size();
+  service.handle_history_fill(&index, 1);
+  REQUIRE(characteristic.all_values.size() == before_fill + 2);
+  const auto &filled = characteristic.all_values[before_fill];
+  REQUIRE(filled.size() == 42);
+  CHECK(std::equal(filled.begin(), filled.end(), packet.begin()));
+  CHECK(find_entry(response(), "sent")->uint_val == 1);
+  service.handle_history_fill(nullptr, 0);
+  CHECK(find_entry(response(), "sent")->uint_val == 0);
+  CHECK(service.export_active());
+  service.handle_history_end();
+  CHECK_FALSE(service.export_active());
+  CHECK(storage.delete_measurement_log(1));
+}
+
+TEST_CASE_METHOD(MeasurementHistoryFixture, "Route History retains four-point blocking batches",
+                 "[BLE][history]") {
+  storage_spy::sessions = {{10001, 7, 0}};
+  storage_spy::points.resize(7);
+  service.handle_history_start(10001);
+  REQUIRE(characteristic.all_values.size() == 4); // started, 4 points, 3 points, done
+  const auto &first = characteristic.all_values[1];
+  const auto &last = characteristic.all_values[2];
+  REQUIRE(first.size() == 3 + 4 * 56);
+  REQUIRE(last.size() == 3 + 3 * 56);
+  CHECK(first[0] == 1);
+  CHECK(first[1] == 0);
+  CHECK(last[0] == 1);
+  CHECK(last[1] == 4);
+  CHECK(find_entry(response(), "sent")->uint_val == 7);
+  const uint32_t missing[] = {100, 1};
+  service.handle_history_fill(missing, 2);
+  CHECK(find_entry(response(), "sent")->uint_val ==
+        1); // Existing route fill skips unreadable indices.
+}
+
+TEST_CASE_METHOD(MeasurementHistoryFixture, "History retries backpressure inside the handler",
+                 "[BLE][history]") {
+  characteristic.notify_returns = false;
+  unsigned retries = 0;
+  history_clock.on_delay = [&] {
+    ++retries;
+    characteristic.notify_returns = true;
+  };
+  SECTION("measurement log") { service.handle_measurement_start(1); }
+  SECTION("route") {
+    storage_spy::sessions = {{10001, 1, 0}};
+    storage_spy::points.resize(1);
+    service.handle_history_start(10001);
+  }
+  CHECK(retries == 1);
+  CHECK(history_clock.now == 1);
+  CHECK(find_entry(response(), "type")->text_val == "done");
+  CHECK(service.export_active());
+}
+
+TEST_CASE_METHOD(MeasurementHistoryFixture,
+                 "Measurement listing includes unknown-time logs and cursor exhaustion",
+                 "[BLE][logs]") {
+  storage_spy::measurements[0].timestamp = 0;
+  service.handle_measurement_list(0);
+  auto list = response();
+  CHECK(find_entry(list, "kind")->text_val == "measurements");
+  CHECK(find_entry(list, "next")->uint_val == 1);
+  CborParser parser;
+  CborValue root, logs, entry, value;
+  REQUIRE(cbor_parser_init(characteristic.last_value.data() + 1,
+                           characteristic.last_value.size() - 1, 0, &parser, &root) == CborNoError);
+  REQUIRE(cbor_value_map_find_value(&root, "logs", &logs) == CborNoError);
+  REQUIRE(cbor_value_enter_container(&logs, &entry) == CborNoError);
+  REQUIRE(cbor_value_map_find_value(&entry, "first_ts", &value) == CborNoError);
+  int64_t timestamp = -1;
+  REQUIRE(cbor_value_get_int64(&value, &timestamp) == CborNoError);
+  CHECK(timestamp == 0);
+  REQUIRE(cbor_value_map_find_value(&entry, "boundary", &value) == CborNoError);
+  CHECK(cbor_value_get_type(&value) == CborInvalidType);
+  service.handle_measurement_list(1);
+  CHECK(find_entry(response(), "next")->uint_val == 0);
+}
+
+TEST_CASE_METHOD(MeasurementHistoryFixture,
+                 "Measurement history releases protection on failure disconnect and replacement",
+                 "[BLE][logs]") {
+  SECTION("read failure during initial download") {
+    characteristic.on_notify = [&] {
+      if (characteristic.set_value_count == 1) {
+        storage_spy::measurements.clear();
+      }
+    };
+    service.handle_measurement_start(1);
+    CHECK(find_entry(response(), "err")->text_val == "flash_error");
+  }
+  SECTION("read failure during fill") {
+    service.handle_measurement_start(1);
+    storage_spy::measurements.clear();
+    const uint32_t index = 0;
+    service.handle_history_fill(&index, 1);
+    CHECK(find_entry(response(), "err")->text_val == "flash_error");
+  }
+  SECTION("disconnect during notification retries") {
+    characteristic.notify_returns = false;
+    history_clock.on_delay = [&] { BleServiceTestAccess::on_disconnect(service, 1, 0); };
+    service.handle_measurement_start(1);
+  }
+  SECTION("disconnect between passes") {
+    service.handle_measurement_start(1);
+    REQUIRE(service.export_active());
+    BleServiceTestAccess::on_disconnect(service, 1, 0);
+    service.handle_history_end(); // Application-task disconnect handler.
+  }
+  SECTION("disconnect after a binary notification") {
+    characteristic.on_notify = [&] {
+      if (characteristic.last_value[0] == 1) {
+        BleServiceTestAccess::on_disconnect(service, 1, 0);
+      }
+    };
+    service.handle_measurement_start(1);
+    CHECK(characteristic.all_values.size() == 2); // No done after disconnect.
+  }
+  SECTION("replacement with nonexistent route") {
+    service.handle_measurement_start(1);
+    service.handle_history_start(10001);
+  }
+  CHECK_FALSE(service.export_active());
+  CHECK(storage.delete_measurement_log(1));
+}
+
+TEST_CASE_METHOD(MeasurementHistoryFixture,
+                 "Measurement history checks authentication snapshot setup and writer deletion",
+                 "[BLE][logs]") {
+  SECTION("authentication") {
+    server.peer_authenticated = false;
+    service.handle_measurement_start(1);
+    service.handle_measurement_list(0);
+    service.handle_measurement_delete(1);
+    CHECK(characteristic.all_values.empty());
+    CHECK_FALSE(service.export_active());
+    CHECK(storage_spy::deleted_measurement == 0);
+  }
+  SECTION("sync failure at setup") {
+    storage_spy::snapshot_ok = false;
+    service.handle_measurement_start(1);
+    CHECK_FALSE(service.export_active());
+    CHECK(storage.delete_measurement_log(1));
+  }
+  SECTION("disconnect while sending setup") {
+    characteristic.notify_returns = false;
+    history_clock.on_delay = [&] { BleServiceTestAccess::on_disconnect(service, 1, 0); };
+    service.handle_measurement_start(1);
+    CHECK_FALSE(service.export_active());
+    CHECK(storage.delete_measurement_log(1));
+  }
+  SECTION("explicit exported file deletion") {
+    service.handle_measurement_start(1);
+    service.handle_measurement_delete(1);
+    CHECK_FALSE(service.export_active());
+    CHECK(storage_spy::deleted_measurement == 1);
+  }
+  SECTION("current writer remains undeletable") {
+    storage_spy::measurement_writer = 1;
+    service.handle_measurement_start(1);
+    service.handle_measurement_delete(1);
+    CHECK_FALSE(service.export_active());
+    CHECK(storage_spy::deleted_measurement == 0);
+    CHECK(find_entry(response(), "err")->text_val == "delete_failed");
+  }
+  SECTION("tracking transfer count limit") {
+    storage_spy::sessions = {{10001, 65536, 0}};
+    service.handle_history_start(10001);
+    CHECK_FALSE(service.export_active());
+    CHECK(find_entry(response(), "err")->text_val == "unsupported_export");
+  }
+}
+
+TEST_CASE("BLE measurement History parses kind after fill indices and validates sequence range",
+          "[BLE][logs]") {
+  for (uint64_t sequence : {uint64_t(1), uint64_t(UINT32_MAX), uint64_t(UINT32_MAX) + 1}) {
+    uint8_t buf[128]{};
+    CborEncoder encoder, map, array;
+    cbor_encoder_init(&encoder, buf, sizeof(buf), 0);
+    cbor_encoder_create_map(&encoder, &map, 4);
+    cbor_encode_text_stringz(&map, "pts");
+    cbor_encoder_create_array(&map, &array, 1);
+    cbor_encode_uint(&array, 0);
+    cbor_encoder_close_container(&map, &array);
+    cbor_encode_text_stringz(&map, "kind");
+    cbor_encode_text_stringz(&map, "measurements");
+    cbor_encode_text_stringz(&map, "op");
+    cbor_encode_text_stringz(&map, "fill");
+    cbor_encode_text_stringz(&map, "after");
+    cbor_encode_uint(&map, sequence);
+    cbor_encoder_close_container(&encoder, &map);
+    const auto decoded =
+        BleService::decode_history_write(buf, cbor_encoder_get_buffer_size(&encoder, buf));
+    if (sequence > UINT32_MAX)
+      CHECK(decoded.op == BleHistoryOp::Invalid);
+    else {
+      CHECK(decoded.op == BleHistoryOp::Fill);
+      CHECK(decoded.measurement_log);
+      CHECK(decoded.after == sequence);
+      CHECK(decoded.point_count == 1);
+    }
+  }
+}
+
+TEST_CASE("BLE logging Config uses a boolean preference without a capability field",
+          "[BLE][logs]") {
+  StorageService storage(*null_cache_ptr, *null_nand_ptr);
+  BleService service(nullptr, storage, default_ble_server);
+  GoSettings settings;
+  uint8_t buf[512]{};
+  auto size = BleServiceTestAccess::encode_config(service, buf, sizeof(buf), settings);
+  auto fields = decode_cbor_map(buf, size);
+  REQUIRE(find_entry(fields, "log_m") != nullptr);
+  CHECK_FALSE(find_entry(fields, "log_m")->bool_val);
+  CHECK(find_entry(fields, "log_v") == nullptr);
+  auto enabled = settings;
+  enabled.log_measurements = true;
+  size = BleServiceTestAccess::encode_config_delta(service, buf, sizeof(buf), settings, enabled);
+  fields = decode_cbor_map(buf, size);
+  CHECK(find_entry(fields, "log_m")->bool_val);
+  CHECK(find_entry(fields, "log_v") == nullptr);
+  CHECK(fields.size() == 2); // type + preference
+  for (bool value : {true, false}) {
+    CborEncoder encoder, map;
+    cbor_encoder_init(&encoder, buf, sizeof(buf), 0);
+    cbor_encoder_create_map(&encoder, &map, 2);
+    cbor_encode_text_stringz(&map, "op");
+    cbor_encode_text_stringz(&map, "set");
+    cbor_encode_text_stringz(&map, "log_m");
+    cbor_encode_boolean(&map, value);
+    cbor_encoder_close_container(&encoder, &map);
+    auto result =
+        BleService::decode_config_write(buf, cbor_encoder_get_buffer_size(&encoder, buf), settings);
+    CHECK_FALSE(result.has_invalid_config_values);
+    CHECK_FALSE(result.has_unknown_keys);
+    CHECK(settings.log_measurements == value);
+    CHECK(result.requested_fields == static_cast<uint32_t>(GoConfigField::LogMeasurements));
+  }
+  size = encode_set_text(buf, sizeof(buf), "log_m", "true");
+  CHECK(BleService::decode_config_write(buf, size, settings).has_invalid_config_values);
+  CHECK_FALSE(settings.log_measurements);
 }

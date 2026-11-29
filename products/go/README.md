@@ -44,6 +44,8 @@ and [USB command service](docs/serial_command_service.md), available before onbo
 - [Architecture](ARCHITECTURE.md) — system structure, boot, tasks, and data flow;
   start here before reading the detailed topic docs
 - [Feature Overview](feature_overview.md) — product-facing behavior
+- [Storage Service](docs/storage_service.md) — chart cache, routes, and persistent
+  measurement logs
 - [Hardware Initialization](docs/hardware_init.md) and
   [board configuration](main/board_config.h) — board selection, wiring, and boot sequencing
 - [BLE Client Reference](go_ble_client.md) — discovery, pairing, GATT, payloads,

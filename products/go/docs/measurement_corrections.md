@@ -194,14 +194,14 @@ records.
 | Back LED indicator | Selected field | AQI uses corrected PM2.5; CO2 uses the unchanged CO2 reading |
 | AirGradient cloud POST | Raw | Cloud receives the authoritative sensor snapshot |
 | RTC measurement cache | Raw | Preserves chart samples without a correction version |
-| Persistent route storage | Raw | Preserves route points without a correction version |
+| Persistent routes and measurement logs | Raw | Preserves stored readings without a correction version |
 | BLE Measures | Raw | Clients choose whether to apply the correction settings |
-| BLE History | Raw | Exports raw route-point copies for client-side policy |
+| BLE History | Raw | Exports route and measurement records for client-side policy |
 | SGP41 temperature/humidity compensation | Raw | Compensation is independent of presentation correction |
 | Sensor health and recovery logic | Raw | User correction cannot affect hardware diagnostics |
 | RTC display snapshot | Corrected presentation | Seeds only the wake display view and never authoritative cloud or storage state |
 
-See [Storage Service](storage_service.md#data-tiers) for cache and route
+See [Storage Service](storage_service.md#data-tiers) for cache, route, and log
 ownership. Raw BLE history export is verified in
 [`go_ble.tests.cpp`](../tests/go_ble.tests.cpp).
 
@@ -209,8 +209,8 @@ ownership. Raw BLE history export is verified in
 
 The locked Timer-wake path loads persisted `GoSettings` before sensor
 measurement and does not construct the cloud service or orchestrator. It keeps
-the one-shot measurement raw for the RTC measurement cache, without route recording,
-then `build_fast_path_display()` applies the shared transform with the effective
+the one-shot measurement raw for the RTC cache and optional persistent log,
+without route recording. Then `build_fast_path_display()` applies the shared transform with the effective
 Go corrections to a copy for the e-paper frame. Temperature and humidity bypass corrections only with an Idle interval of at
 least five minutes under the sleep policy, including chart history. PM2.5 keeps
 its configured correction.

@@ -1353,3 +1353,555 @@ TEST_CASE("Cache: latest raw measurement handles wraparound and empty history",
   svc.clear_cache();
   CHECK_FALSE(svc.read_latest_cached_measurement(latest));
 }
+
+TEST_CASE("Measurement logs continue across sleep and retain ordering without UTC",
+          "[Storage][logs]") {
+  TempDir dir;
+  FakeNandStorage nand(dir.path);
+  StubPayloadCacheStorage backing;
+  PayloadCache cache(backing, 16);
+  StorageService storage(cache, nand);
+  StorageTestSeam seam{};
+  seam.free_kb = 8192;
+  storage.set_test_seam(&seam);
+  REQUIRE(storage.init());
+  s_fake_rtos.set(0);
+  MeasurementLogRecord record{};
+  record.timestamp = 42;
+  record.sensors = make_valid_entry(10);
+  REQUIRE(storage.append_measurement(record));
+  const auto first = storage.current_measurement_log();
+  CHECK(first != 0);
+  CHECK(seam.fsync_count == 2); // header, first append
+  REQUIRE(storage.append_measurement(record));
+  CHECK(seam.fsync_count == 2);
+  s_fake_rtos.advance(CONFIG_TRACKING_FSYNC_INTERVAL_MS);
+  REQUIRE(storage.append_measurement(record));
+  CHECK(seam.fsync_count == 3);
+  REQUIRE(storage.close_measurements());
+  REQUIRE(storage.resume_measurements(first));
+  REQUIRE(storage.append_measurement(record));
+  REQUIRE(storage.close_measurements());
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(first, info));
+  CHECK(info.count == 4);
+  CHECK(info.first_timestamp == 0);
+  MeasurementLogRecord loaded{};
+  REQUIRE(storage.read_measurement(first, 3, loaded));
+  CHECK(loaded.sensors.pm_a.pm_25 == record.sensors.pm_a.pm_25);
+  CHECK(storage.cached_count() == 0); // persistent logs never populate charts
+  storage.finish_measurements();
+  REQUIRE(storage.append_measurement(record));
+  REQUIRE(storage.close_measurements());
+  REQUIRE(storage.next_measurement_log(first, info));
+  CHECK(info.sequence > first);
+  REQUIRE(storage.clear_measurements());
+  REQUIRE(storage.append_measurement(record));
+  CHECK(storage.current_measurement_log() > info.sequence);
+  REQUIRE(storage.close_measurements());
+}
+
+TEST_CASE("Measurement logs rotate by count and repair torn tails", "[Storage][logs]") {
+  TempDir dir;
+  FakeNandStorage nand(dir.path);
+  StubPayloadCacheStorage backing;
+  PayloadCache cache(backing, 16);
+  StorageService storage(cache, nand);
+  StorageTestSeam seam{};
+  seam.free_kb = 8192;
+  storage.set_test_seam(&seam);
+  REQUIRE(storage.init());
+  MeasurementLogRecord record{};
+  record.timestamp = 1737000000;
+  for (uint32_t i = 0; i < StorageService::LOG_RECORD_LIMIT; ++i)
+    REQUIRE(storage.append_measurement(record));
+  const auto first = storage.current_measurement_log();
+  REQUIRE(storage.append_measurement(record));
+  const auto second = storage.current_measurement_log();
+  REQUIRE(second > first);
+  REQUIRE(storage.close_measurements());
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(second, info));
+  CHECK(info.count == 1);
+  char filename[64];
+  snprintf(filename, sizeof(filename), "measures/log_%010u.bin", second);
+  FILE *file = fopen((dir / filename).c_str(), "ab");
+  REQUIRE(file != nullptr);
+  REQUIRE(fwrite("torn", 4, 1, file) == 1);
+  REQUIRE(fclose(file) == 0);
+  REQUIRE(storage.resume_measurements(second));
+  record.timestamp += 1;
+  REQUIRE(storage.append_measurement(record));
+  REQUIRE(storage.close_measurements());
+  REQUIRE(storage.measurement_log_info(second, info));
+  CHECK(info.count == 2);
+  CHECK(info.last_timestamp == record.timestamp);
+}
+
+TEST_CASE("Measurement exports protect a fixed snapshot and rolling never deletes tracking",
+          "[Storage][logs]") {
+  TempDir dir;
+  FakeNandStorage nand(dir.path);
+  StubPayloadCacheStorage backing;
+  PayloadCache cache(backing, 16);
+  StorageService storage(cache, nand);
+  StorageTestSeam seam{};
+  seam.free_kb = 8192;
+  storage.set_test_seam(&seam);
+  REQUIRE(storage.init());
+  REQUIRE(storage.create_route(10001));
+  REQUIRE(storage.end_route());
+  REQUIRE(storage.append_measurement({}));
+  const auto first = storage.current_measurement_log();
+  MeasurementLogInfo snapshot{};
+  REQUIRE(storage.protect_measurement_log(first, snapshot));
+  REQUIRE(snapshot.count == 1);
+  REQUIRE(storage.append_measurement({}));
+  CHECK(snapshot.count == 1);
+  storage.finish_measurements();
+  REQUIRE_FALSE(storage.delete_measurement_log(first));
+  REQUIRE(storage.append_measurement({}));
+  const auto second = storage.current_measurement_log();
+  storage.finish_measurements();
+  seam.free_kb = StorageService::STORAGE_RESERVE_KB;
+  CHECK_FALSE(storage.append_measurement({}));
+  MeasurementLogInfo info{};
+  CHECK(storage.measurement_log_info(first, info));
+  CHECK_FALSE(storage.measurement_log_info(second, info));
+  CHECK(storage.route_file_exists(10001));
+  storage.release_measurement_log();
+  REQUIRE(storage.delete_measurement_log(first));
+}
+
+TEST_CASE("Measurement log sync failure is reported and file is still closed", "[Storage][logs]") {
+  TempDir dir;
+  FakeNandStorage nand(dir.path);
+  StubPayloadCacheStorage backing;
+  PayloadCache cache(backing, 16);
+  StorageService storage(cache, nand);
+  StorageTestSeam seam{};
+  seam.free_kb = 8192;
+  storage.set_test_seam(&seam);
+  REQUIRE(storage.init());
+  REQUIRE(storage.append_measurement({}));
+  const auto id = storage.current_measurement_log();
+  seam.fsync_return = -1;
+  CHECK_FALSE(storage.close_measurements());
+  seam.fsync_return = 0;
+  REQUIRE(storage.resume_measurements(id));
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+}
+
+struct LogFixture {
+  TempDir dir;
+  FakeNandStorage nand{dir.path};
+  StubPayloadCacheStorage backing;
+  PayloadCache cache{backing, 16};
+  StorageService storage{cache, nand};
+  StorageTestSeam seam{};
+  LogFixture() {
+    seam.free_kb = 8192;
+    storage.set_test_seam(&seam);
+    REQUIRE(storage.init());
+    s_fake_rtos.set(0);
+  }
+  ~LogFixture() { storage.close_measurements(); }
+};
+
+TEST_CASE_METHOD(LogFixture, "Logging repairs a failed partial append before retry",
+                 "[Storage][logs]") {
+  MeasurementLogRecord record{};
+  record.timestamp = 1737000000;
+  record.sensors = make_valid_entry(20);
+  REQUIRE(storage.append_measurement(record));
+  const auto sequence = storage.current_measurement_log();
+  seam.write_bytes = 13;
+  CHECK_FALSE(storage.append_measurement(record));
+  seam.write_bytes = -1;
+  record.timestamp++;
+  REQUIRE(storage.append_measurement(record));
+  REQUIRE(storage.close_measurements());
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(sequence, info));
+  CHECK(info.count == 2);
+  CHECK(info.last_timestamp == record.timestamp);
+  MeasurementLogRecord loaded{};
+  REQUIRE(storage.read_measurement(sequence, 1, loaded));
+  CHECK(loaded.sensors.temp_hum_a.temperature == record.sensors.temp_hum_a.temperature);
+}
+
+TEST_CASE_METHOD(LogFixture, "Logging recovers damaged counters without replacing existing logs",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  // Even an unreadable log reserves its filename during recovery.
+  const auto unreadable = dir / "measures/log_0000000020.bin";
+  FILE *file = fopen(unreadable.c_str(), "wb");
+  REQUIRE(file != nullptr);
+  REQUIRE(fclose(file) == 0);
+  const auto counter_path = dir / "measures/sequence.bin";
+  SECTION("missing counter") { REQUIRE(std::filesystem::remove(counter_path)); }
+  SECTION("corrupt counter") {
+    const uint32_t counter[2] = {7, 7};
+    file = fopen(counter_path.c_str(), "wb");
+    REQUIRE(file != nullptr);
+    REQUIRE(fwrite(counter, sizeof(counter), 1, file) == 1);
+    REQUIRE(fclose(file) == 0);
+  }
+  SECTION("truncated counter") { std::filesystem::resize_file(counter_path, 3); }
+  REQUIRE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() == 21);
+  CHECK(std::filesystem::file_size(unreadable) == 0);
+  MeasurementLogRecord record{};
+  REQUIRE(storage.read_measurement(1, 0, record));
+  REQUIRE(storage.finish_measurements());
+  REQUIRE(storage.clear_measurements());
+  REQUIRE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() == 22);
+}
+
+TEST_CASE_METHOD(LogFixture, "Logging does not wrap exhausted identifiers", "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  const uint32_t counter[2] = {UINT32_MAX, 0};
+  FILE *file = fopen((dir / "measures/sequence.bin").c_str(), "wb");
+  REQUIRE(file != nullptr);
+  REQUIRE(fwrite(counter, sizeof(counter), 1, file) == 1);
+  REQUIRE(fclose(file) == 0);
+  CHECK_FALSE(storage.append_measurement({}));
+  MeasurementLogInfo info{};
+  REQUIRE(storage.next_measurement_log(0, info));
+  CHECK(info.sequence == 1);
+  CHECK_FALSE(storage.next_measurement_log(1, info));
+}
+
+TEST_CASE_METHOD(LogFixture,
+                 "Logging recovers after Clear Data removes logs with a damaged counter",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  std::filesystem::resize_file(dir / "measures/sequence.bin", 0);
+  REQUIRE(storage.clear_measurements());
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(storage.current_measurement_log(), info));
+  CHECK(info.count == 1);
+}
+
+TEST_CASE_METHOD(LogFixture, "Logging starts a successor for a missing or invalid retained file",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  const auto path = dir / "measures/log_0000000001.bin";
+  bool missing = false;
+  SECTION("missing") {
+    missing = true;
+    REQUIRE(std::filesystem::remove(path));
+  }
+  SECTION("short header") { std::filesystem::resize_file(path, 3); }
+  SECTION("invalid header") {
+    FILE *file = fopen(path.c_str(), "r+b");
+    REQUIRE(file != nullptr);
+    REQUIRE(fputc(0, file) != EOF);
+    REQUIRE(fclose(file) == 0);
+  }
+  REQUIRE(storage.resume_measurements(1));
+  CHECK(storage.current_measurement_log() == 0);
+  REQUIRE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() == 2);
+  CHECK(std::filesystem::exists(path) == !missing);
+}
+
+TEST_CASE_METHOD(LogFixture, "Logging retries file access failures without allocating another ID",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  auto path = dir / "measures/log_0000000001.bin";
+  bool counter = false;
+  SECTION("log access") {}
+  SECTION("counter access") {
+    REQUIRE(storage.finish_measurements());
+    path = dir / "measures/sequence.bin";
+    counter = true;
+  }
+  const auto saved = dir / "saved.bin";
+  std::filesystem::rename(path, saved);
+  REQUIRE(std::filesystem::create_directory(path));
+  CHECK_FALSE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() == (counter ? 0 : 1));
+  REQUIRE(std::filesystem::remove(path));
+  std::filesystem::rename(saved, path);
+  REQUIRE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() == (counter ? 2 : 1));
+}
+
+TEST_CASE_METHOD(LogFixture, "Old log headers remain readable without reason metadata",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  FILE *file = fopen((dir / "measures/log_0000000001.bin").c_str(), "r+b");
+  REQUIRE(file != nullptr);
+  const uint32_t old_reason = 4;
+  REQUIRE(fseek(file, 16, SEEK_SET) == 0);
+  REQUIRE(fwrite(&old_reason, sizeof(old_reason), 1, file) == 1);
+  REQUIRE(fclose(file) == 0);
+  REQUIRE(storage.resume_measurements(1));
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(1, info));
+  CHECK(info.count == 2);
+}
+
+TEST_CASE_METHOD(LogFixture, "Finishing a log creates no file until append", "[Storage][logs]") {
+  REQUIRE(storage.finish_measurements());
+  MeasurementLogInfo info{};
+  CHECK_FALSE(storage.next_measurement_log(0, info));
+  REQUIRE(storage.append_measurement({}));
+  const auto first = storage.current_measurement_log();
+  REQUIRE(storage.finish_measurements());
+  CHECK(storage.current_measurement_log() == 0);
+  REQUIRE(storage.next_measurement_log(0, info));
+  CHECK(info.sequence == first);
+  CHECK_FALSE(storage.next_measurement_log(first, info));
+  REQUIRE(storage.append_measurement({}));
+  CHECK(storage.current_measurement_log() > first);
+}
+
+TEST_CASE_METHOD(LogFixture, "Rolling deletes oldest eligible log and preserves export",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  MeasurementLogInfo snapshot{};
+  REQUIRE(storage.protect_measurement_log(1, snapshot));
+  REQUIRE(storage.finish_measurements());
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  REQUIRE(storage.append_measurement({}));
+  CHECK_FALSE(storage.delete_measurement_log(3));
+  seam.free_kb = StorageService::STORAGE_RESERVE_KB;
+  seam.reclaimed_kb = 10;
+  REQUIRE(storage.append_measurement({}));
+  CHECK(seam.deleted_logs == 1);
+  MeasurementLogInfo info{};
+  CHECK(storage.measurement_log_info(1, info));
+  CHECK_FALSE(storage.measurement_log_info(2, info));
+  CHECK(storage.measurement_log_info(3, info));
+  CHECK(storage.current_measurement_log() == 4);
+  storage.release_measurement_log();
+}
+
+TEST_CASE_METHOD(LogFixture, "Export snapshot requires sync and retry preserves append budget",
+                 "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  s_fake_rtos.advance(CONFIG_TRACKING_FSYNC_INTERVAL_MS);
+  seam.fsync_return = -1;
+  CHECK_FALSE(storage.append_measurement({}));
+  MeasurementLogInfo snapshot{};
+  CHECK_FALSE(storage.protect_measurement_log(1, snapshot));
+  const int syncs = seam.fsync_count;
+  seam.fsync_return = 0;
+  REQUIRE(storage.append_measurement({}));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.protect_measurement_log(1, snapshot));
+  CHECK(snapshot.count == 3);
+  storage.release_measurement_log();
+}
+
+TEST_CASE_METHOD(LogFixture, "Closed log exports require no writes or sync", "[Storage][logs]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  MeasurementLogInfo snapshot{};
+  const int syncs = seam.fsync_count;
+  seam.fsync_return = -1;
+  REQUIRE(storage.protect_measurement_log(1, snapshot));
+  CHECK(seam.fsync_count == syncs);
+  CHECK(snapshot.count == 1);
+  CHECK_FALSE(storage.delete_measurement_log(1));
+  storage.release_measurement_log();
+  CHECK(storage.delete_measurement_log(1));
+}
+
+TEST_CASE_METHOD(LogFixture, "Capacity reporting shares total and free space results",
+                 "[Storage][space]") {
+  const uint32_t total = storage.total_capacity_kb();
+  REQUIRE(total > 8192);
+  CHECK(storage.used_kb() == total - 8192);
+  seam.free_kb = 0;
+  CHECK(storage.total_capacity_kb() == total);
+  CHECK(storage.used_kb() == total);
+  seam.space_query_ok = false;
+  CHECK(storage.total_capacity_kb() == 0);
+  CHECK(storage.used_kb() == 0);
+}
+
+TEST_CASE_METHOD(LogFixture, "Capacity query failures do not reclaim logs", "[Storage][space]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  seam.free_kb = 0;
+  seam.reclaimed_kb = 10;
+  seam.space_query_ok = false;
+  CHECK_FALSE(storage.append_measurement({}));
+  CHECK(seam.deleted_logs == 0);
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(1, info));
+  REQUIRE(storage.measurement_log_info(2, info));
+  seam.space_query_ok = true;
+  REQUIRE(storage.append_measurement({}));
+  CHECK(seam.deleted_logs == 1);
+  CHECK_FALSE(storage.measurement_log_info(1, info));
+  REQUIRE(storage.measurement_log_info(2, info));
+}
+
+TEST_CASE("Capacity reporting returns zero for unmounted or unavailable filesystems",
+          "[Storage][space]") {
+  TempDir dir;
+  MockNandStorage nand;
+  StubPayloadCacheStorage backing;
+  PayloadCache cache(backing, 16);
+  StorageService storage(cache, nand);
+  SECTION("unmounted") {
+    ALLOW_CALL(nand, is_mounted()).RETURN(false);
+    FORBID_CALL(nand, mount_path());
+    CHECK(storage.total_capacity_kb() == 0);
+    CHECK(storage.used_kb() == 0);
+  }
+  SECTION("filesystem query fails") {
+    const auto missing = dir / "missing";
+    ALLOW_CALL(nand, is_mounted()).RETURN(true);
+    ALLOW_CALL(nand, mount_path()).LR_RETURN(missing.c_str());
+    CHECK(storage.total_capacity_kb() == 0);
+    CHECK(storage.used_kb() == 0);
+  }
+}
+
+TEST_CASE_METHOD(LogFixture, "Route writer rejects measurement writes and survives log cleanup",
+                 "[Storage][writer]") {
+  REQUIRE(storage.append_measurement({}));
+  const auto sequence = storage.current_measurement_log();
+  REQUIRE(storage.close_measurements());
+  REQUIRE(storage.create_route(12345));
+  REQUIRE(storage.append_route_point(make_route_point(1)));
+  const int syncs = seam.fsync_count;
+  CHECK_FALSE(storage.append_measurement({}));
+  CHECK_FALSE(storage.resume_measurements(sequence));
+  REQUIRE(storage.sync_measurements());
+  REQUIRE(storage.close_measurements());
+  CHECK(seam.fsync_count == syncs);
+  CHECK(storage.current_route_session_id() == 12345);
+  CHECK(storage.current_route_point_count() == 1);
+
+  // A closed measurement log can be exported while a route owns the writer.
+  seam.fsync_return = -1;
+  MeasurementLogInfo snapshot{};
+  REQUIRE(storage.protect_measurement_log(sequence, snapshot));
+  CHECK(snapshot.count == 1);
+  CHECK(seam.fsync_count == syncs);
+  storage.release_measurement_log();
+  seam.fsync_return = 0;
+  REQUIRE(storage.finish_measurements());
+  REQUIRE(storage.clear_measurements());
+  CHECK(storage.is_route_active());
+  REQUIRE(storage.append_route_point(make_route_point(2)));
+  REQUIRE(storage.end_route());
+  CHECK(storage.get_session_point_count(12345) == 2);
+}
+
+TEST_CASE_METHOD(LogFixture, "Log writer rejects route writes and survives route cleanup",
+                 "[Storage][writer]") {
+  REQUIRE(storage.create_route(12345));
+  REQUIRE(storage.end_route());
+  REQUIRE(storage.append_measurement({}));
+  const auto sequence = storage.current_measurement_log();
+  const int syncs = seam.fsync_count;
+  CHECK_FALSE(storage.is_route_active());
+  CHECK_FALSE(storage.create_route(23456));
+  CHECK_FALSE(storage.resume_route(12345));
+  CHECK_FALSE(storage.append_route_point(make_route_point(1)));
+  REQUIRE(storage.end_route());
+  REQUIRE(storage.clear_routes());
+  CHECK(seam.fsync_count == syncs);
+  CHECK(storage.current_route_session_id() == 0);
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(sequence, info));
+  CHECK(info.count == 2);
+  CHECK_FALSE(storage.route_file_exists(12345));
+  CHECK_FALSE(storage.route_file_exists(23456));
+}
+
+TEST_CASE_METHOD(LogFixture, "Switching writers resets the first-append sync deadline",
+                 "[Storage][writer]") {
+  s_fake_rtos.set(1000);
+  REQUIRE(storage.append_measurement({}));
+  const auto sequence = storage.current_measurement_log();
+  int syncs = seam.fsync_count;
+  REQUIRE(storage.append_measurement({}));
+  CHECK(seam.fsync_count == syncs);
+  REQUIRE(storage.close_measurements());
+
+  REQUIRE(storage.create_route(12345));
+  syncs = seam.fsync_count;
+  REQUIRE(storage.append_route_point(make_route_point(1)));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.append_route_point(make_route_point(2)));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.end_route());
+
+  REQUIRE(storage.resume_measurements(sequence));
+  syncs = seam.fsync_count;
+  REQUIRE(storage.append_measurement({}));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.append_measurement({}));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.close_measurements());
+
+  REQUIRE(storage.resume_route(12345));
+  syncs = seam.fsync_count;
+  REQUIRE(storage.append_route_point(make_route_point(3)));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.end_route());
+  CHECK(storage.get_session_point_count(12345) == 3);
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(sequence, info));
+  CHECK(info.count == 4);
+}
+
+TEST_CASE_METHOD(LogFixture, "Failed close releases the writer for the other record type",
+                 "[Storage][writer]") {
+  SECTION("measurement close fails") {
+    REQUIRE(storage.append_measurement({}));
+    seam.fsync_return = -1;
+    CHECK_FALSE(storage.close_measurements());
+    seam.fsync_return = 0;
+    REQUIRE(storage.create_route(12345));
+    REQUIRE(storage.append_route_point(make_route_point(1)));
+    REQUIRE(storage.end_route());
+    CHECK(storage.get_session_point_count(12345) == 1);
+  }
+  SECTION("route close fails") {
+    REQUIRE(storage.create_route(12345));
+    REQUIRE(storage.append_route_point(make_route_point(1)));
+    seam.fsync_return = -1;
+    CHECK_FALSE(storage.end_route());
+    seam.fsync_return = 0;
+    REQUIRE(storage.append_measurement({}));
+    REQUIRE(storage.close_measurements());
+    MeasurementLogInfo info{};
+    REQUIRE(storage.measurement_log_info(storage.current_measurement_log(), info));
+    CHECK(info.count == 1);
+  }
+}
+
+TEST_CASE_METHOD(LogFixture, "Zero cannot identify a route writer", "[Storage][writer]") {
+  CHECK_FALSE(storage.create_route(0));
+  CHECK_FALSE(storage.resume_route(0));
+  CHECK_FALSE(storage.is_route_active());
+  CHECK_FALSE(storage.route_file_exists(0));
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+}

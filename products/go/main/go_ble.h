@@ -124,6 +124,8 @@ enum class BleHistoryOp : uint8_t {
 
 /// Result of decoding a History characteristic write.
 struct BleHistoryDecodeResult {
+  bool measurement_log = false;
+  uint32_t after = 0;
   BleHistoryOp op = BleHistoryOp::Invalid;
   uint32_t session_id = 0; ///< Valid when op == Start or Delete
 
@@ -275,10 +277,24 @@ public:
   /// before delegating to handle_history_* methods.
   void notify_history_error(const char *err);
 
+  /// Send the next readable measurement log after the supplied sequence.
+  /// Pass 0 for the first page; an empty page marks the end of the list.
+  void handle_measurement_list(uint32_t after);
+
+  /// Protect a log and stream its fixed record snapshot before returning.
+  /// Sends "started", binary batches, then "done". Retains the snapshot for
+  /// fill requests until end, replacement, disconnect cleanup, or failure.
+  void handle_measurement_start(uint32_t sequence);
+
+  /// End any export of the requested log and delete it, unless it is the writer.
+  /// Sends "deleted" on success or "error" when storage refuses deletion.
+  void handle_measurement_delete(uint32_t sequence);
+
   // --- State queries ---
 
   bool is_initialized() const;
   bool set_connectable(bool allowed);
+
   bool export_active() const { return _export_active.load(); }
   /// True while a GAP link exists (not necessarily usable).
   bool is_connected() const;
@@ -355,6 +371,12 @@ private:
   uint32_t _export_session_id = 0;
   std::atomic<bool> _export_active{false};
 
+  bool _export_measurements = false;
+  uint32_t _export_total = 0; ///< Fixed snapshot bound for measurement fill requests.
+  void begin_export(uint32_t id, uint32_t count, bool measurements);
+  void send_history_done(uint32_t sent);
+  void release_export();
+
   // --- Internal helpers ---
 
   void on_connect(uint16_t conn_handle);
@@ -390,11 +412,14 @@ private:
   bool send_history_cbor(const uint8_t *cbor_data, size_t cbor_len);
 
   /// Send a binary data chunk on the History characteristic (tag 0x01).
-  /// Retries with backpressure if the TX buffer is full.
+  /// Retries with backpressure until accepted or the authenticated link is lost.
   bool send_history_binary(uint16_t first_point_index, const uint8_t *data, size_t data_len);
 
-  /// Convert a RoutePoint to the 55-byte RoutePointWire binary format.
+  /// Convert a RoutePoint to the 56-byte RoutePointWire binary format.
   static void route_point_to_wire(const struct RoutePoint &point, uint8_t *out);
+  static void measurement_to_wire(const struct MeasurementLogRecord &record, uint8_t *out);
+  static void history_sensors_to_wire(const MeasuresAGo &sensors, float battery_percentage,
+                                      uint8_t *out);
 
   /// Map BmsChargingState to CBOR text value.
   static const char *charging_state_to_str(BmsChargingState state);

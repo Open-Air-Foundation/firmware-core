@@ -53,8 +53,8 @@ See [`go_local_api.h`](../main/go_local_api.h) for full signatures and
 
 ### Availability and Discovery
 
-Local Server is controlled through **Settings → Operations → Home Assistant**,
-visible when Wi-Fi is enabled, even if disconnected. It defaults to Off and its
+Local Server is controlled through **Menu → Wi-Fi → Home Assistant**,
+including while Wi-Fi is off or disconnected. It defaults to Off and its
 preference persists across restarts and tracking sessions.
 
 When enabled, the local API and discovery run only while Wi-Fi owns services and
@@ -131,11 +131,20 @@ objects from the same subset. Device behavior fields are:
 | `pinnedChart` | `none`, `pm25`, `co2`, `temperature`, `humidity`, `tvoc`, `nox`, `pressure`, `altitude` | Select the Home chart; default `pm25` |
 | `idleInterval` | Integer 1 .. 3600 | Measurement interval in seconds while Idle; default 300 |
 | `trackingInterval` | Integer 1 .. 3600 | Measurement interval in seconds while Recording or Paused; default 10 |
+| `logMeasurements` | Boolean | Saved raw Idle measurement logging preference; default `false` |
 | `gpsMode` | `off`, `tracking`, `always` | Disable GPS, run it only while tracking, or keep it active |
 | `backLedIndicator` | `aqi`, `co2` | Select the back LED indicator; default `aqi` |
 | `backLedBrightness` | Integer 0 .. 3 | Set back LED brightness: off, dim, mid, or bright |
 | `touchLedIntensity` | Integer 0 .. 2 | V1 only: set touch LED intensity to off, dim, or bright |
 | `buzzerEnabled` | Boolean | Enable or disable buzzer playback |
+
+PUT `{"logMeasurements":true}` enables logging for scheduled Idle measurements.
+Recording and Paused suspend it without changing the saved value. Disabling it
+preserves existing files. This is the same preference as the device's Log
+Measurement setting and BLE `log_m`; HTTP exposes configuration only, with
+downloads through [BLE History](../go_ble_client.md#8-history-characteristic).
+Non-boolean values return `400 invalid_value` with field `logMeasurements`.
+The normal configuration authority and asynchronous persistence rules apply.
 
 PUT `{"backLedIndicator":"co2"}` changes the indicator without changing brightness.
 Invalid names or types return `400 invalid_value` with field `backLedIndicator`.
@@ -214,7 +223,7 @@ current access and source gates pass.
 `202 Accepted` means only that the validated update was admitted. The
 orchestrator rechecks source policy, merges against the last active settings,
 validates the complete candidate, persists and commits it, applies changed
-timing, GPS, LED, and buzzer settings, and publishes new snapshots. CO2 ABC and
+timing, logging, GPS, LED, and buzzer settings, and publishes new snapshots. CO2 ABC and
 gas learning changes are requested asynchronously from the sensor task. A later
 source-policy change, persistence failure, queue clear, or superseding writer
 can prevent GET from converging. Sensor-application failure does not roll back

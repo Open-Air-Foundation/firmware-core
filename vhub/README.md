@@ -158,6 +158,19 @@ and tester-environment bookkeeping that does not affect the scenario.
 | Restore recorded settings and remove only test-created data. | Implicit cleanup or deleting unrelated data. |
 | Link exact tool procedures and keep acceptance criteria in the case. | Making QA inspect firmware source to determine a pass. |
 
+### Keep Generic Cases Representative
+
+Do not append every new setting to factory-reset, Clear Data, restart, or other
+generic cases. Keep a small representative set that proves the case's physical
+outcome. Per-setting defaults, persistence, and reset semantics belong in
+developer tests; missing automation is a developer follow-up, not a reason to
+expand a manual checklist.
+
+Add a manual check only when the setting introduces a distinct physical behavior
+or interaction that existing cases do not cover. A setting may be needed to
+prepare a scenario and must then be recorded and restored, but that alone does
+not justify adding it to the case's pass criteria.
+
 ### Setup, Steps, and Cleanup
 
 `setup` answers “What does this case specifically require?” Examples include a

@@ -290,7 +290,7 @@ tasks, no input handling. Returns a `FastPathResult` for testability.
 | GPS | If inactive, probe at 9600 baud and request Idle-interval sleep. Active Always On GPS remains running. This overlaps PM warmup. |
 | Gas | Start SGP41 conditioning, use timer-only light sleep, discard the first raw sample, wait 500 ms, retain the second, then turn the heater off. |
 | Measure | Wait out any remaining cold PM warmup, then read PM and other sensors once. No PM discard reads run during fast-path warmup. |
-| Store and display | Sleep PM early if a long sleep is expected; cache measurements without route points, poll battery, and paint the dashboard. |
+| Store and display | Sleep PM early if a long sleep is expected; cache measurements, poll battery, append/close the measurement log when enabled, and paint the dashboard. No route points are written. |
 | BLE during display | If deep sleep is expected with no saved network found, latched button, or shutdown request, broadcast raw measurements during refresh, then stop and deinitialize BLE. See [broadcast lifecycle](ble_service.md#sleep-cycle-broadcast-lifecycle). |
 | Decide | If sleep is planned and the early GPS request failed, retry it. Recalculate remaining sleep afterward, then check the latched button and return Sleep or Promote. Thermal Shutdown returns before this step. |
 
@@ -300,9 +300,10 @@ skips only the PM wait, not gas conditioning. Any remaining PM wait below
 1 s uses an RTOS delay; longer waits use timer-only light sleep. Light-sleep
 failure falls back to a delay without promoting to interactive mode.
 
-The caller (`run_fast_path`) manages the button ISR and saves PM warm state
-and the GPS wake deadline. Before deep sleep it stops the display and starts
-the watchdog ULP. Timer wakes leave CAP1203 active and untouched. Before
+The caller (`run_fast_path`) manages the button ISR and saves PM warm state,
+the current measurement-log sequence, and the GPS wake deadline. Before deep
+sleep it stops the display and starts the watchdog ULP. Timer wakes leave
+CAP1203 active and untouched. Before
 interactive promotion, missing BMS initialization is retried; failure restarts
 the device. See [GPS sleep probing](gps_service.md#fast-path-sleep-probing).
 
