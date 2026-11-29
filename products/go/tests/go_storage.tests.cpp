@@ -1777,3 +1777,131 @@ TEST_CASE("Capacity reporting returns zero for unmounted or unavailable filesyst
     CHECK(storage.used_kb() == 0);
   }
 }
+
+TEST_CASE_METHOD(LogFixture, "Route writer rejects measurement writes and survives log cleanup",
+                 "[Storage][writer]") {
+  REQUIRE(storage.append_measurement({}));
+  const auto sequence = storage.current_measurement_log();
+  REQUIRE(storage.close_measurements());
+  REQUIRE(storage.create_route(12345));
+  REQUIRE(storage.append_route_point(make_route_point(1)));
+  const int syncs = seam.fsync_count;
+  CHECK_FALSE(storage.append_measurement({}));
+  CHECK_FALSE(storage.resume_measurements(sequence));
+  REQUIRE(storage.sync_measurements());
+  REQUIRE(storage.close_measurements());
+  CHECK(seam.fsync_count == syncs);
+  CHECK(storage.current_route_session_id() == 12345);
+  CHECK(storage.current_route_point_count() == 1);
+
+  // A closed measurement log can be exported while a route owns the writer.
+  seam.fsync_return = -1;
+  MeasurementLogInfo snapshot{};
+  REQUIRE(storage.protect_measurement_log(sequence, snapshot));
+  CHECK(snapshot.count == 1);
+  CHECK(seam.fsync_count == syncs);
+  storage.release_measurement_log();
+  seam.fsync_return = 0;
+  REQUIRE(storage.finish_measurements());
+  REQUIRE(storage.clear_measurements());
+  CHECK(storage.is_route_active());
+  REQUIRE(storage.append_route_point(make_route_point(2)));
+  REQUIRE(storage.end_route());
+  CHECK(storage.get_session_point_count(12345) == 2);
+}
+
+TEST_CASE_METHOD(LogFixture, "Log writer rejects route writes and survives route cleanup",
+                 "[Storage][writer]") {
+  REQUIRE(storage.create_route(12345));
+  REQUIRE(storage.end_route());
+  REQUIRE(storage.append_measurement({}));
+  const auto sequence = storage.current_measurement_log();
+  const int syncs = seam.fsync_count;
+  CHECK_FALSE(storage.is_route_active());
+  CHECK_FALSE(storage.create_route(23456));
+  CHECK_FALSE(storage.resume_route(12345));
+  CHECK_FALSE(storage.append_route_point(make_route_point(1)));
+  REQUIRE(storage.end_route());
+  REQUIRE(storage.clear_routes());
+  CHECK(seam.fsync_count == syncs);
+  CHECK(storage.current_route_session_id() == 0);
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(sequence, info));
+  CHECK(info.count == 2);
+  CHECK_FALSE(storage.route_file_exists(12345));
+  CHECK_FALSE(storage.route_file_exists(23456));
+}
+
+TEST_CASE_METHOD(LogFixture, "Switching writers resets the first-append sync deadline",
+                 "[Storage][writer]") {
+  s_fake_rtos.set(1000);
+  REQUIRE(storage.append_measurement({}));
+  const auto sequence = storage.current_measurement_log();
+  int syncs = seam.fsync_count;
+  REQUIRE(storage.append_measurement({}));
+  CHECK(seam.fsync_count == syncs);
+  REQUIRE(storage.close_measurements());
+
+  REQUIRE(storage.create_route(12345));
+  syncs = seam.fsync_count;
+  REQUIRE(storage.append_route_point(make_route_point(1)));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.append_route_point(make_route_point(2)));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.end_route());
+
+  REQUIRE(storage.resume_measurements(sequence));
+  syncs = seam.fsync_count;
+  REQUIRE(storage.append_measurement({}));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.append_measurement({}));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.close_measurements());
+
+  REQUIRE(storage.resume_route(12345));
+  syncs = seam.fsync_count;
+  REQUIRE(storage.append_route_point(make_route_point(3)));
+  CHECK(seam.fsync_count == syncs + 1);
+  REQUIRE(storage.end_route());
+  CHECK(storage.get_session_point_count(12345) == 3);
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(sequence, info));
+  CHECK(info.count == 4);
+}
+
+TEST_CASE_METHOD(LogFixture, "Failed close releases the writer for the other record type",
+                 "[Storage][writer]") {
+  SECTION("measurement close fails") {
+    REQUIRE(storage.append_measurement({}));
+    seam.fsync_return = -1;
+    CHECK_FALSE(storage.close_measurements());
+    seam.fsync_return = 0;
+    REQUIRE(storage.create_route(12345));
+    REQUIRE(storage.append_route_point(make_route_point(1)));
+    REQUIRE(storage.end_route());
+    CHECK(storage.get_session_point_count(12345) == 1);
+  }
+  SECTION("route close fails") {
+    REQUIRE(storage.create_route(12345));
+    REQUIRE(storage.append_route_point(make_route_point(1)));
+    seam.fsync_return = -1;
+    CHECK_FALSE(storage.end_route());
+    seam.fsync_return = 0;
+    REQUIRE(storage.append_measurement({}));
+    REQUIRE(storage.close_measurements());
+    MeasurementLogInfo info{};
+    REQUIRE(storage.measurement_log_info(storage.current_measurement_log(), info));
+    CHECK(info.count == 1);
+  }
+}
+
+TEST_CASE_METHOD(LogFixture, "Zero cannot identify a route writer", "[Storage][writer]") {
+  CHECK_FALSE(storage.create_route(0));
+  CHECK_FALSE(storage.resume_route(0));
+  CHECK_FALSE(storage.is_route_active());
+  CHECK_FALSE(storage.route_file_exists(0));
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.close_measurements());
+}

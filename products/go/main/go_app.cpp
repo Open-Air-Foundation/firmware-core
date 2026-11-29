@@ -602,10 +602,12 @@ GoApp::FastPathResult GoApp::execute_fast_path(const RtcAppState &state,
     record.timestamp = time(nullptr);
     record.sensors = ago;
     record.battery_percentage = power_snapshot.battery_percentage;
-    if (!resumed || !stor.append_measurement(record))
+    if (!resumed || !stor.append_measurement(record)) {
       AG_LOGE(TAG, "fast-path measurement log append failed");
-    if (!stor.close_measurements())
+    }
+    if (!stor.close_measurements()) {
       AG_LOGE(TAG, "fast-path measurement log sync failed");
+    }
   }
   DisplayService &disp = _board.display();
   DisplayValues values =

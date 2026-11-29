@@ -1055,8 +1055,9 @@ void BleService::notify_command_progress(BleCommand cmd) {
 // ---------------------------------------------------------------------------
 
 void BleService::handle_history_list() {
-  if (!is_authenticated())
+  if (!is_authenticated()) {
     return;
+  }
   if (_history_char == nullptr) {
     return;
   }
@@ -1125,8 +1126,9 @@ void BleService::handle_history_list() {
     cbor_encoder_close_container(&encoder, &map);
 
     size_t len = cbor_encoder_get_buffer_size(&encoder, buf);
-    if (!send_history_cbor(buf, len))
+    if (!send_history_cbor(buf, len)) {
       return;
+    }
   }
 }
 
@@ -1135,8 +1137,9 @@ void BleService::handle_history_list() {
 // ---------------------------------------------------------------------------
 
 void BleService::handle_history_start(uint32_t session_id) {
-  if (!is_authenticated())
+  if (!is_authenticated()) {
     return;
+  }
   release_export();
   if (!_storage.route_file_exists(session_id)) {
     notify_history_error(BLE_VAL_ERR_SESSION_NOT_FOUND);
@@ -1146,8 +1149,9 @@ void BleService::handle_history_start(uint32_t session_id) {
 }
 
 void BleService::handle_history_fill(const uint32_t *indices, size_t count) {
-  if (!is_authenticated())
+  if (!is_authenticated()) {
     return;
+  }
   if (!export_active()) {
     notify_history_error(BLE_VAL_ERR_NO_ACTIVE_DOWNLOAD);
     return;
@@ -1163,8 +1167,9 @@ void BleService::handle_history_fill(const uint32_t *indices, size_t count) {
       return;
     }
   }
-  if (count != 0)
+  if (count != 0) {
     std::copy(indices, indices + count, _fill_indices);
+  }
   _export_offset = _export_total;
   _fill_count = count;
   _fill_offset = 0;
@@ -1194,8 +1199,9 @@ void BleService::handle_history_end() {
 }
 
 void BleService::handle_history_delete(uint32_t session_id) {
-  if (!is_authenticated())
+  if (!is_authenticated()) {
     return;
+  }
   if (_history_char == nullptr) {
     return;
   }
@@ -1269,8 +1275,9 @@ bool BleService::send_history_cbor(const uint8_t *cbor_data, size_t cbor_len) {
   }
   memcpy(&tagged[1], cbor_data, cbor_len);
 
-  if (!_history_char->set_value(tagged, total))
+  if (!_history_char->set_value(tagged, total)) {
     return false;
+  }
 
   return is_authenticated() && _history_char->notify();
 }
@@ -1295,8 +1302,9 @@ bool BleService::send_history_binary(uint16_t first_point_index, const uint8_t *
   packet[2] = static_cast<uint8_t>((first_point_index >> 8) & 0xFF);
   memcpy(&packet[BINARY_HEADER_SIZE], data, data_len);
 
-  if (!_history_char->set_value(packet, total))
+  if (!_history_char->set_value(packet, total)) {
     return false;
+  }
 
   return is_authenticated() && _history_char->notify();
 }
@@ -2128,10 +2136,11 @@ BleConfigDecodeResult BleService::decode_config_write(const uint8_t *buf, size_t
       result.recognized_config_key_count++;
       cbor_value_advance(&it);
       bool value = false;
-      if (cbor_value_is_boolean(&it) && cbor_value_get_boolean(&it, &value) == CborNoError)
+      if (cbor_value_is_boolean(&it) && cbor_value_get_boolean(&it, &value) == CborNoError) {
         settings.log_measurements = value;
-      else
+      } else {
         result.has_invalid_config_values = true;
+      }
       handled = true;
     } else if (key_is(BLE_KEY_WIFI)) {
       cbor_value_advance(&it);
@@ -2452,73 +2461,88 @@ BleConfigDecodeResult BleService::decode_config_write(const uint8_t *buf, size_t
 
 BleHistoryDecodeResult BleService::decode_history_write(const uint8_t *buf, size_t len) {
   BleHistoryDecodeResult result{};
-  if (buf == nullptr || len == 0)
+  if (buf == nullptr || len == 0) {
     return result;
+  }
   CborParser parser;
   CborValue root, it;
   if (cbor_parser_init(buf, len, 0, &parser, &root) != CborNoError || !cbor_value_is_map(&root) ||
-      cbor_value_enter_container(&root, &it) != CborNoError)
+      cbor_value_enter_container(&root, &it) != CborNoError) {
     return {};
+  }
   char op[16]{};
   while (!cbor_value_at_end(&it)) {
     char key[32]{};
     size_t size = sizeof(key);
     if (!cbor_value_is_text_string(&it) ||
-        cbor_value_copy_text_string(&it, key, &size, &it) != CborNoError)
+        cbor_value_copy_text_string(&it, key, &size, &it) != CborNoError) {
       return {};
+    }
     if (strcmp(key, BLE_KEY_OP) == 0) {
       size = sizeof(op);
       if (!cbor_value_is_text_string(&it) ||
-          cbor_value_copy_text_string(&it, op, &size, nullptr) != CborNoError)
+          cbor_value_copy_text_string(&it, op, &size, nullptr) != CborNoError) {
         return {};
+      }
     } else if (strcmp(key, "kind") == 0) {
       bool matches = false;
       if (!cbor_value_is_text_string(&it) ||
-          cbor_value_text_string_equals(&it, "measurements", &matches) != CborNoError || !matches)
+          cbor_value_text_string_equals(&it, "measurements", &matches) != CborNoError || !matches) {
         return {};
+      }
       result.measurement_log = true;
     } else if (strcmp(key, "after") == 0 || strcmp(key, BLE_KEY_SESSION) == 0) {
       uint64_t value = 0;
       if (!cbor_value_is_unsigned_integer(&it) ||
-          cbor_value_get_uint64(&it, &value) != CborNoError || value > UINT32_MAX)
+          cbor_value_get_uint64(&it, &value) != CborNoError || value > UINT32_MAX) {
         return {};
-      if (strcmp(key, "after") == 0)
+      }
+      if (strcmp(key, "after") == 0) {
         result.after = static_cast<uint32_t>(value);
-      else
+      } else {
         result.session_id = static_cast<uint32_t>(value);
+      }
     } else if (strcmp(key, BLE_KEY_PTS) == 0) {
       CborValue arr;
-      if (!cbor_value_is_array(&it) || cbor_value_enter_container(&it, &arr) != CborNoError)
+      if (!cbor_value_is_array(&it) || cbor_value_enter_container(&it, &arr) != CborNoError) {
         return {};
+      }
       while (!cbor_value_at_end(&arr)) {
         uint64_t value = 0;
         if (!cbor_value_is_unsigned_integer(&arr) ||
-            cbor_value_get_uint64(&arr, &value) != CborNoError || value > UINT32_MAX)
+            cbor_value_get_uint64(&arr, &value) != CborNoError || value > UINT32_MAX) {
           return {};
-        if (result.point_count < BleHistoryDecodeResult::MAX_FILL_POINTS)
+        }
+        if (result.point_count < BleHistoryDecodeResult::MAX_FILL_POINTS) {
           result.point_indices[result.point_count++] = static_cast<uint32_t>(value);
-        if (cbor_value_advance(&arr) != CborNoError)
+        }
+        if (cbor_value_advance(&arr) != CborNoError) {
           return {};
+        }
       }
-      if (cbor_value_leave_container(&it, &arr) != CborNoError)
+      if (cbor_value_leave_container(&it, &arr) != CborNoError) {
         return {};
+      }
       continue; // leave_container already advances to the next map key.
     }
-    if (cbor_value_advance(&it) != CborNoError)
+    if (cbor_value_advance(&it) != CborNoError) {
       return {};
+    }
   }
-  if (cbor_value_leave_container(&root, &it) != CborNoError)
+  if (cbor_value_leave_container(&root, &it) != CborNoError) {
     return {};
-  if (strcmp(op, BLE_VAL_OP_LIST) == 0)
+  }
+  if (strcmp(op, BLE_VAL_OP_LIST) == 0) {
     result.op = BleHistoryOp::List;
-  else if (strcmp(op, BLE_VAL_OP_START) == 0)
+  } else if (strcmp(op, BLE_VAL_OP_START) == 0) {
     result.op = BleHistoryOp::Start;
-  else if (strcmp(op, BLE_VAL_OP_FILL) == 0)
+  } else if (strcmp(op, BLE_VAL_OP_FILL) == 0) {
     result.op = BleHistoryOp::Fill;
-  else if (strcmp(op, BLE_VAL_OP_END) == 0)
+  } else if (strcmp(op, BLE_VAL_OP_END) == 0) {
     result.op = BleHistoryOp::End;
-  else if (strcmp(op, BLE_VAL_OP_DELETE) == 0)
+  } else if (strcmp(op, BLE_VAL_OP_DELETE) == 0) {
     result.op = BleHistoryOp::Delete;
+  }
   return result;
 }
 
@@ -2564,8 +2588,9 @@ void BleService::begin_export(uint32_t id, uint32_t count, bool measurements) {
     cbor_encode_uint(&map, 1);
   }
   cbor_encoder_close_container(&encoder, &map);
-  if (!send_history_cbor(buf, cbor_encoder_get_buffer_size(&encoder, buf)))
+  if (!send_history_cbor(buf, cbor_encoder_get_buffer_size(&encoder, buf))) {
     release_export();
+  }
 }
 
 void BleService::tick_history() {
@@ -2578,8 +2603,9 @@ void BleService::tick_history() {
     release_export();
     return;
   }
-  if (!_export_streaming)
+  if (!_export_streaming) {
     return;
+  }
   const bool filling = _fill_count != 0;
   const bool done = filling ? _fill_offset >= _fill_count : _export_offset >= _export_total;
   if (done) {
@@ -2611,8 +2637,9 @@ void BleService::tick_history() {
     }
     // Version 1: LE int64 UTC (0 unknown), followed by the shared sensor payload.
     const uint64_t utc = static_cast<uint64_t>(record.timestamp);
-    for (size_t i = 0; i < sizeof(utc); ++i)
+    for (size_t i = 0; i < sizeof(utc); ++i) {
       wire[i] = static_cast<uint8_t>(utc >> (8 * i));
+    }
     history_sensors_to_wire(record.sensors, record.battery_percentage, wire + sizeof(utc));
     length = MEASUREMENT_WIRE_SIZE;
   } else {
@@ -2625,18 +2652,20 @@ void BleService::tick_history() {
     route_point_to_wire(point, wire);
   }
   if (send_history_binary(static_cast<uint16_t>(index), wire, length)) {
-    if (filling)
+    if (filling) {
       ++_fill_offset;
-    else
+    } else {
       ++_export_offset;
+    }
     ++_pass_sent;
     _export_activity_ms = now;
   }
 }
 
 void BleService::handle_measurement_start(uint32_t sequence) {
-  if (!is_authenticated())
+  if (!is_authenticated()) {
     return;
+  }
   release_export();
   MeasurementLogInfo snapshot{};
   if (!_storage.protect_measurement_log(sequence, snapshot)) {
@@ -2647,8 +2676,9 @@ void BleService::handle_measurement_start(uint32_t sequence) {
 }
 
 void BleService::handle_measurement_list(uint32_t after) {
-  if (!is_authenticated())
+  if (!is_authenticated()) {
     return;
+  }
   MeasurementLogInfo info{};
   const bool found = _storage.next_measurement_log(after, info);
   uint8_t buf[CBOR_BUF_SIZE];
@@ -2683,10 +2713,12 @@ void BleService::handle_measurement_list(uint32_t after) {
 }
 
 void BleService::handle_measurement_delete(uint32_t sequence) {
-  if (!is_authenticated())
+  if (!is_authenticated()) {
     return;
-  if (_export_measurements && export_active() && sequence == _export_session_id)
+  }
+  if (_export_measurements && export_active() && sequence == _export_session_id) {
     release_export();
+  }
   if (!_storage.delete_measurement_log(sequence)) {
     notify_history_error("delete_failed");
     return;

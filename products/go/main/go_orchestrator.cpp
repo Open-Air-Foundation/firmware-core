@@ -223,8 +223,9 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
   } else if (_settings.log_measurements) {
     const auto retained = load_rtc_app_state();
     const uint32_t sequence = retained.measurement_log_sequence;
-    if (sequence != 0 && !_svc.storage_service.resume_measurements(sequence))
+    if (sequence != 0 && !_svc.storage_service.resume_measurements(sequence)) {
       AG_LOGE(TAG, "measurement log resume failed");
+    }
   }
 
   // Waking from the sleep cycle with Wi-Fi enabled implies prior fallback.
@@ -444,8 +445,9 @@ uint32_t Orchestrator::compute_queue_timeout_ms() const {
     return static_cast<int32_t>(deadline - now) <= 0 ? 0u : deadline - now;
   };
 
-  if (_svc.ble_service.export_active())
+  if (_svc.ble_service.export_active()) {
     next = std::min(next, BleService::HISTORY_POLL_MS);
+  }
 
   // Sensor measurement + BMS deadlines are paused while sensitive services
   // are paused (Provisioning / ProvisioningConfirm).  Their _last_*_ms
@@ -1189,8 +1191,9 @@ void Orchestrator::on_sensor_data(const MeasuresAGo &data, MeasurementOrigin ori
       record.timestamp = time(nullptr);
       record.sensors = _raw_measures;
       record.battery_percentage = _latest_power.battery_percentage;
-      if (!_svc.storage_service.append_measurement(record))
+      if (!_svc.storage_service.append_measurement(record)) {
         AG_LOGE(TAG, "measurement log append failed");
+      }
     }
     // Record
     if (is_recording()) {
@@ -1708,8 +1711,9 @@ bool Orchestrator::restart_for_tracking_if_needed() {
     return true;
   }
 
-  if (!_svc.storage_service.close_measurements())
+  if (!_svc.storage_service.close_measurements()) {
     AG_LOGE(TAG, "measurement log tracking-start sync failed");
+  }
   if (save_pending_tracking_start(_config_store, true)) {
     _svc.storage_service.backup_cache();
     _svc.display_service.flush();
@@ -1731,8 +1735,9 @@ bool Orchestrator::restart_for_tracking_if_needed() {
 }
 
 bool Orchestrator::begin_tracking_session() {
-  if (!_svc.storage_service.close_measurements())
+  if (!_svc.storage_service.close_measurements()) {
     AG_LOGE(TAG, "measurement log tracking-start sync failed");
+  }
   const uint32_t session_id = generate_tracking_session_id(_svc.storage_service);
   if (session_id == 0 || !_svc.storage_service.create_route(session_id)) {
     AG_LOGE(TAG, "begin_tracking_session: failed to open route (session=%" PRIu32 ")", session_id);
@@ -2332,8 +2337,9 @@ void Orchestrator::apply_settings_runtime_delta(const GoSettings &previous_setti
   }
 
   if (previous_settings.log_measurements != _settings.log_measurements) {
-    if (!_svc.storage_service.finish_measurements())
+    if (!_svc.storage_service.finish_measurements()) {
       _svc.ui_manager.show_snackbar("Logging sync failed");
+    }
   }
 
   if (_svc.ble_service.is_connected()) {
@@ -2475,8 +2481,9 @@ void Orchestrator::shutdown(ShipModeRequest reason) {
   }
   _svc.storage_service.backup_cache();
 
-  if (!_svc.storage_service.close_measurements())
+  if (!_svc.storage_service.close_measurements()) {
     AG_LOGE(TAG, "measurement log shutdown sync failed");
+  }
 
   // 3. Disable peripherals to reduce power draw before final shutdown.
   _svc.power_service.set_pm_power(false);
@@ -2753,17 +2760,19 @@ void Orchestrator::on_ble_history_write() {
   switch (result.op) {
   case BleHistoryOp::List:
     AG_LOGI(TAG, "BLE history: list");
-    if (result.measurement_log)
+    if (result.measurement_log) {
       _svc.ble_service.handle_measurement_list(result.after);
-    else
+    } else {
       _svc.ble_service.handle_history_list();
+    }
     break;
   case BleHistoryOp::Start:
     AG_LOGI(TAG, "BLE history: start session %" PRIu32, result.session_id);
-    if (result.measurement_log)
+    if (result.measurement_log) {
       _svc.ble_service.handle_measurement_start(result.session_id);
-    else
+    } else {
       _svc.ble_service.handle_history_start(result.session_id);
+    }
     break;
   case BleHistoryOp::Fill:
     AG_LOGI(TAG, "BLE history: fill %u points", static_cast<unsigned>(result.point_count));
@@ -3723,8 +3732,9 @@ void Orchestrator::prepare_for_sleep(uint32_t sleep_duration_ms) {
   _svc.display_service.deep_sleep();
 
   // Flush and close storage before the CPU reboots.
-  if (!_svc.storage_service.close_measurements())
+  if (!_svc.storage_service.close_measurements()) {
     AG_LOGE(TAG, "measurement log sleep sync failed");
+  }
   _svc.storage_service.end_route();
 
   _svc.storage_service.backup_cache();

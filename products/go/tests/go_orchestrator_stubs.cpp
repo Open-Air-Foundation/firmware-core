@@ -119,7 +119,7 @@ uint32_t route_session_id = 0;
 bool route_point_appended = false;
 RoutePoint last_route_point{};
 bool route_ended = false;
-// Models the real _route_file != nullptr state.  Survives reset() so that
+// Models the real is_route_active() state.  Survives reset() so that
 // end_route() after reset() still behaves like the real implementation.
 bool route_file_open = false;
 bool cache_backed_up = false;
@@ -752,7 +752,7 @@ bool StorageService::append_route_point(const RoutePoint &point) {
 
 bool StorageService::end_route() {
   if (!test_spy::route_file_open) {
-    return true; // no-op, same as real end_route() when _route_file == nullptr
+    return true; // no-op, same as real end_route() when no route writer is active
   }
   test_spy::route_file_open = false;
   test_spy::route_ended = true;
@@ -1585,8 +1585,9 @@ bool WifiService::resume_station(const WifiStaticIpConfig *ip, const char *saved
 bool StorageService::append_measurement(const MeasurementLogRecord &record) {
   ++test_spy::measurement_appends;
   test_spy::last_measurement = record;
-  if (_log_sequence == 0)
+  if (_log_sequence == 0) {
     _log_sequence = 1;
+  }
   return true;
 }
 bool StorageService::close_measurements() {

@@ -10,7 +10,7 @@ power-off). Called synchronously by the orchestrator — no independent task.
 | File | Purpose |
 |---|---|
 | [`products/go/main/go_storage.h`](../main/go_storage.h) | `RoutePoint`, `CacheField`, and `StorageService` declarations |
-| [`products/go/main/go_storage.cpp`](../main/go_storage.cpp) | Temporary cache delegation to `PayloadCache`; persistent route file I/O |
+| [`products/go/main/go_storage.cpp`](../main/go_storage.cpp) | Temporary cache delegation to `PayloadCache`; route and measurement log file I/O |
 
 ## Dependencies
 
@@ -154,7 +154,13 @@ uint16_t n = storage.read_cached_field(CacheField::CO2, buf, PAYLOAD_CACHE_MAX_S
 
 The open API is split into two explicit-intent methods so the resume path and
 the fresh-start path cannot be confused. Both methods refuse to proceed when
-a route is already active, leaving the existing route untouched.
+a writer is already active, leaving the existing file untouched.
+Route session IDs must be nonzero.
+
+Routes and measurement logs share one writer and sync timestamp. Callers close
+the current writer before opening the other type. Each new or resumed file syncs
+on its first append. Route cleanup leaves an open measurement log alone, and
+measurement-log cleanup leaves an open route alone.
 
 | Method | Description |
 |---|---|

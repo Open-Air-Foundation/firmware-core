@@ -11,6 +11,8 @@
  *   by NandStorage. Survives power-off. One binary file per tracking session;
  *   route files are stored at <mount_path>/routes/route_NNNNN.bin, where
  *   NNNNN is the 5-digit session ID (10000–99999).
+ *   Idle measurement logs use numbered files under <mount_path>/measures/.
+ *   Routes and measurement logs share one active writer.
  *
  * No independent task — all methods are called synchronously by the
  * orchestrator.
@@ -28,7 +30,6 @@
 #include "services/payload_cache.h"
 #include "gps/gps_types.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
@@ -52,13 +53,6 @@ struct MeasurementLogRecord {
   MeasuresAGo sensors{};
   float battery_percentage = -1.0f;
 };
-
-// Version 1 retains the experiment's native ESP32 little-endian disk layout.
-// Changing these requires a new file version; BLE has a separate packed encoding.
-static_assert(sizeof(MeasurementLogRecord) == 112);
-static_assert(offsetof(MeasurementLogRecord, sensors) == 8);
-static_assert(offsetof(MeasurementLogRecord, battery_percentage) == 104);
-static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
 
 struct MeasurementLogInfo {
   uint32_t sequence = 0;
@@ -171,9 +165,9 @@ public:
   // --- Persistent (route) operations ---
 
   /// Open a fresh route file. Refuses if the file already exists (no
-  /// truncating-open), if NAND is unmounted, or if a route is already
-  /// active. On success the empty file is fsync'd so its directory entry
-  /// is durable before this returns. On failure no state leaks: ids and
+  /// truncating-open), if NAND is unmounted, if the session ID is zero,
+  /// or if a writer is already active. On success the empty file is fsync'd
+  /// so its directory entry is durable before this returns. On failure no state leaks: ids and
   /// counts stay 0, no half-open handle.
   [[nodiscard]] bool create_route(uint32_t session_id);
 
@@ -259,22 +253,84 @@ public:
   /// Returns 0 when NAND is not mounted or filesystem stats are unavailable.
   uint32_t used_kb() const;
 
+  // --- Persistent (measurement log) operations ---
+
+  /// Reclaim old logs when free filesystem space is at or below this many KB.
   static constexpr uint32_t STORAGE_RESERVE_KB = 5;
+  /// Maximum complete records per measurement log file.
   static constexpr uint32_t LOG_RECORD_LIMIT = 1024;
+
+  /// Flush and close the measurement log, then clear its retained sequence.
+  /// The next append creates a new file. Returns false on sync/close failure;
+  /// the handle is released and sequence cleared even on failure.
+  /// Leaves an active route writer untouched.
   bool finish_measurements();
+
+  /// Append one raw measurement, reopening or creating a log as needed.
+  /// Rotates at LOG_RECORD_LIMIT or low space and reclaims oldest eligible logs.
+  /// Syncs the first post-open append, then on appends when the sync interval
+  /// has elapsed. Returns false if a route is active or storage work fails.
+  /// A sync failure may occur after the record has already been written.
   bool append_measurement(const MeasurementLogRecord &record);
+
+  /// Flush buffered measurement records to NAND without closing the file.
+  /// Returns false on flush/sync failure. Returns true without touching the
+  /// writer when no measurement log is open, including when a route is active.
   bool sync_measurements();
+
+  /// Flush and close the measurement log, retaining its sequence for resume.
+  /// Returns false on sync/close failure; the handle is released either way.
+  /// Safe to call without an open measurement log; leaves routes untouched.
   bool close_measurements();
+
+  /// Sequence selected for measurement appends, retained while the file is closed.
+  /// Returns 0 when the next append should create a new log.
   uint32_t current_measurement_log() const { return _log_sequence; }
-  // Missing/invalid files start a new log on append; I/O errors remain retryable.
+
+  /// Reopen a log for append, removing any incomplete trailing record.
+  /// Missing or invalid files clear the selected sequence and return true so
+  /// the next append can create a new log. I/O failures return false and retain
+  /// the requested sequence for retry. Refuses while a route is active or a
+  /// different measurement log is open.
   bool resume_measurements(uint32_t sequence);
-  // Ordered pagination, without allocating an array for the whole directory.
+
+  /// Find the readable log with the lowest sequence greater than @p after.
+  /// Pass 0 to start listing. Scans filenames without allocating a full list.
+  /// Returns false if no readable log is found or the directory is unavailable.
+  /// The output is valid only on success.
   bool next_measurement_log(uint32_t after, MeasurementLogInfo &out) const;
+
+  /// Read a log's complete-record count and first/last timestamps from its file.
+  /// Does not flush an active writer; buffered appends may not be included.
+  /// Returns false if unmounted or the file cannot be read or validated.
+  /// The output is valid only on success.
   bool measurement_log_info(uint32_t sequence, MeasurementLogInfo &out) const;
+
+  /// Read one raw measurement by zero-based record index.
+  /// Returns false if unmounted, the file header is invalid, or the requested
+  /// record cannot be read. The output is valid only on success.
   bool read_measurement(uint32_t sequence, uint32_t index, MeasurementLogRecord &out) const;
+
+  /// Protect a log from deletion and capture its metadata for a download.
+  /// Syncs the requested file if it is the active measurement writer. Later
+  /// appends remain allowed and do not change the returned snapshot count.
+  /// Returns false if a log is already protected or sync/metadata reading fails.
+  /// Call release_measurement_log() when the download ends.
   bool protect_measurement_log(uint32_t sequence, MeasurementLogInfo &snapshot);
+
+  /// Release download protection without closing or deleting any file.
+  /// Safe to call when no log is protected.
   void release_measurement_log() { _protected_log = 0; }
+
+  /// Delete one measurement log. Refuses the selected append sequence, even
+  /// while closed, and any log protected for download.
+  /// Returns false if unmounted, the sequence is zero, or deletion fails.
   bool delete_measurement_log(uint32_t sequence);
+
+  /// Close the measurement writer and delete all measurement log files.
+  /// Preserves the sequence counter, tracking routes, and chart cache.
+  /// Returns true if no log directory exists; false if a download protects a
+  /// log, NAND is unmounted, or closing/deleting files fails.
   bool clear_measurements();
 
 #ifdef TEST_HOST
@@ -286,16 +342,14 @@ private:
   PayloadCache &_cache;
   NandStorage &_nand;
 
-  FILE *_route_file = nullptr;
+  // One active writer. A nonzero session ID identifies a route; zero identifies a log.
+  FILE *_write_file = nullptr;
   uint32_t _current_session_id = 0;
   uint32_t _current_point_count = 0;
 
-  FILE *_log_file = nullptr;
   uint32_t _log_sequence = 0;
   uint32_t _log_count = 0;
-  uint32_t _log_sync_ms = UINT32_MAX;
   uint32_t _protected_log = 0;
-  bool sync_measurement_file(FILE *file);
   bool create_measurement_log();
   bool reclaim_measurement_space();
   bool next_measurement_sequence(uint32_t after, uint32_t &next) const;
@@ -314,8 +368,9 @@ private:
   StorageTestSeam *_test_seam = nullptr;
 #endif
 
-  /// fflush + fsync the route file.
-  bool flush_and_sync_route_file();
+  /// Shared writer lifecycle for routes and measurement logs.
+  bool flush_and_sync_writer();
+  bool close_writer();
 
   /// Ensure `<mount_path>/routes/` exists; false on mount or mkdir failure.
   bool ensure_route_dir() const;

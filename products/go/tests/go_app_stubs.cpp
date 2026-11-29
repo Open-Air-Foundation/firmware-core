@@ -1279,8 +1279,9 @@ bool WifiManager::select_saved_network(const WifiScanEntry *, uint16_t, char (&s
 bool StorageService::append_measurement(const MeasurementLogRecord &record) {
   ++test_spy::measurement_appends;
   test_spy::last_measurement = record;
-  if (_log_sequence == 0)
+  if (_log_sequence == 0) {
     _log_sequence = 1;
+  }
   return true;
 }
 bool StorageService::close_measurements() {
