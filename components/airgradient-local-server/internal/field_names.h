@@ -43,6 +43,14 @@ inline constexpr const char *NOX_RAW = "noxRaw";
 inline constexpr const char *BATT_PERCENT = "battPercent";
 inline constexpr const char *BATT_VOLT = "battVolt";
 inline constexpr const char *CHARGE_VOLT = "chargeVolt";
+// The GPS fix.
+inline constexpr const char *LATITUDE = "latitude";
+inline constexpr const char *LONGITUDE = "longitude";
+inline constexpr const char *GPS_ALTITUDE = "gpsAltitude";
+inline constexpr const char *GPS_FIX = "gpsFix";
+inline constexpr const char *SATELLITES = "satellites";
+inline constexpr const char *HDOP = "hdop";
+inline constexpr const char *GPS_TIME = "gpsTime";
 
 // --- Config catalog (GET / PUT /api/v1/config) ---------------------------
 inline constexpr const char *COUNTRY = "country";

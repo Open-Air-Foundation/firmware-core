@@ -1247,6 +1247,11 @@ void Orchestrator::on_gps_fix(const GpsData &data) {
     return; // GPS disabled in settings and not testing; ignore
   }
   _latest_gps = data;
+  // The local API serves the fix only while the GPS is on by the settings,
+  // not while the GPS test screen alone has the receiver running.
+  if (is_gps_active()) {
+    _svc.local_api.publish_gps(data);
+  }
 
   AG_LOGI(TAG, "gps_fix: lat=%.6f lon=%.6f alt=%.1f fix=%d sat=%d hdop=%.1f",
           data.position.latitude, data.position.longitude, data.altitude_m,
@@ -3625,6 +3630,7 @@ void Orchestrator::deactivate_gps() {
   if (_shutting_down || _manufacturing_mode) {
     _svc.gps_service.stop();
     _latest_gps = GpsData{};
+    _svc.local_api.publish_gps(GpsData{}); // no stale position
     return;
   }
   if (!_provisioning_sensitive_services_paused &&
@@ -3632,6 +3638,7 @@ void Orchestrator::deactivate_gps() {
     AG_LOGE(TAG, "GPS sleep maintenance request rejected: task is stopped");
   }
   _latest_gps = GpsData{};
+  _svc.local_api.publish_gps(GpsData{}); // no stale position
 }
 
 bool Orchestrator::is_gps_active() const {

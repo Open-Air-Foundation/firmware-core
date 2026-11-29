@@ -123,6 +123,28 @@ sample volume; clients must not infer a concentration unit from these fields.
 
 Voltages are rounded to two decimal places.
 
+#### GPS Fields
+
+| Field | JSON Type | Units / Values | Description |
+|---|---|---|---|
+| `latitude` | Number | Degrees, + north (WGS84) | Position of the latest fix. |
+| `longitude` | Number | Degrees, + east (WGS84) | Position of the latest fix. |
+| `gpsAltitude` | Number | m above mean sea level | Altitude of the fix. |
+| `gpsFix` | Integer | `2`, `3` | 2D or 3D fix. |
+| `satellites` | Integer | Count | Satellites used in the fix. |
+| `hdop` | Number | — | Horizontal dilution of precision. |
+| `gpsTime` | Integer | Unix seconds, UTC | Time of the fix. |
+
+The GPS fields are present only while the GPS is on in the product's
+settings and has a 2D or 3D fix with a valid position; each optional part is
+omitted on its own when invalid. Switching the GPS off removes them.
+Latitude and longitude are rounded to six decimal places (about 0.1 m), the
+altitude to one, HDOP to two.
+
+The position is readable by any client that can reach the API on the local
+network. Products that must not disclose it can keep the GPS off or the
+local server disabled.
+
 ```json
 {
   "serialNumber": "ABCDEF123456",

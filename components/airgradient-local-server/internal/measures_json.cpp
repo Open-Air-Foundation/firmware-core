@@ -21,6 +21,11 @@ constexpr int DECIMALS_INT = 0;
 constexpr int DECIMALS_PM_MASS = 1;
 constexpr int DECIMALS_TEMP_HUM = 2;
 constexpr int DECIMALS_VOLT = 2;
+// Degrees to 6 decimals (about 0.1 m, finer than a fix); GPS altitude to
+// 0.1 m; HDOP to 2 decimals.
+constexpr double DEGREE_SCALE = 1e6;
+constexpr int DECIMALS_GPS_ALTITUDE = 1;
+constexpr int DECIMALS_HDOP = 2;
 
 double round_to_decimals(double value, int decimals) {
   switch (decimals) {
@@ -125,6 +130,29 @@ size_t serialize(const Measures &measures, const SystemInfo &info, char *buf, si
   }
   if (measures.power.is_charging_voltage_valid() && is_finite(measures.power.charging_voltage)) {
     add_float(root, fields::CHARGE_VOLT, measures.power.charging_voltage, DECIMALS_VOLT);
+  }
+
+  // The GPS fix. Latitude and longitude stay doubles until rounded: a float
+  // keeps only about 0.5 m at these magnitudes.
+  if (info.location.has_value()) {
+    const LocationInfo &loc = *info.location;
+    cJSON_AddNumberToObject(root, fields::LATITUDE,
+                            std::round(loc.latitude * DEGREE_SCALE) / DEGREE_SCALE);
+    cJSON_AddNumberToObject(root, fields::LONGITUDE,
+                            std::round(loc.longitude * DEGREE_SCALE) / DEGREE_SCALE);
+    if (loc.altitude_m.has_value() && is_finite(*loc.altitude_m)) {
+      add_float(root, fields::GPS_ALTITUDE, *loc.altitude_m, DECIMALS_GPS_ALTITUDE);
+    }
+    cJSON_AddNumberToObject(root, fields::GPS_FIX, static_cast<double>(loc.fix));
+    if (loc.satellites.has_value()) {
+      cJSON_AddNumberToObject(root, fields::SATELLITES, static_cast<double>(*loc.satellites));
+    }
+    if (loc.hdop.has_value() && is_finite(*loc.hdop)) {
+      add_float(root, fields::HDOP, *loc.hdop, DECIMALS_HDOP);
+    }
+    if (loc.utc_s.has_value()) {
+      cJSON_AddNumberToObject(root, fields::GPS_TIME, static_cast<double>(*loc.utc_s));
+    }
   }
 
   const bool ok = cJSON_PrintPreallocated(root, buf, static_cast<int>(buf_len), /*format=*/0);
