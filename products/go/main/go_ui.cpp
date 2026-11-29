@@ -1252,8 +1252,7 @@ UIActionResult UIManager::dispatch_menu(InputSource source, InputType type) {
         _screen = Screen::TrackingMenu;
         _tracking_menu_index = TRACKING_STATUS;
       } else {
-        go_home();
-        result.action = UIAction::StartTracking;
+        open_settings_choice(SettingId::TrackingDuration);
       }
       break;
     case MENU_WIFI:
@@ -1373,9 +1372,14 @@ UIActionResult UIManager::dispatch_settings_choice(InputSource source, InputType
       uint8_t option_index = (uint8_t)(_settings_choice_index - 2);
 
       if (_editing_setting_id == SettingId::TrackingDuration) {
-        result.action = UIAction::SetTrackingDuration;
         result.duration_minutes = TRACKING_DURATION_MINUTES[option_index];
-        navigate_back();
+        if (_choice_parent == Screen::MainMenu) {
+          result.action = UIAction::StartTracking;
+          go_home();
+        } else {
+          result.action = UIAction::SetTrackingDuration;
+          navigate_back();
+        }
       } else if (_editing_setting_id == SettingId::PlayMelody) {
         // Play Melody is a transient action, not a persistent setting.
         // option_index 0 = Chime, 1 = Tetris -> MelodySelect 1, 2
@@ -1693,7 +1697,8 @@ void UIManager::sync_tracking_state(TrackingState state) {
   }
   if (state == TrackingState::Idle &&
       (_screen == Screen::TrackingMenu || _screen == Screen::TrackingStatus ||
-       (_screen == Screen::SettingsChoice && _editing_setting_id == SettingId::TrackingDuration))) {
+       (_screen == Screen::SettingsChoice && _editing_setting_id == SettingId::TrackingDuration &&
+        _choice_parent == Screen::TrackingMenu))) {
     // A finished session has no Tracking parent menu to return to.
     _screen = Screen::MainMenu;
     _menu_index = MENU_TRACKING;

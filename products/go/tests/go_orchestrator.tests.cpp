@@ -1624,7 +1624,11 @@ TEST_CASE("init: failed route reopen synchronizes Idle after any early unlock re
     CHECK(std::string(values.list.rows[1].text) == "Start Tracking");
     f.ui_manager.handle_input(InputSource::TouchDown, InputType::ShortPress);
     const auto action = f.ui_manager.handle_input(InputSource::TouchEnter, InputType::ShortPress);
-    CHECK(action.action == UIAction::StartTracking);
+    CHECK(action.action == UIAction::None);
+    REQUIRE(f.ui_manager.current_screen() == Screen::SettingsChoice);
+    const auto start = f.ui_manager.handle_input(InputSource::TouchEnter, InputType::ShortPress);
+    CHECK(start.action == UIAction::StartTracking);
+    CHECK(start.duration_minutes == 0);
     CHECK(f.ui_manager.current_screen() == Screen::Home);
   }
 }
@@ -15252,7 +15256,29 @@ TEST_CASE("Tracking duration refreshes on menu input and expires through timer h
   CHECK(test_spy::route_point_counts[session] == 1);
 }
 
-TEST_CASE("Tracking duration survives only the intentional GPS start handoff",
+TEST_CASE("UI starts tracking only after duration selection",
+          "[Orchestrator][tracking][duration][input]") {
+  const uint16_t minutes = GENERATE(0, 30);
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  A::unlock(orch);
+  A::on_input(orch, {InputSource::TouchEnter, InputType::ShortPress});
+  open_ui_row(f, orch, "Start Tracking");
+  REQUIRE(f.ui_manager.current_screen() == Screen::SettingsChoice);
+  CHECK_FALSE(A::tracking_active(orch));
+  CHECK_FALSE(test_spy::route_started);
+  CHECK(A::tracking_deadline(orch) == 0);
+
+  f.mock_rtos.retained_time_ms = 5000;
+  A::check_timers(orch);
+  REQUIRE(f.ui_manager.current_screen() == Screen::SettingsChoice);
+  open_ui_row(f, orch, minutes == 0 ? "Off" : "30 min");
+  CHECK(A::tracking_state(orch) == TrackingState::Recording);
+  CHECK(f.ui_manager.current_screen() == Screen::Home);
+  CHECK(A::tracking_deadline(orch) == (minutes == 0 ? 0 : 5000 + minutes * TRACKING_MINUTE_MS));
+}
+
+TEST_CASE("UI tracking duration survives only the intentional GPS start handoff",
           "[Orchestrator][duration][gps_restart]") {
   TestFixture f;
   auto orch = f.make_orchestrator();
@@ -15270,7 +15296,13 @@ TEST_CASE("Tracking duration survives only the intentional GPS start handoff",
   test_spy::gps_remaining_ms = 300000;
   struct Reset {};
   f.stub_bms.on_reset = [&] { throw Reset{}; };
-  REQUIRE_THROWS_AS(A::start_tracking(orch, 30), Reset);
+  A::unlock(orch);
+  A::on_input(orch, {InputSource::TouchEnter, InputType::ShortPress});
+  open_ui_row(f, orch, "Start Tracking");
+  REQUIRE(f.ui_manager.current_screen() == Screen::SettingsChoice);
+  CHECK_FALSE(A::tracking_active(orch));
+  CHECK(f.stub_bms.reset_requests == 0);
+  REQUIRE_THROWS_AS(open_ui_row(f, orch, "30 min"), Reset);
   CHECK(stored_minutes == 30);
   CHECK(A::tracking_deadline(orch) == 0);
   f.mock_rtos.retained_time_ms = 5000;

@@ -1550,7 +1550,7 @@ void Orchestrator::on_input(const InputEventData &input) {
 
   switch (result.action) {
   case UIAction::StartTracking:
-    start_tracking();
+    start_tracking(result.duration_minutes);
     break;
   case UIAction::PauseTracking:
     pause_tracking();

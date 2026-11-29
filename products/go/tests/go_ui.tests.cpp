@@ -569,12 +569,16 @@ TEST_CASE("UIManager: metric cycling on Home", "[UIManager][metric]") {
 TEST_CASE("UIManager: tracking start/stop", "[UIManager][tracking]") {
   UIManager ui(DEFAULT_UI_CONFIG);
 
-  SECTION("Start Tracking returns UIAction::StartTracking") {
+  SECTION("Start Tracking opens duration choices before returning UIAction::StartTracking") {
     press(ui, InputSource::TouchEnter); // Home → MainMenu (cursor at 0)
     press(ui, InputSource::TouchDown);  // 0 → 1 (Start Tracking)
     auto result = press(ui, InputSource::TouchEnter);
 
+    CHECK(result.action == UIAction::None);
+    REQUIRE(ui.current_screen() == Screen::SettingsChoice);
+    result = open_row(ui, "Off");
     CHECK(result.action == UIAction::StartTracking);
+    CHECK(result.duration_minutes == 0);
     CHECK(ui.current_screen() == Screen::Home);
   }
 
@@ -806,8 +810,8 @@ TEST_CASE("UIManager: rendering does not synchronize tracking navigation",
     CHECK(ui.current_screen() == Screen::MainMenu);
     const auto result = press(ui, InputSource::TouchEnter);
     if (state == TrackingState::Idle) {
-      CHECK(result.action == UIAction::StartTracking);
-      CHECK(ui.current_screen() == Screen::Home);
+      CHECK(result.action == UIAction::None);
+      CHECK(ui.current_screen() == Screen::SettingsChoice);
     } else {
       CHECK(result.action == UIAction::None);
       CHECK(ui.current_screen() == Screen::TrackingMenu);
@@ -3056,6 +3060,54 @@ TEST_CASE("UIManager: LED Indicator shows its value and retains the selected opt
           (next == BackLedIndicator::Aqi ? "LED Indicator: AQI" : "LED Indicator: CO2"));
     open_row(ui, "LED Indicator");
     CHECK(ui.build_values(make_default_ctx()).list.selected_row == 2 + static_cast<uint8_t>(next));
+  }
+}
+
+TEST_CASE("UIManager: Start Tracking waits for a duration choice while Idle",
+          "[UIManager][tracking][duration]") {
+  const uint16_t minutes[] = {0, 15, 30, 60, 120, 240, 480};
+  const char *labels[] = {"Off", "15 min", "30 min", "60 min", "120 min", "240 min", "480 min"};
+  for (int i = 0; i < 7; ++i) {
+    CAPTURE(i);
+    UIManager ui(DEFAULT_UI_CONFIG);
+    press(ui, InputSource::TouchEnter);
+    CHECK(open_row(ui, "Start Tracking").action == UIAction::None);
+    REQUIRE(ui.current_screen() == Screen::SettingsChoice);
+    ui.sync_tracking_state(TrackingState::Idle);
+    REQUIRE(ui.current_screen() == Screen::SettingsChoice);
+    const auto values = ui.build_values(make_default_ctx());
+    CHECK(std::string(values.list.rows[values.list.selected_row].text) == "Off");
+
+    const auto result = open_row(ui, labels[i]);
+    CHECK(result.action == UIAction::StartTracking);
+    CHECK(result.duration_minutes == minutes[i]);
+    CHECK(ui.current_screen() == Screen::Home);
+  }
+}
+
+TEST_CASE("UIManager: leaving the initial duration picker does not start tracking",
+          "[UIManager][tracking][duration]") {
+  UIManager ui(DEFAULT_UI_CONFIG);
+  press(ui, InputSource::TouchEnter);
+  open_row(ui, "Start Tracking");
+  REQUIRE(ui.current_screen() == Screen::SettingsChoice);
+  SECTION("Back returns to Start Tracking") {
+    CHECK(open_row(ui, "Back").action == UIAction::None);
+    REQUIRE(ui.current_screen() == Screen::MainMenu);
+    const auto values = ui.build_values(make_default_ctx());
+    CHECK(std::string(values.list.rows[values.list.selected_row].text) == "Start Tracking");
+  }
+  SECTION("Exit returns Home") {
+    CHECK(open_row(ui, "Exit").action == UIAction::None);
+    CHECK(ui.current_screen() == Screen::Home);
+  }
+  SECTION("Double press returns to the menu") {
+    CHECK(double_press(ui).action == UIAction::None);
+    CHECK(ui.current_screen() == Screen::MainMenu);
+  }
+  SECTION("Long press returns Home") {
+    CHECK(long_press(ui).action == UIAction::None);
+    CHECK(ui.current_screen() == Screen::Home);
   }
 }
 
