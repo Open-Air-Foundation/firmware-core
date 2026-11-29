@@ -259,6 +259,58 @@ void GoLocalApiService::publish_wifi_rssi(std::optional<int> wifi_rssi) {
   _mutex.unlock();
 }
 
+void GoLocalApiService::publish_gps(const GpsData &data) {
+  const std::optional<LocationInfo> location = map_location(data);
+  if (!lock()) {
+    return;
+  }
+  _system_info.location = location;
+  _mutex.unlock();
+}
+
+namespace {
+// Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's
+// days_from_civil); timegm is not available on every target.
+int64_t days_from_civil(int64_t y, int64_t m, int64_t d) {
+  y -= m <= 2 ? 1 : 0;
+  const int64_t era = (y >= 0 ? y : y - 399) / 400;
+  const int64_t yoe = y - era * 400;
+  const int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  const int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + doe - 719468;
+}
+
+constexpr int64_t SECONDS_PER_DAY = 86400;
+constexpr int64_t SECONDS_PER_HOUR = 3600;
+constexpr int64_t SECONDS_PER_MINUTE = 60;
+} // namespace
+
+std::optional<LocationInfo> GoLocalApiService::map_location(const GpsData &data) {
+  if (!is_fix_valid(data.fix) || !is_position_valid(data.position)) {
+    return std::nullopt;
+  }
+  LocationInfo loc;
+  loc.latitude = data.position.latitude;
+  loc.longitude = data.position.longitude;
+  loc.fix = static_cast<int>(data.fix.fix_type);
+  if (is_altitude_valid(data.altitude_m) && std::isfinite(data.altitude_m)) {
+    loc.altitude_m = data.altitude_m;
+  }
+  if (is_satellite_count_valid(data.fix.satellite_count)) {
+    loc.satellites = data.fix.satellite_count;
+  }
+  if (is_hdop_valid(data.fix.hdop)) {
+    loc.hdop = data.fix.hdop;
+  }
+  const GpsTimestamp &ts = data.timestamp;
+  if (is_gps_timestamp_valid(ts) && is_gps_time_of_day_valid(ts) && ts.month >= 1 &&
+      ts.month <= 12 && ts.day >= 1 && ts.day <= 31) {
+    loc.utc_s = days_from_civil(ts.year, ts.month, ts.day) * SECONDS_PER_DAY +
+                ts.hour * SECONDS_PER_HOUR + ts.minute * SECONDS_PER_MINUTE + ts.second;
+  }
+  return loc;
+}
+
 void GoLocalApiService::set_access(ConfigAccess access) {
   if (!lock()) {
     return;

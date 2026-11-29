@@ -13366,3 +13366,36 @@ TEST_CASE("cloud LED indicator retains its current state when the update cannot 
   CHECK(test_spy::led_back_update_aqi_count == 0);
   CHECK_FALSE(test_spy::ble_notify_config_called);
 }
+
+TEST_CASE("on_gps_fix: the local API serves the fix only while GPS is on",
+          "[Orchestrator][events][local_api]") {
+  TestFixture f;
+  CP2_ALLOW_CONFIG_WRITES(f);
+  GpsData fix{};
+  fix.position.latitude = 48.8566;
+  fix.position.longitude = 2.3522;
+  fix.fix.fix_type = GpsFixType::Fix3D;
+
+  SECTION("GPS on: published, then cleared when GPS is switched off") {
+    f.settings.gps_mode = GpsMode::AlwaysOn;
+    auto orch = f.make_orchestrator();
+    A::on_gps_fix(orch, fix);
+    REQUIRE(f.local_api.get_system_info().location.has_value());
+    CHECK(f.local_api.get_system_info().location->latitude == 48.8566);
+
+    auto candidate = A::settings(orch);
+    candidate.gps_mode = GpsMode::AlwaysOff;
+    f.ui_manager.sync_settings(candidate);
+    A::apply_settings_change(orch);
+    CHECK_FALSE(f.local_api.get_system_info().location.has_value());
+  }
+
+  SECTION("GPS off, only the GPS test screen running it: not published") {
+    f.settings.gps_mode = GpsMode::AlwaysOff;
+    auto orch = f.make_orchestrator();
+    f.ui_manager.set_screen(Screen::GpsTest);
+    A::on_gps_fix(orch, fix);
+    CHECK(A::latest_gps(orch).position.latitude == 48.8566); // the test sees it
+    CHECK_FALSE(f.local_api.get_system_info().location.has_value());
+  }
+}

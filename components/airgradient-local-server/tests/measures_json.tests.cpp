@@ -237,3 +237,57 @@ TEST_CASE("measures: tiny buffer fails cleanly", "[measures]") {
   char tiny[8] = {};
   REQUIRE(measures_json::serialize(m, info, tiny, sizeof(tiny)) == 0);
 }
+
+TEST_CASE("measures: no location keys without a fix", "[measures]") {
+  cJSON *root = serialize_and_parse(Measures{}, make_info());
+  for (const char *key :
+       {"latitude", "longitude", "gpsAltitude", "gpsFix", "satellites", "hdop", "gpsTime"}) {
+    CHECK(cJSON_GetObjectItem(root, key) == nullptr);
+  }
+  cJSON_Delete(root);
+}
+
+TEST_CASE("measures: a fix is emitted with its precision", "[measures]") {
+  SystemInfo info = make_info();
+  LocationInfo loc;
+  loc.latitude = 52.09073741234;
+  loc.longitude = -5.12142006789;
+  loc.altitude_m = 12.34f;
+  loc.fix = 3;
+  loc.satellites = 9;
+  loc.hdop = 0.876f;
+  loc.utc_s = 1795880457;
+  info.location = loc;
+  char buf[1024] = {};
+  REQUIRE(measures_json::serialize(Measures{}, info, buf, sizeof(buf)) > 0);
+  cJSON *root = cJSON_Parse(buf);
+  REQUIRE(root != nullptr);
+  // 6 decimals, about 0.1 m
+  CHECK(cJSON_GetObjectItem(root, "latitude")->valuedouble == 52.090737);
+  CHECK(cJSON_GetObjectItem(root, "longitude")->valuedouble == -5.121420);
+  CHECK(cJSON_GetObjectItem(root, "gpsAltitude")->valuedouble == 12.3);
+  CHECK(cJSON_GetObjectItem(root, "gpsFix")->valuedouble == 3.0);
+  CHECK(cJSON_GetObjectItem(root, "satellites")->valuedouble == 9.0);
+  CHECK(cJSON_GetObjectItem(root, "hdop")->valuedouble == 0.88);
+  CHECK(cJSON_GetObjectItem(root, "gpsTime")->valuedouble == 1795880457.0);
+  cJSON_Delete(root);
+  REQUIRE(raw_number_str(buf, "gpsTime") == "1795880457");
+  REQUIRE(raw_number_str(buf, "latitude") == "52.090737");
+  REQUIRE(raw_number_str(buf, "longitude") == "-5.12142");
+}
+
+TEST_CASE("measures: a fix's missing parts are omitted alone", "[measures]") {
+  SystemInfo info = make_info();
+  LocationInfo loc;
+  loc.latitude = 47.376887;
+  loc.longitude = 8.541694;
+  loc.fix = 2;
+  info.location = loc;
+  cJSON *root = serialize_and_parse(Measures{}, info);
+  CHECK(cJSON_GetObjectItem(root, "latitude") != nullptr);
+  CHECK(cJSON_GetObjectItem(root, "gpsFix")->valuedouble == 2.0);
+  for (const char *key : {"gpsAltitude", "satellites", "hdop", "gpsTime"}) {
+    CHECK(cJSON_GetObjectItem(root, key) == nullptr);
+  }
+  cJSON_Delete(root);
+}

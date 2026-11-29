@@ -1411,3 +1411,95 @@ TEST_CASE("Go local API indicator honors control policy and cannot ride a recove
     CHECK(fixture.receive_request().config.back_led_indicator == BackLedIndicator::Co2);
   }
 }
+
+TEST_CASE("Go local API publishes a valid GPS fix and drops it on an empty one") {
+  Fixture fixture;
+  CHECK_FALSE(fixture.service->get_system_info().location.has_value());
+
+  GpsData fix;
+  fix.position.latitude = 52.0907374;
+  fix.position.longitude = 5.1214201;
+  fix.altitude_m = 3.5f;
+  fix.fix.fix_type = GpsFixType::Fix3D;
+  fix.fix.satellite_count = 9;
+  fix.fix.hdop = 0.9f;
+  fix.timestamp = GpsTimestamp{2026, 11, 28, 15, 40, 57, true};
+  fixture.service->publish_gps(fix);
+  const SystemInfo info = fixture.service->get_system_info();
+  REQUIRE(info.location.has_value());
+  CHECK(info.location->latitude == 52.0907374);
+  CHECK(info.location->longitude == 5.1214201);
+  REQUIRE(info.location->altitude_m.has_value());
+  CHECK(*info.location->altitude_m == 3.5f);
+  CHECK(info.location->fix == 3);
+  REQUIRE(info.location->satellites.has_value());
+  CHECK(*info.location->satellites == 9);
+  REQUIRE(info.location->hdop.has_value());
+  CHECK(*info.location->hdop == 0.9f);
+  REQUIRE(info.location->utc_s.has_value());
+  CHECK(*info.location->utc_s == 1795880457); // 2026-11-28T15:40:57Z
+
+  // the RSSI and the fix are independent
+  fixture.service->publish_wifi_rssi(-50);
+  CHECK(fixture.service->get_system_info().location.has_value());
+
+  fixture.service->publish_gps(GpsData{});
+  CHECK_FALSE(fixture.service->get_system_info().location.has_value());
+}
+
+TEST_CASE("Go local API converts the fix's UTC date and time to unix seconds") {
+  // expected values from Python's datetime (UTC)
+  struct Case {
+    GpsTimestamp ts;
+    int64_t unix_s;
+  };
+  const Case cases[] = {
+      {{2024, 2, 29, 23, 59, 59, true}, 1709251199}, // a leap day
+      {{2000, 3, 1, 0, 0, 0, true}, 951868800},      // after a leap century's February
+      {{2100, 3, 1, 12, 0, 0, true}, 4107585600},    // after a non-leap century's
+      {{2025, 1, 1, 0, 0, 0, true}, 1735689600},     {{2099, 12, 31, 23, 59, 59, true}, 4102444799},
+  };
+  Fixture fixture;
+  for (const auto &c : cases) {
+    GpsData fix;
+    fix.position.latitude = 1.0;
+    fix.position.longitude = 1.0;
+    fix.fix.fix_type = GpsFixType::Fix2D;
+    fix.timestamp = c.ts;
+    fixture.service->publish_gps(fix);
+    const SystemInfo info = fixture.service->get_system_info();
+    REQUIRE(info.location.has_value());
+    REQUIRE(info.location->utc_s.has_value());
+    INFO(c.ts.year << "-" << c.ts.month << "-" << c.ts.day);
+    CHECK(*info.location->utc_s == c.unix_s);
+  }
+}
+
+TEST_CASE("Go local API publishes no location without a 2D or 3D fix and a position") {
+  Fixture fixture;
+  GpsData nofix;
+  nofix.position.latitude = 52.0;
+  nofix.position.longitude = 5.0;
+  nofix.fix.fix_type = GpsFixType::NoFix;
+  fixture.service->publish_gps(nofix);
+  CHECK_FALSE(fixture.service->get_system_info().location.has_value());
+
+  GpsData noposition;
+  noposition.fix.fix_type = GpsFixType::Fix2D;
+  fixture.service->publish_gps(noposition);
+  CHECK_FALSE(fixture.service->get_system_info().location.has_value());
+
+  // invalid parts are left out one by one
+  GpsData bare;
+  bare.position.latitude = -33.9;
+  bare.position.longitude = 151.2;
+  bare.fix.fix_type = GpsFixType::Fix2D;
+  fixture.service->publish_gps(bare);
+  const SystemInfo info = fixture.service->get_system_info();
+  REQUIRE(info.location.has_value());
+  CHECK(info.location->fix == 2);
+  CHECK_FALSE(info.location->altitude_m.has_value());
+  CHECK_FALSE(info.location->satellites.has_value());
+  CHECK_FALSE(info.location->hdop.has_value());
+  CHECK_FALSE(info.location->utc_s.has_value());
+}

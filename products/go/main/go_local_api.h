@@ -16,6 +16,7 @@
 #include <type_traits>
 
 #include "go_config_types.h"
+#include "gps/gps_types.h"
 #include "go_board_capabilities.h"
 #include "go_settings.h"
 #include "hal/action_handler.h"
@@ -69,6 +70,10 @@ public:
   void publish_measurement_snapshot(const MeasuresAGo &corrected);
   void publish_config_snapshot(const GoSettings &settings);
   void publish_wifi_rssi(std::optional<int> wifi_rssi);
+  /// The latest GPS fix, or an empty GpsData when the GPS is switched off.
+  /// Only a 2D/3D fix with a valid position is published; anything else
+  /// clears the location.
+  void publish_gps(const GpsData &data);
 
   void set_access(ConfigAccess access);
   ConfigAccess access() const;
@@ -100,6 +105,7 @@ private:
   };
 
   static Measures map_measures(const MeasuresAGo &corrected);
+  static std::optional<LocationInfo> map_location(const GpsData &data);
   static ActiveConfigSnapshot make_active_config(const GoSettings &settings);
   static LocalServerConfig map_config(const ActiveConfigSnapshot &active);
   ConfigFieldId first_unsupported_field(const LocalServerConfig &partial) const;
