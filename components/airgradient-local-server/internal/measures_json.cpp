@@ -12,6 +12,7 @@
 
 #include <cJSON.h>
 
+#include "dry_air.h"
 #include "internal/field_names.h"
 
 namespace {
@@ -21,6 +22,9 @@ constexpr int DECIMALS_INT = 0;
 constexpr int DECIMALS_PM_MASS = 1;
 constexpr int DECIMALS_TEMP_HUM = 2;
 constexpr int DECIMALS_VOLT = 2;
+constexpr int DECIMALS_PRESSURE = 2; // 0.01 hPa (1 Pa), below the sensor noise
+constexpr int DECIMALS_ALTITUDE = 2; // 0.01 m
+constexpr int DECIMALS_CO2_DRY = 1;  // 0.1 ppm: the conversion is finer than 1 ppm
 
 double round_to_decimals(double value, int decimals) {
   switch (decimals) {
@@ -125,6 +129,26 @@ size_t serialize(const Measures &measures, const SystemInfo &info, char *buf, si
   }
   if (measures.power.is_charging_voltage_valid() && is_finite(measures.power.charging_voltage)) {
     add_float(root, fields::CHARGE_VOLT, measures.power.charging_voltage, DECIMALS_VOLT);
+  }
+
+  // Barometric pressure and the ISA altitude derived from it, each when valid.
+  if (measures.pressure.is_pressure_valid() && is_finite(measures.pressure.pressure)) {
+    add_float(root, fields::PRESSURE, measures.pressure.pressure, DECIMALS_PRESSURE);
+  }
+  if (measures.pressure.is_altitude_valid() && is_finite(measures.pressure.altitude)) {
+    add_float(root, fields::PRESSURE_ALTITUDE, measures.pressure.altitude, DECIMALS_ALTITUDE);
+  }
+
+  // The CO2 mole fraction in dry air, from the reported CO2, temperature,
+  // humidity and pressure (dry_air.h); only when all four are valid.
+  if (measures.co2.is_valid() && measures.temp_hum_a.is_temp_valid() &&
+      measures.temp_hum_a.is_hum_valid() && measures.pressure.is_pressure_valid()) {
+    const double dry =
+        dry_air::co2_dry(static_cast<double>(measures.co2.co2), measures.temp_hum_a.temperature,
+                         measures.temp_hum_a.humidity, measures.pressure.pressure);
+    if (std::isfinite(dry)) {
+      cJSON_AddNumberToObject(root, fields::CO2_DRY, round_to_decimals(dry, DECIMALS_CO2_DRY));
+    }
   }
 
   const bool ok = cJSON_PrintPreallocated(root, buf, static_cast<int>(buf_len), /*format=*/0);

@@ -25,6 +25,7 @@ inline constexpr const char *FIRMWARE = "firmware";
 inline constexpr const char *WIFI_RSSI = "wifiRssi";
 inline constexpr const char *BOOT = "boot";
 inline constexpr const char *CO2 = "co2";
+inline constexpr const char *CO2_DRY = "co2Dry"; // ppm, mole fraction in dry air
 inline constexpr const char *PM01 = "pm01";
 inline constexpr const char *PM25 = "pm25";
 inline constexpr const char *PM10 = "pm10";
@@ -43,6 +44,8 @@ inline constexpr const char *NOX_RAW = "noxRaw";
 inline constexpr const char *BATT_PERCENT = "battPercent";
 inline constexpr const char *BATT_VOLT = "battVolt";
 inline constexpr const char *CHARGE_VOLT = "chargeVolt";
+inline constexpr const char *PRESSURE = "pressure";                  // hPa
+inline constexpr const char *PRESSURE_ALTITUDE = "pressureAltitude"; // m
 
 // --- Config catalog (GET / PUT /api/v1/config) ---------------------------
 inline constexpr const char *COUNTRY = "country";

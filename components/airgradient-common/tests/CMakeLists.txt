@@ -86,3 +86,15 @@ target_link_libraries(airgradient_common_rtos_tests PRIVATE
 )
 
 catch_discover_tests(airgradient_common_rtos_tests)
+
+# The CO2 mole fraction in dry air (header-only dry_air.h)
+add_executable(airgradient_common_dry_air_tests
+    dry_air.tests.cpp
+)
+target_include_directories(airgradient_common_dry_air_tests PRIVATE
+    "${AIRGRADIENT_REPO_ROOT}/components/airgradient-common/include"
+)
+target_link_libraries(airgradient_common_dry_air_tests PRIVATE
+    Catch2::Catch2WithMain
+)
+catch_discover_tests(airgradient_common_dry_air_tests)

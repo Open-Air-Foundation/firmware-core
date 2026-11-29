@@ -384,6 +384,12 @@ Measures GoLocalApiService::map_measures(const MeasuresAGo &corrected) {
       finite_float(corrected.power.charging_voltage)) {
     measures.power.charging_voltage = corrected.power.charging_voltage;
   }
+  if (corrected.pressure.is_pressure_valid() && finite_float(corrected.pressure.pressure)) {
+    measures.pressure.pressure = corrected.pressure.pressure;
+  }
+  if (corrected.pressure.is_altitude_valid() && finite_float(corrected.pressure.altitude)) {
+    measures.pressure.altitude = corrected.pressure.altitude;
+  }
 
   return measures;
 }
