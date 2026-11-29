@@ -2028,8 +2028,9 @@ static BleCommand str_to_ble_command(const char *s) {
   if (strcmp(s, BLE_VAL_CMD_FACTORY_RST) == 0) {
     return BleCommand::FactoryReset;
   }
-  if (strcmp(s, BLE_VAL_CMD_TRACKING_DURATION) == 0)
+  if (strcmp(s, BLE_VAL_CMD_TRACKING_DURATION) == 0) {
     return BleCommand::SetTrackingDuration;
+  }
   if (strcmp(s, BLE_VAL_CMD_START_TRACKING) == 0) {
     return BleCommand::StartTracking;
   }
@@ -2082,6 +2083,21 @@ static const char *ble_command_to_str(BleCommand cmd) {
   return BLE_VAL_CMD_UNKNOWN;
 }
 
+static bool is_duration_argument_valid(const BleConfigDecodeResult &result, bool duration_present) {
+  if (result.op != BleConfigOp::Command) {
+    return !duration_present;
+  }
+
+  switch (result.cmd) {
+  case BleCommand::StartTracking:
+    return !duration_present || result.duration_minutes != 0;
+  case BleCommand::SetTrackingDuration:
+    return duration_present;
+  default:
+    return !duration_present;
+  }
+}
+
 BleConfigDecodeResult BleService::decode_config_write(const uint8_t *buf, size_t len,
                                                       GoSettings &settings) {
   BleConfigDecodeResult result{};
@@ -2104,6 +2120,7 @@ BleConfigDecodeResult BleService::decode_config_write(const uint8_t *buf, size_t
   }
 
   char op_str[16] = {};
+  bool duration_present = false;
 
   // Aiding keys are command arguments, not config. Detected via an explicit
   // parser flag (value inspection is lossy) and rejected under op:"set".
@@ -2401,13 +2418,14 @@ BleConfigDecodeResult BleService::decode_config_write(const uint8_t *buf, size_t
     } else if (key_is(BLE_KEY_DURATION_MIN)) {
       cbor_value_advance(&it);
       uint64_t minutes = 0;
-      if (result.duration_present || !cbor_value_is_unsigned_integer(&it) ||
+      if (duration_present || !cbor_value_is_unsigned_integer(&it) ||
           cbor_value_get_uint64(&it, &minutes) != CborNoError ||
-          minutes > TRACKING_DURATION_MAX_MINUTES)
+          minutes > TRACKING_DURATION_MAX_MINUTES) {
         result.has_invalid_config_values = true;
-      else
+      } else {
         result.duration_minutes = static_cast<uint16_t>(minutes);
-      result.duration_present = true;
+      }
+      duration_present = true;
       handled = true;
     }
     // --- Aiding command payload fields ---
@@ -2504,14 +2522,9 @@ BleConfigDecodeResult BleService::decode_config_write(const uint8_t *buf, size_t
     result.op = BleConfigOp::Command;
   }
 
-  if (result.duration_present &&
-      (result.op != BleConfigOp::Command ||
-       (result.cmd != BleCommand::StartTracking && result.cmd != BleCommand::SetTrackingDuration) ||
-       (result.cmd == BleCommand::StartTracking && result.duration_minutes == 0)))
+  if (!is_duration_argument_valid(result, duration_present)) {
     result.has_invalid_config_values = true;
-  if (result.op == BleConfigOp::Command && result.cmd == BleCommand::SetTrackingDuration &&
-      !result.duration_present)
-    result.has_invalid_config_values = true;
+  }
 
   // Aiding keys are valid only under op:"cmd" (set_aiding). Under op:"set"
   // they are meaningless — treat as an unknown config key. Resolved post-loop

@@ -3959,7 +3959,6 @@ TEST_CASE("BLE: tracking durations require whole unsigned minutes in the correct
                                          : encoding == 0 && value <= 1440 &&
                                                ((start && value >= 1) || (change && value >= 0));
         CHECK(result.has_invalid_config_values == !valid);
-        CHECK(result.duration_present == (encoding != 5));
         if (valid && encoding == 0)
           CHECK(result.duration_minutes == value);
       }

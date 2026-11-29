@@ -918,10 +918,10 @@ struct TestFixture {
     during_reboot = nullptr;
     RTOS::set_instance(&mock_rtos);
     _exp_get_duration = NAMED_ALLOW_CALL(mock_config, get_int(trompeloeil::_, trompeloeil::_))
-                            .WITH(std::strcmp(_1, "trk_duration") == 0)
+                            .WITH(std::strcmp(_1, "trk_dur") == 0)
                             .RETURN(ConfigStoreResult::NOT_FOUND);
     _exp_set_duration = NAMED_ALLOW_CALL(mock_config, set_int(trompeloeil::_, trompeloeil::_))
-                            .WITH(std::strcmp(_1, "trk_duration") == 0)
+                            .WITH(std::strcmp(_1, "trk_dur") == 0)
                             .RETURN(ConfigStoreResult::OK);
     _exp_time = NAMED_ALLOW_CALL(mock_rtos, get_time_ms_impl()).RETURN(0);
     _exp_delay = NAMED_ALLOW_CALL(mock_rtos, delay_ms_impl(trompeloeil::_));
@@ -15192,7 +15192,6 @@ TEST_CASE("Tracking duration BLE commands reject invalid requests without changi
   test_spy::ble_pending_config_len = 1;
   request.op = BleConfigOp::Command;
   request.cmd = BleCommand::SetTrackingDuration;
-  request.duration_present = true;
   request.duration_minutes = 30;
   Event event{};
   event.type = EventType::BleConfigWrite;
@@ -15246,11 +15245,11 @@ TEST_CASE("Tracking duration survives only the intentional GPS start handoff",
   auto orch = f.make_orchestrator();
   int stored_minutes = 0;
   ALLOW_CALL(f.mock_config, set_int(trompeloeil::_, trompeloeil::_))
-      .WITH(std::strcmp(_1, "trk_duration") == 0)
+      .WITH(std::strcmp(_1, "trk_dur") == 0)
       .LR_SIDE_EFFECT(stored_minutes = _2)
       .RETURN(ConfigStoreResult::OK);
   ALLOW_CALL(f.mock_config, get_int(trompeloeil::_, trompeloeil::_))
-      .WITH(std::strcmp(_1, "trk_duration") == 0)
+      .WITH(std::strcmp(_1, "trk_dur") == 0)
       .LR_SIDE_EFFECT(_2 = stored_minutes)
       .RETURN(ConfigStoreResult::OK);
   ALLOW_CALL(f.mock_config, set_bool(trompeloeil::_, trompeloeil::_)).RETURN(ConfigStoreResult::OK);

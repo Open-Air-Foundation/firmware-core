@@ -111,7 +111,6 @@ struct BleConfigDecodeResult {
   uint32_t requested_fields = 0; ///< GoConfigField bits present; excludes BLE-only settings
   size_t recognized_config_key_count = 0; ///< Count of recognized config-key occurrences in a "set"
   uint16_t duration_minutes = 0;
-  bool duration_present = false;
   GpsAidingData aiding; ///< Valid when cmd == SetAiding
 };
 

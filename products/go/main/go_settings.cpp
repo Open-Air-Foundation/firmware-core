@@ -8,7 +8,7 @@
 static constexpr const char *TAG = "Settings";
 
 static constexpr const char *KEY_PENDING_TRACKING_START = "trk_start";
-static constexpr const char *KEY_PENDING_TRACKING_DURATION = "trk_duration";
+static constexpr const char *KEY_PENDING_TRACKING_DURATION = "trk_dur";
 
 MeasurementCorrections effective_measurement_corrections(const GoSettings &settings,
                                                          TrackingState tracking,
