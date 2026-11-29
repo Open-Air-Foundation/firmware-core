@@ -238,6 +238,17 @@ exposes two single-shot timers — `arm_dhcp_timeout` /
 can keep all timing decisions in pure C++. The driver backs both with
 `esp_timer`.
 
+### Several access points for one SSID
+
+`EspWifiHal::connect_sta` scans every channel and joins the access point
+with the strongest signal (`WIFI_ALL_CHANNEL_SCAN`,
+`WIFI_CONNECT_AP_BY_SIGNAL`). ESP-IDF's default fast scan joins the first
+access point it finds for the SSID. In a network with a weak repeater or
+a second band, that can be one that gives no address: DHCP fails and, on a
+first connect, the product falls back to provisioning. The full scan takes
+longer than a fast one. RSSI ranking between saved networks (above) is
+unchanged; this orders the access points of the one SSID being joined.
+
 ### Active-scan dwell
 
 `EspWifiHal::start_scan` requests a 60 ms per-channel active dwell

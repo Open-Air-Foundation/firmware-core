@@ -198,6 +198,13 @@ WifiStatus EspWifiHal::set_mode(WifiMode mode) {
 
 WifiMode EspWifiHal::get_mode() const { return _mode; }
 
+namespace {
+// Scan every channel and join the access point with the strongest signal
+// when several broadcast the requested SSID (see connect_sta).
+constexpr wifi_scan_method_t STA_SCAN_METHOD = WIFI_ALL_CHANNEL_SCAN;
+constexpr wifi_sort_method_t STA_SORT_METHOD = WIFI_CONNECT_AP_BY_SIGNAL;
+} // namespace
+
 WifiStatus EspWifiHal::connect_sta(const char *ssid, const char *password) {
   // Manager always passes a concrete SSID; storage is RAM-only (init), so
   // set_config never touches NVS.
@@ -212,6 +219,11 @@ WifiStatus EspWifiHal::connect_sta(const char *ssid, const char *password) {
                  sizeof(cfg.sta.password) - 1);
   }
   cfg.sta.threshold.authmode = WIFI_AUTH_OPEN; // accept anything; AP decides
+  // With several access points for one SSID, join the strongest. The default
+  // fast scan takes the first one it finds, which may be a weak repeater that
+  // gives no address: DHCP fails and the product falls back to provisioning.
+  cfg.sta.scan_method = STA_SCAN_METHOD;
+  cfg.sta.sort_method = STA_SORT_METHOD;
   if (esp_wifi_set_config(WIFI_IF_STA, &cfg) != ESP_OK) {
     return WifiStatus::Failed;
   }
