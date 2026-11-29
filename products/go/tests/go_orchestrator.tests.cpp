@@ -15125,8 +15125,9 @@ TEST_CASE("Tracking duration expires once in Recording or Paused across millisec
     REQUIRE(A::start_tracking(orch, 1));
     const auto deadline = A::tracking_deadline(orch);
     CHECK(deadline == f.mock_rtos.retained_time_ms + 60000);
-    if (paused)
+    if (paused) {
       REQUIRE(A::pause_tracking(orch));
+    }
     f.mock_rtos.retained_time_ms = deadline - 1;
     A::check_deadline(orch);
     REQUIRE(A::tracking_active(orch));
@@ -15215,28 +15216,40 @@ TEST_CASE("Tracking duration BLE commands reject invalid requests without changi
   CHECK(A::tracking_deadline(orch) == 0);
 }
 
-TEST_CASE("Tracking duration refreshes the menu at minute boundaries and stops before append",
+TEST_CASE("Tracking duration refreshes on menu input and expires through timer handling",
           "[Orchestrator][duration][display]") {
   TestFixture f;
   auto orch = f.make_orchestrator();
   A::unlock(orch);
   REQUIRE(A::start_tracking(orch, 2));
   f.ui_manager.set_screen(Screen::TrackingMenu);
+  A::on_input(orch, {InputSource::TouchDown, InputType::ShortPress});
   A::check_timers(orch);
-  auto updates = DisplayService::spy_update_count;
+  const auto updates = DisplayService::spy_update_count;
   CHECK(A::build_context(orch).tracking_remaining_minutes == 2);
   f.mock_rtos.retained_time_ms = 59999;
   A::check_timers(orch);
   CHECK(DisplayService::spy_update_count == updates);
   f.mock_rtos.retained_time_ms = 60000;
   A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == updates);
+  A::on_input(orch, {InputSource::TouchDown, InputType::ShortPress});
   CHECK(DisplayService::spy_update_count == updates + 1);
   CHECK(A::build_context(orch).tracking_remaining_minutes == 1);
+  const auto values = f.ui_manager.build_values(A::build_context(orch));
+  CHECK(std::string(values.list.rows[5].text) == "Stop in: 1m");
   const auto session = A::tracking_session_id(orch);
   f.mock_rtos.retained_time_ms = 120000;
-  A::on_sensor_data(orch, MeasuresAGo{});
+  Event event{};
+  event.type = EventType::SensorDataReady;
+  A::dispatch(orch, event);
+  CHECK(A::tracking_state(orch) == TrackingState::Recording);
+  CHECK(test_spy::route_point_counts[session] == 1);
+  A::check_timers(orch);
   CHECK(A::tracking_state(orch) == TrackingState::Idle);
-  CHECK(test_spy::route_point_counts[session] == 0);
+  CHECK(test_spy::ble_stop_reason == TrackingStopReason::Duration);
+  A::dispatch(orch, event);
+  CHECK(test_spy::route_point_counts[session] == 1);
 }
 
 TEST_CASE("Tracking duration survives only the intentional GPS start handoff",

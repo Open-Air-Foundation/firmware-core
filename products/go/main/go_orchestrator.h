@@ -137,7 +137,6 @@ private:
   uint32_t _tracking_session_id = 0;
   TrackingTiming _tracking_timing{};
   uint64_t _tracking_stop_ms = 0; ///< Monotonic deadline; zero means Off, never RTC-retained.
-  uint32_t _tracking_menu_minutes = TRACKING_TIME_INVALID_S; ///< Last submitted countdown row.
 
   // --- Cached data ---
   MeasuresAGo _raw_measures{};       ///< Authoritative sensor results for cloud/storage

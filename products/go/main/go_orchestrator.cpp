@@ -213,7 +213,6 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
 
   // A reboot never resumes a tracking session; stored records remain intact.
   _tracking_stop_ms = 0;
-  _svc.ble_service.set_tracking_stop_reason(TrackingStopReason::None);
   _tracking_timing = {};
   _tracking_state = TrackingState::Idle;
   _tracking_session_id = 0;
@@ -384,7 +383,6 @@ void Orchestrator::run() {
     uint32_t timeout = compute_queue_timeout_ms();
     Event evt{};
     if (RTOS::queue_receive(_event_queue, &evt, timeout)) {
-      check_tracking_deadline();
       dispatch(evt);
     }
 
@@ -454,10 +452,6 @@ uint32_t Orchestrator::compute_queue_timeout_ms() const {
     const uint64_t remaining =
         _tracking_stop_ms > elapsed_now ? _tracking_stop_ms - elapsed_now : 0;
     next = std::min(next, static_cast<uint32_t>(remaining));
-    if (remaining != 0 && _svc.ui_manager.current_screen() == Screen::TrackingMenu) {
-      // Wake at the next displayed minute change, even with a long measurement interval.
-      next = std::min(next, static_cast<uint32_t>((remaining - 1) % TRACKING_MINUTE_MS + 1));
-    }
   }
 
   // Sensor measurement + BMS deadlines are paused while sensitive services
@@ -577,11 +571,6 @@ uint32_t Orchestrator::compute_queue_timeout_ms() const {
 }
 
 void Orchestrator::check_timers() {
-  check_tracking_deadline();
-  if (_svc.ui_manager.current_screen() == Screen::TrackingMenu &&
-      _tracking_menu_minutes != tracking_remaining_minutes()) {
-    update_display();
-  }
   uint32_t now = static_cast<uint32_t>(RTOS::get_time_ms());
 
   uint32_t interval =
@@ -640,6 +629,9 @@ void Orchestrator::check_timers() {
     _svc.power_service.reset_ext_watchdog();
     _last_ext_wdt_ms = now;
   }
+
+  // --- Tracking duration timer ---
+  check_tracking_deadline();
 
   // Observe page exits before applying inactivity, including a remote Stop.
   if (_tracking_status_was_visible || _svc.ui_manager.current_screen() == Screen::TrackingStatus) {
@@ -1198,8 +1190,6 @@ void Orchestrator::on_sensor_data(const MeasuresAGo &data, MeasurementOrigin ori
   }
 
   log_sensor_snapshot(_raw_measures);
-
-  check_tracking_deadline();
 
   // Unconditional — snapshot is ready for the next Cloud arm.
   _svc.cloud.update_measures_snapshot(_raw_measures);
@@ -1788,8 +1778,9 @@ bool Orchestrator::begin_tracking_session(uint16_t duration_minutes) {
 }
 
 bool Orchestrator::start_tracking(uint16_t duration_minutes) {
-  if (duration_minutes > TRACKING_DURATION_MAX_MINUTES)
+  if (duration_minutes > TRACKING_DURATION_MAX_MINUTES) {
     return false;
+  }
   if (_setup_session_active || _svc.wifi.is_provisioning() || _svc.ota.is_ble_active() ||
       _ota_committed) {
     return false;
@@ -1923,16 +1914,18 @@ void Orchestrator::stop_tracking(TrackingStopReason reason) {
 }
 
 bool Orchestrator::set_tracking_duration(uint16_t minutes) {
-  if (!tracking_session_active(_tracking_state) || minutes > TRACKING_DURATION_MAX_MINUTES)
+  if (!tracking_session_active(_tracking_state) || minutes > TRACKING_DURATION_MAX_MINUTES) {
     return false;
-  _tracking_stop_ms =
-      minutes == 0 ? 0 : RTOS::get_retained_time_ms() + minutes * TRACKING_MINUTE_MS;
+  }
+  const uint64_t deadline_ms = RTOS::get_retained_time_ms() + minutes * TRACKING_MINUTE_MS;
+  _tracking_stop_ms = minutes == 0 ? 0 : deadline_ms;
   return true;
 }
 
 uint32_t Orchestrator::tracking_remaining_minutes() const {
-  if (_tracking_stop_ms == 0)
+  if (_tracking_stop_ms == 0) {
     return TRACKING_TIME_INVALID_S;
+  }
   const uint64_t now = RTOS::get_retained_time_ms();
   return now >= _tracking_stop_ms
              ? 0
@@ -1941,8 +1934,9 @@ uint32_t Orchestrator::tracking_remaining_minutes() const {
 }
 
 void Orchestrator::check_tracking_deadline() {
-  if (_tracking_stop_ms != 0 && RTOS::get_retained_time_ms() >= _tracking_stop_ms)
+  if (_tracking_stop_ms != 0 && RTOS::get_retained_time_ms() >= _tracking_stop_ms) {
     stop_tracking(TrackingStopReason::Duration);
+  }
 }
 
 bool Orchestrator::mark_onboarding_done() {
@@ -2763,8 +2757,9 @@ void Orchestrator::on_ble_config_write() {
       const bool ok = set_tracking_duration(result.duration_minutes);
       _svc.ble_service.notify_command_result(result.cmd, ok,
                                              ok ? nullptr : BLE_VAL_ERR_NOT_TRACKING);
-      if (ok)
+      if (ok) {
         update_display();
+      }
     } break;
     case BleCommand::ReleaseBle:
       request_ble_release();
@@ -3593,8 +3588,6 @@ bool Orchestrator::update_display(bool wait) {
   const bool accepted = _svc.display_service.update(values, wait);
   const uint32_t submitted_ms = static_cast<uint32_t>(RTOS::get_time_ms());
   if (accepted) {
-    if (_svc.ui_manager.current_screen() == Screen::TrackingMenu)
-      _tracking_menu_minutes = ctx.tracking_remaining_minutes;
     _display_feedback_pending = false;
     _display_has_snackbar = has_snackbar;
     if (has_snackbar && _svc.ui_manager.mark_snackbar_submitted(submitted_ms)) {

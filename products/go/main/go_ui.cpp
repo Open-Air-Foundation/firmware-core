@@ -1762,10 +1762,11 @@ void UIManager::populate_tracking_rows(DisplayValues &v, uint32_t remaining_minu
            _tracking_state == TrackingState::Paused ? "Resume Tracking" : "Pause Tracking", false);
   copy_row(v, TRACKING_STOP, "Stop Tracking", false);
   char label[24];
-  if (remaining_minutes == TRACKING_TIME_INVALID_S)
+  if (remaining_minutes == TRACKING_TIME_INVALID_S) {
     snprintf(label, sizeof(label), "Stop after: Off");
-  else
+  } else {
     snprintf(label, sizeof(label), "Stop in: %lum", static_cast<unsigned long>(remaining_minutes));
+  }
   copy_row(v, TRACKING_DURATION, label, false);
   v.list.selected_row = _tracking_menu_index;
   v.list.show_separator_after_back = true;
