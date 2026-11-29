@@ -46,6 +46,7 @@ target_compile_definitions(sensors_test_support PUBLIC TEST_HOST)
 
 add_executable(sensors_tests
     sensor_manager.tests.cpp
+    s12_registers.tests.cpp
 )
 
 target_link_libraries(sensors_tests PRIVATE

@@ -69,6 +69,9 @@ public:
   void publish_measurement_snapshot(const MeasuresAGo &corrected);
   void publish_config_snapshot(const GoSettings &settings);
   void publish_wifi_rssi(std::optional<int> wifi_rssi);
+  /// Decode and publish the CO2 sensor's settings; an invalid read keeps the
+  /// last ones.
+  void publish_co2_sensor(const Co2SensorStatus &status);
 
   void set_access(ConfigAccess access);
   ConfigAccess access() const;

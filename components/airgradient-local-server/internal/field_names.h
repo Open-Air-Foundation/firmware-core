@@ -43,6 +43,14 @@ inline constexpr const char *NOX_RAW = "noxRaw";
 inline constexpr const char *BATT_PERCENT = "battPercent";
 inline constexpr const char *BATT_VOLT = "battVolt";
 inline constexpr const char *CHARGE_VOLT = "chargeVolt";
+// The CO2 sensor's own settings.
+inline constexpr const char *CO2_SENSOR = "co2Sensor";
+inline constexpr const char *CO2S_METER_CONTROL = "meterControl";
+inline constexpr const char *CO2S_PRESSURE_COMP = "pressureCompensation";
+inline constexpr const char *CO2S_ABC = "abc";
+inline constexpr const char *CO2S_ABC_PERIOD = "abcPeriodHours";
+inline constexpr const char *CO2S_PRESSURE_HPA = "pressureHpa";
+inline constexpr const char *CO2S_UNCOMPENSATED = "co2Uncompensated";
 
 // --- Config catalog (GET / PUT /api/v1/config) ---------------------------
 inline constexpr const char *COUNTRY = "country";

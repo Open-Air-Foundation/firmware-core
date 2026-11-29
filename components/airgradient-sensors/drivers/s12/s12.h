@@ -13,6 +13,7 @@
 
 #include "driver/i2c_master.h"
 
+#include "drivers/s12/s12_registers.h"
 #include "hal/co2_sensor.h"
 
 /**
@@ -108,6 +109,33 @@ public:
    * continue to be stored while the sensor-side issue is investigated.
    */
   bool set_abc_period_days(int days) override;
+
+  /// The S12 compensates its reading for the ambient pressure only as the
+  /// host supplies it (TDE15927: "Barometric air pressure value", HR47).
+  bool supports_ambient_pressure() const override { return true; }
+
+  /**
+   * @brief Write the ambient pressure for the S12's pressure compensation.
+   *
+   * HR47 is a RAM register (0xFFFF after power-on), so it is written on every
+   * call and no EEPROM is touched. Whether compensation is enabled is meter
+   * control's bit 4, which this does not change.
+   *
+   * @param hpa Pressure in hPa; 300..1300 hPa is written, anything else is
+   *            refused (the S12 would use its range's end instead).
+   * @return true when the register was written.
+   */
+  bool set_ambient_pressure_hpa(float hpa) override;
+
+  /**
+   * @brief Read the S12's settings back, by I2C reads only: meter control
+   *        (HR19), the pressure it compensates for (HR47), the ABC period
+   *        (HR14) and the filtered CO2 without pressure compensation (IR10).
+   *
+   * Meter control is required; a register that fails to read keeps its
+   * "unknown" default in `out`.
+   */
+  bool read_status(Co2SensorStatus &out) override;
 
 private:
   i2c_master_bus_handle_t _i2c_bus;

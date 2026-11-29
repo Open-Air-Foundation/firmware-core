@@ -88,7 +88,7 @@ sensor type is as simple as leaving its pointer null.
 | `drivers/sps30` | Sensirion SPS30 | I2C | PM mass + number concentrations. Standard-particle, `pm_03_pc`, and `pm_5_pc` left as invalid sentinels. `sleep()`/`wake()` use native Sleep (`0x1001`)/Wake-up (`0x1103`); `init()` recovers a sensor left asleep |
 | `drivers/s8` | SenseAir S8 | Modbus RTU over serial | CO2 |
 | `drivers/sunlight` | SenseAir Sunlight | Modbus RTU over serial | CO2 |
-| `drivers/s12` | SenseAir S12 | I2C | CO2; reads a single big-endian 16-bit register (default 0x06/0x07 = filtered, pressure-compensated). Supports background calibration. Automatic-background-calibration requests are temporarily acknowledged without sensor I/O to avoid unsafe ABC and MeterControl writes; no integrated temp/hum |
+| `drivers/s12` | SenseAir S12 | I2C | CO2; reads a single big-endian 16-bit register (default 0x06/0x07 = filtered, pressure-compensated). Supports background calibration. Automatic-background-calibration requests are temporarily acknowledged without sensor I/O to avoid unsafe ABC and MeterControl writes. Takes the ambient pressure for its pressure compensation (RAM register HR47); no integrated temp/hum |
 | `drivers/stcc4` | Sensirion STCC4 | I2C | CO2 with integrated temp/hum (`supports_temp_hum() = true`) |
 | `drivers/scd4x` | Sensirion SCD41 | I2C | CO2 with integrated temp/hum, configurable automatic self-calibration period, and opt-in retained periodic-measurement reattachment after deep sleep. Thin adapter around the shared `embedded-i2c-scd4x` driver. Singleton — only one instance on the bus, since the underlying driver keeps the I2C handle and address in file-scope globals |
 | `drivers/sgp41` | Sensirion SGP41 | I2C | TVOC + NOx |
@@ -146,6 +146,22 @@ Only same-named bins are mapped:
 SPS30 PM4.0 mass / number have no matching `PMData` field and are not
 exposed. `pm_03_pc` and `pm_5_pc` remain invalid because SPS30 does not
 report PM0.3 or PM5.0 count bins.
+
+### S12 Ambient Pressure
+
+The S12 has no barometer. Its pressure compensation uses the pressure the
+host writes to "Barometric air pressure value" (Senseair TDE15927 rev 3,
+HR47, I2C 0xDC/0xDD, 0.1 hPa). That is a RAM register, `0xFFFF` after
+power-on, so `S12::set_ambient_pressure_hpa()` writes it on every call; it
+refuses anything outside 300 to 1300 hPa. No EEPROM register is written:
+whether compensation is enabled is meter control's bit 4, which is left
+as the sensor has it.
+
+`SensorManager::set_co2_ambient_pressure()` passes a valid `PressureData`
+on to a CO2 sensor whose `supports_ambient_pressure()` is true, and answers
+`Unsupported`, `Invalid` (the sensor is not asked), `Success` or `Failed`.
+The Go's `SensorProducer` calls it after every measurement of the `Other`
+group with a valid pressure.
 
 ## SensorManager
 
@@ -255,7 +271,8 @@ behavior without `sdkconfig.h`.
 Host tests live under `components/airgradient-sensors/tests/` and run
 through the [tests runner](../../tests/README.md). Current coverage focuses
 on `SensorManager` averaging, fallback, null-handling, and iteration timing
-behavior.
+behavior, and on the S12's register encodings (`drivers/s12/s12_registers.h`),
+which need no I2C.
 
 Concrete sensor drivers are validated on hardware; they are not compiled into
 the sensor host-test target. SPL07-003 hardware validation remains pending:

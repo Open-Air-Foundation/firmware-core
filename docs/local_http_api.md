@@ -123,6 +123,22 @@ sample volume; clients must not infer a concentration unit from these fields.
 
 Voltages are rounded to two decimal places.
 
+#### CO2 Sensor Fields
+
+`co2Sensor` reports the CO2 sensor's own settings, read back from it about
+every 10 s; it is omitted before the first read and on products whose sensor
+does not support it. It reflects the sensor, not a request: the API does not
+change these settings.
+
+| Field | JSON Type | Units / Values | Description |
+|---|---|---|---|
+| `co2Sensor.meterControl` | Integer | 0 to 255 | The sensor's meter-control register (S12: a set bit disables a feature). |
+| `co2Sensor.pressureCompensation` | Boolean | — | Pressure compensation is enabled. |
+| `co2Sensor.abc` | Boolean | — | Automatic baseline correction is enabled, as the sensor decides it (S12: meter-control bit 1 clear and a period of 1 to 65534 h). |
+| `co2Sensor.abcPeriodHours` | Integer | h | The ABC period register; 0 and 65535 turn ABC off. |
+| `co2Sensor.pressureHpa` | Number | hPa | The pressure the sensor compensates for; omitted while the host has not written one. |
+| `co2Sensor.co2Uncompensated` | Integer | ppm | The filtered CO2 without pressure compensation; `co2 - co2Uncompensated` is the compensation. |
+
 ```json
 {
   "serialNumber": "ABCDEF123456",

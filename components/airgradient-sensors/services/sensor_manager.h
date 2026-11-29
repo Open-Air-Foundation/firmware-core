@@ -116,6 +116,14 @@ enum class Co2AbcPeriodResult : uint8_t {
   Failed,
 };
 
+/// Result of giving the CO2 sensor the ambient pressure.
+enum class Co2PressureResult : uint8_t {
+  Success,
+  Unsupported, ///< No CO2 sensor, or one that takes no pressure
+  Invalid,     ///< The pressure is not valid; the sensor was not asked
+  Failed,
+};
+
 /// Result of applying TVOC and NOx gas-index learning offsets.
 enum class TvocNoxLearningOffsetResult : uint8_t {
   Success,
@@ -140,6 +148,14 @@ public:
 
   /// Configure the CO2 sensor's automatic background calibration period.
   Co2AbcPeriodResult set_co2_abc_period_days(int days);
+
+  /// Give the CO2 sensor the measured ambient pressure for its pressure
+  /// compensation (the S12 has no barometer and needs it from the host).
+  Co2PressureResult set_co2_ambient_pressure(const PressureData &pressure);
+
+  /// The CO2 sensor's settings, read back. False (out.valid false) without a
+  /// CO2 sensor or when it did not answer.
+  bool co2_status(Co2SensorStatus &out);
 
   /// Run a single warmup cycle: TVOC/NOx conditioning + PM discard read.
   ///

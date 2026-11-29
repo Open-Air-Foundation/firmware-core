@@ -77,6 +77,7 @@ enum class MeasurementOrigin : uint8_t { Scheduled, Refresh };
 struct SensorEventData {
   MeasuresAGo measures{};
   MeasurementOrigin origin = MeasurementOrigin::Scheduled;
+  Co2SensorStatus co2_status{}; // valid at most every CO2_STATUS_EVERY_MS
 };
 
 struct InputEventData {

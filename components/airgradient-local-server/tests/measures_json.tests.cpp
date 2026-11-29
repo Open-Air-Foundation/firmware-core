@@ -237,3 +237,51 @@ TEST_CASE("measures: tiny buffer fails cleanly", "[measures]") {
   char tiny[8] = {};
   REQUIRE(measures_json::serialize(m, info, tiny, sizeof(tiny)) == 0);
 }
+
+TEST_CASE("measures: the CO2 sensor's settings", "[measures]") {
+  SystemInfo info = make_info();
+  {
+    cJSON *root = serialize_and_parse(Measures{}, info);
+    CHECK(cJSON_GetObjectItem(root, "co2Sensor") == nullptr);
+    cJSON_Delete(root);
+  }
+  Co2SensorInfo s;
+  s.meter_control = 0xEE; // compensation on (bit 4 clear), ABC off (bit 1 set)
+  s.pressure_hpa = 1030.7f;
+  s.co2_uncompensated = 413;
+  info.co2_sensor = s;
+  cJSON *root = serialize_and_parse(Measures{}, info);
+  cJSON *c = cJSON_GetObjectItem(root, "co2Sensor");
+  REQUIRE(c != nullptr);
+  CHECK(cJSON_GetObjectItem(c, "meterControl")->valuedouble == 238.0);
+  CHECK(cJSON_IsTrue(cJSON_GetObjectItem(c, "pressureCompensation")));
+  CHECK(cJSON_IsFalse(cJSON_GetObjectItem(c, "abc")));
+  CHECK(cJSON_GetObjectItem(c, "pressureHpa")->valuedouble == 1030.7);
+  CHECK(cJSON_GetObjectItem(c, "co2Uncompensated")->valuedouble == 413.0);
+  CHECK(cJSON_GetObjectItem(c, "abcPeriodHours") == nullptr);
+  cJSON_Delete(root);
+
+  // ABC on: bit 1 clear and a period of 1..65534 h; off with 0 or 65535 h.
+  // Compensation off: bit 4 set.
+  struct Case {
+    uint8_t mc;
+    int period;
+    bool abc;
+    bool comp;
+  };
+  for (const Case &k : {Case{0xE0, 168, true, true}, Case{0xE0, 0, false, true},
+                        Case{0xE0, 65535, false, true}, Case{0xF2, 168, false, false}}) {
+    s = Co2SensorInfo{};
+    s.meter_control = k.mc;
+    s.abc_period_hours = k.period;
+    info.co2_sensor = s;
+    root = serialize_and_parse(Measures{}, info);
+    c = cJSON_GetObjectItem(root, "co2Sensor");
+    INFO("meter control " << int(k.mc) << " period " << k.period);
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItem(c, "abc")) == k.abc);
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItem(c, "pressureCompensation")) == k.comp);
+    CHECK(cJSON_GetObjectItem(c, "abcPeriodHours")->valuedouble == k.period);
+    CHECK(cJSON_GetObjectItem(c, "pressureHpa") == nullptr);
+    cJSON_Delete(root);
+  }
+}

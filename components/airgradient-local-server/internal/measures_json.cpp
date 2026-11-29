@@ -21,6 +21,12 @@ constexpr int DECIMALS_INT = 0;
 constexpr int DECIMALS_PM_MASS = 1;
 constexpr int DECIMALS_TEMP_HUM = 2;
 constexpr int DECIMALS_VOLT = 2;
+// The CO2 sensor's meter control (S12 HR19): a set bit disables a feature.
+constexpr unsigned METER_CONTROL_ABC_DISABLE = 1U << 1;
+constexpr unsigned METER_CONTROL_PRESSURE_COMP_DISABLE = 1U << 4;
+constexpr int ABC_PERIOD_OFF = 0;
+constexpr int ABC_PERIOD_OFF_TOO = 0xFFFF;
+constexpr int DECIMALS_CO2S_PRESSURE = 1; // the register's 0.1 hPa
 
 double round_to_decimals(double value, int decimals) {
   switch (decimals) {
@@ -125,6 +131,34 @@ size_t serialize(const Measures &measures, const SystemInfo &info, char *buf, si
   }
   if (measures.power.is_charging_voltage_valid() && is_finite(measures.power.charging_voltage)) {
     add_float(root, fields::CHARGE_VOLT, measures.power.charging_voltage, DECIMALS_VOLT);
+  }
+
+  // The CO2 sensor's own settings, read back. "abc" is as the sensor decides
+  // it: meter control bit 1 clear and an ABC period of 1 to 65534 h.
+  if (info.co2_sensor.has_value()) {
+    const Co2SensorInfo &s = *info.co2_sensor;
+    cJSON *c = cJSON_AddObjectToObject(root, fields::CO2_SENSOR);
+    if (c != nullptr) {
+      cJSON_AddNumberToObject(c, fields::CO2S_METER_CONTROL, static_cast<double>(s.meter_control));
+      cJSON_AddBoolToObject(c, fields::CO2S_PRESSURE_COMP,
+                            (s.meter_control & METER_CONTROL_PRESSURE_COMP_DISABLE) == 0);
+      const bool period_off =
+          s.abc_period_hours.has_value() &&
+          (*s.abc_period_hours == ABC_PERIOD_OFF || *s.abc_period_hours == ABC_PERIOD_OFF_TOO);
+      cJSON_AddBoolToObject(c, fields::CO2S_ABC,
+                            (s.meter_control & METER_CONTROL_ABC_DISABLE) == 0 && !period_off);
+      if (s.abc_period_hours.has_value()) {
+        cJSON_AddNumberToObject(c, fields::CO2S_ABC_PERIOD,
+                                static_cast<double>(*s.abc_period_hours));
+      }
+      if (s.pressure_hpa.has_value() && is_finite(*s.pressure_hpa)) {
+        add_float(c, fields::CO2S_PRESSURE_HPA, *s.pressure_hpa, DECIMALS_CO2S_PRESSURE);
+      }
+      if (s.co2_uncompensated.has_value()) {
+        cJSON_AddNumberToObject(c, fields::CO2S_UNCOMPENSATED,
+                                static_cast<double>(*s.co2_uncompensated));
+      }
+    }
   }
 
   const bool ok = cJSON_PrintPreallocated(root, buf, static_cast<int>(buf_len), /*format=*/0);

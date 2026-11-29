@@ -8,6 +8,8 @@
 #ifndef MEASURES_TYPES_H
 #define MEASURES_TYPES_H
 
+#include <cstdint>
+
 namespace MeasuresRange {
 // Temperature & Humidity
 constexpr float MIN_VALID_TEMP = -40.0f;
@@ -46,6 +48,15 @@ constexpr float BATTERY_PERCENT = -1.0f;
 constexpr float PRESSURE = -1.0f;
 constexpr float ALTITUDE = -10000.0f;
 } // namespace MeasuresInvalid
+
+// A CO2 sensor's own settings, read back (I2C reads only, no writes).
+struct Co2SensorStatus {
+  bool valid = false;
+  uint8_t meter_control = 0;       // a set bit disables a feature (S12: HR19)
+  uint16_t pressure_dhpa = 0xFFFF; // the pressure it compensates for, 0.1 hPa
+  int co2_uncompensated = -1;      // ppm, filtered, without pressure compensation
+  int abc_period_hours = -1;       // ABC period register (0 and 65535: off)
+};
 
 struct CO2Data {
   int co2 = MeasuresInvalid::CO2;

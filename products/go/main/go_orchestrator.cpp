@@ -746,6 +746,7 @@ void Orchestrator::dispatch(const Event &event) {
   switch (event.type) {
   case EventType::SensorDataReady:
     on_sensor_data(event.sensor_data.measures, event.sensor_data.origin);
+    _svc.local_api.publish_co2_sensor(event.sensor_data.co2_status);
     break;
   case EventType::PmPreparationStarted:
   case EventType::PmPrepared:

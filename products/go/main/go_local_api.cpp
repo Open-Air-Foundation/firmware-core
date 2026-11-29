@@ -259,6 +259,39 @@ void GoLocalApiService::publish_wifi_rssi(std::optional<int> wifi_rssi) {
   _mutex.unlock();
 }
 
+namespace {
+// The S12's pressure register range (300 to 1300 hPa, 0.1 hPa); 0xFFFF, never
+// written since power-on, and anything else is no pressure.
+constexpr uint16_t CO2S_PRESSURE_MIN_DHPA = 3000;
+constexpr uint16_t CO2S_PRESSURE_MAX_DHPA = 13000;
+constexpr float CO2S_DHPA_PER_HPA = 10.0f;
+constexpr int CO2S_REGISTER_MAX = 0xFFFF;
+constexpr int CO2S_UNCOMPENSATED_MAX = 0x7FFF; // a signed 16-bit register
+} // namespace
+
+void GoLocalApiService::publish_co2_sensor(const Co2SensorStatus &status) {
+  if (!status.valid) {
+    return;
+  }
+  Co2SensorInfo info;
+  info.meter_control = status.meter_control;
+  if (status.pressure_dhpa >= CO2S_PRESSURE_MIN_DHPA &&
+      status.pressure_dhpa <= CO2S_PRESSURE_MAX_DHPA) {
+    info.pressure_hpa = static_cast<float>(status.pressure_dhpa) / CO2S_DHPA_PER_HPA;
+  }
+  if (status.co2_uncompensated >= 0 && status.co2_uncompensated <= CO2S_UNCOMPENSATED_MAX) {
+    info.co2_uncompensated = status.co2_uncompensated;
+  }
+  if (status.abc_period_hours >= 0 && status.abc_period_hours <= CO2S_REGISTER_MAX) {
+    info.abc_period_hours = status.abc_period_hours;
+  }
+  if (!lock()) {
+    return;
+  }
+  _system_info.co2_sensor = info;
+  _mutex.unlock();
+}
+
 void GoLocalApiService::set_access(ConfigAccess access) {
   if (!lock()) {
     return;

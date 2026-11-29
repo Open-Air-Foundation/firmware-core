@@ -6,6 +6,7 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <limits>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <trompeloeil.hpp>
 #include <trompeloeil/mock.hpp>
@@ -44,6 +45,9 @@ public:
   IMPLEMENT_MOCK0(is_baseline_calibration_done);
   IMPLEMENT_CONST_MOCK0(supports_abc_period_configuration);
   IMPLEMENT_MOCK1(set_abc_period_days);
+  IMPLEMENT_CONST_MOCK0(supports_ambient_pressure);
+  IMPLEMENT_MOCK1(set_ambient_pressure_hpa);
+  IMPLEMENT_MOCK1(read_status);
 };
 
 class MockO3No2Sensor : public trompeloeil::mock_interface<O3No2Sensor> {
@@ -2226,5 +2230,73 @@ TEST_CASE("Gas index algorithm", "[SensorManager]") {
     REQUIRE(result.tvoc_nox.tvoc_raw == MeasuresInvalid::TVOC);
     REQUIRE(result.tvoc_nox.nox_index == MeasuresInvalid::NOX);
     REQUIRE(result.tvoc_nox.nox_raw == MeasuresInvalid::NOX);
+  }
+}
+
+TEST_CASE("CO2 ambient pressure", "[SensorManager]") {
+  MockCO2Sensor mock_co2;
+  Sensors sensors{};
+  sensors.co2 = &mock_co2;
+  SensorManager manager(sensors);
+  PressureData p;
+  p.pressure = 1030.9f;
+
+  SECTION("returns Unsupported without a CO2 sensor") {
+    Sensors null_sensors{};
+    SensorManager null_manager(null_sensors);
+    REQUIRE(null_manager.set_co2_ambient_pressure(p) == Co2PressureResult::Unsupported);
+  }
+
+  SECTION("returns Unsupported when the sensor takes no pressure") {
+    REQUIRE_CALL(mock_co2, supports_ambient_pressure()).RETURN(false);
+    REQUIRE(manager.set_co2_ambient_pressure(p) == Co2PressureResult::Unsupported);
+  }
+
+  SECTION("refuses an invalid pressure without asking the sensor") {
+    FORBID_CALL(mock_co2, set_ambient_pressure_hpa(trompeloeil::_));
+    ALLOW_CALL(mock_co2, supports_ambient_pressure()).RETURN(true);
+    PressureData invalid;
+    REQUIRE(manager.set_co2_ambient_pressure(invalid) == Co2PressureResult::Invalid);
+    invalid.pressure = std::numeric_limits<float>::quiet_NaN();
+    REQUIRE(manager.set_co2_ambient_pressure(invalid) == Co2PressureResult::Invalid);
+    invalid.pressure = 1200.0f; // above PressureData's valid range
+    REQUIRE(manager.set_co2_ambient_pressure(invalid) == Co2PressureResult::Invalid);
+  }
+
+  SECTION("forwards a valid pressure") {
+    REQUIRE_CALL(mock_co2, supports_ambient_pressure()).RETURN(true);
+    REQUIRE_CALL(mock_co2, set_ambient_pressure_hpa(1030.9f)).RETURN(true);
+    REQUIRE(manager.set_co2_ambient_pressure(p) == Co2PressureResult::Success);
+  }
+
+  SECTION("reports a sensor that does not take it") {
+    REQUIRE_CALL(mock_co2, supports_ambient_pressure()).RETURN(true);
+    REQUIRE_CALL(mock_co2, set_ambient_pressure_hpa(1030.9f)).RETURN(false);
+    REQUIRE(manager.set_co2_ambient_pressure(p) == Co2PressureResult::Failed);
+  }
+}
+
+TEST_CASE("CO2 sensor status", "[SensorManager]") {
+  MockCO2Sensor mock_co2;
+  Sensors sensors{};
+  sensors.co2 = &mock_co2;
+  SensorManager manager(sensors);
+  Co2SensorStatus st;
+  SECTION("none without a CO2 sensor") {
+    Sensors none{};
+    SensorManager m(none);
+    REQUIRE_FALSE(m.co2_status(st));
+  }
+  SECTION("the sensor's answer") {
+    REQUIRE_CALL(mock_co2, read_status(trompeloeil::_))
+        .LR_SIDE_EFFECT(_1.valid = true; _1.meter_control = 0xEE)
+        .RETURN(true);
+    REQUIRE(manager.co2_status(st));
+    CHECK(st.meter_control == 0xEE);
+  }
+  SECTION("a failed read") {
+    REQUIRE_CALL(mock_co2, read_status(trompeloeil::_)).RETURN(false);
+    REQUIRE_FALSE(manager.co2_status(st));
+    CHECK_FALSE(st.valid);
   }
 }

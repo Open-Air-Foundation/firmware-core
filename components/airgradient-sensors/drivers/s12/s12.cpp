@@ -86,6 +86,48 @@ bool S12::read(CO2Data &out) {
   return true;
 }
 
+bool S12::set_ambient_pressure_hpa(float hpa) {
+  if (!_initialized || _dev_handle == nullptr) {
+    return false;
+  }
+  uint16_t value = 0;
+  if (!s12::pressure_register_value(hpa, value)) {
+    ESP_LOGW(TAG, "Ambient pressure %.1f hPa outside the S12's range, not written", hpa);
+    return false;
+  }
+  const uint8_t frame[] = {s12::REG_BAROMETRIC_PRESSURE_MSB, static_cast<uint8_t>(value >> 8),
+                           static_cast<uint8_t>(value & 0xFF)};
+  if (!_write_bytes(frame, sizeof(frame))) {
+    ESP_LOGE(TAG, "Failed to write the ambient pressure");
+    return false;
+  }
+  return true;
+}
+
+bool S12::read_status(Co2SensorStatus &out) {
+  out = Co2SensorStatus{};
+  if (!_initialized || _dev_handle == nullptr) {
+    return false;
+  }
+  uint8_t mc = 0;
+  if (!_read_register(REG_METER_CONTROL, &mc, sizeof(mc))) {
+    return false;
+  }
+  out.meter_control = mc;
+  uint8_t data[2] = {0};
+  if (_read_register(s12::REG_BAROMETRIC_PRESSURE_MSB, data, sizeof(data))) {
+    out.pressure_dhpa = static_cast<uint16_t>((data[0] << 8) | data[1]);
+  }
+  if (_read_register(s12::REG_CO2_UNCOMPENSATED_MSB, data, sizeof(data))) {
+    out.co2_uncompensated = (data[0] << 8) | data[1];
+  }
+  if (_read_register(REG_ABC_PERIOD_MSB, data, sizeof(data))) {
+    out.abc_period_hours = (data[0] << 8) | data[1];
+  }
+  out.valid = true;
+  return true;
+}
+
 TempHumData S12::temp_hum_data() {
   return TempHumData{MeasuresInvalid::TEMPERATURE, MeasuresInvalid::HUMIDITY};
 }
