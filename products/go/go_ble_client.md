@@ -1880,8 +1880,8 @@ sequenceDiagram
 
 ### 11.5 Constraints
 
-- Stop Recording or Paused tracking before OTA. Otherwise OTA reports
-  `Failed / InvalidArgument` before preparing or writing the image.
+- Stop Recording or Paused tracking before OTA. Otherwise Go ignores `start`
+  without sending an OTA Status notification or preparing or writing the image.
 
 - **One transfer at a time**, on the authenticated BLE connection.
 - Do not start OTA after requesting `release_ble`.

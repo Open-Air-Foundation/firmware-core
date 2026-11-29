@@ -226,7 +226,7 @@ extern bool ota_teardown_ble_called;
 extern uint32_t ota_teardown_ble_count;
 extern bool ota_handle_disconnect_called;
 extern bool ota_is_ble_active;
-extern bool ota_start_allowed;
+extern uint32_t ota_discard_ble_start_count;
 extern TrackingStopReason ble_stop_reason;
 extern uint32_t ota_run_ble_count;
 extern OtaStatus ota_run_ble_result;
@@ -2432,7 +2432,7 @@ TEST_CASE("Tracking Status refresh: timer phase uses the clock after an earlier 
   CHECK(test_spy::bms_poll_count == polls_before + 1);
 }
 
-TEST_CASE("Tracking Status refresh continues after rejecting OTA during tracking",
+TEST_CASE("Tracking Status refresh continues after ignoring OTA during tracking",
           "[Orchestrator][tracking][status][refresh]") {
   TestFixture f;
   f.settings.tracking_interval_seconds = 3600;
@@ -2449,8 +2449,9 @@ TEST_CASE("Tracking Status refresh continues after rejecting OTA during tracking
   test_spy::session_point_count_query_count = 0;
   test_spy::retained_time_read_count = 0;
   A::check_timers(orch);
-  CHECK(test_spy::ota_run_ble_count == 1);
-  CHECK_FALSE(test_spy::ota_start_allowed);
+  CHECK(test_spy::ota_run_ble_count == 0);
+  CHECK(test_spy::ota_discard_ble_start_count == 1);
+  CHECK_FALSE(test_spy::ota_is_ble_active);
   CHECK(reboot_count == 0);
   CHECK(DisplayService::spy_update_count == attempts + 1);
   CHECK(DisplayService::spy_last_screen == Screen::TrackingStatus);
@@ -15273,7 +15274,7 @@ TEST_CASE("Tracking duration survives only the intentional GPS start handoff",
   CHECK(A::tracking_deadline(orch) == 0);
 }
 
-TEST_CASE("OTA rejects both Recording and Paused without interrupting the session",
+TEST_CASE("OTA is ignored in Recording and Paused without interrupting the session",
           "[Orchestrator][duration][ota]") {
   for (bool paused : {false, true}) {
     TestFixture f;
@@ -15287,8 +15288,9 @@ TEST_CASE("OTA rejects both Recording and Paused without interrupting the sessio
     test_spy::ota_is_ble_active = true;
     ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).RETURN(5000);
     A::check_timers(orch);
-    CHECK(test_spy::ota_run_ble_count == 1);
-    CHECK_FALSE(test_spy::ota_start_allowed);
+    CHECK(test_spy::ota_run_ble_count == 0);
+    CHECK(test_spy::ota_discard_ble_start_count == 1);
+    CHECK_FALSE(test_spy::ota_is_ble_active);
     CHECK_FALSE(A::sensitive_services_paused(orch));
     CHECK_FALSE(A::ota_committed(orch));
     CHECK(A::tracking_state(orch) == state);

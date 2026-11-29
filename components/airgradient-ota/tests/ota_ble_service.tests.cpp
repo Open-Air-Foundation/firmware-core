@@ -729,19 +729,49 @@ TEST_CASE("a pre-transfer START reject does not fire the progress callback") {
   REQUIRE(events.empty());
 }
 
-TEST_CASE("product admission rejects pending OTA before flash and permits a later retry") {
+TEST_CASE("discarding a pending OTA start is silent and permits a later retry") {
+  for (bool abort_pending : {false, true}) {
+    Harness h;
+    std::vector<OtaProgress> events;
+    h.svc.set_on_progress([&](const OtaProgress &p) { events.push_back(p); });
+    h.svc.discard_pending_start(); // Idle is a no-op.
+    h.write_control(encode_start(3, nullptr));
+    REQUIRE(h.svc.is_active());
+    if (abort_pending)
+      h.write_control(encode_op("abort"));
+    h.svc.discard_pending_start();
+    CHECK_FALSE(h.svc.is_active());
+    CHECK(h.internal_state() == ST_IDLE);
+    CHECK_FALSE(h.abort_pending());
+    CHECK(h.svc.run() == OtaStatus::Ok);
+    h.write_data(std::vector<uint8_t>{1, 2, 3});
+    h.write_control(encode_op("end"));
+    CHECK_FALSE(h.writer.begin_called);
+    CHECK(h.writer.write_calls == 0);
+    CHECK_FALSE(h.writer.finish_called);
+    CHECK(h.writer.abort_calls == 0);
+    CHECK(h.status->all_notified.empty());
+    CHECK(events.empty());
+
+    h.write_control(encode_start(3, nullptr));
+    REQUIRE(h.svc.is_active());
+    REQUIRE(h.begin_step());
+    h.write_data(std::vector<uint8_t>{1, 2, 3});
+    h.finish_step();
+    CHECK(h.last_status() == DONE_OK);
+  }
+}
+
+TEST_CASE("discarding a pending start does not interrupt a transfer already downloading") {
   Harness h;
   h.write_control(encode_start(3, nullptr));
-  REQUIRE(h.svc.is_active());
-  CHECK(h.svc.run(0, false) == OtaStatus::InvalidArgument);
-  CHECK(h.last_status() == FAILED_INVALID_ARG);
-  CHECK_FALSE(h.svc.is_active());
-  CHECK_FALSE(h.writer.begin_called);
-  h.write_data(std::vector<uint8_t>{1, 2, 3});
-  CHECK(h.writer.write_calls == 0);
-  h.write_control(encode_start(3, nullptr));
-  REQUIRE(h.svc.is_active());
   REQUIRE(h.begin_step());
+  const auto notifications = h.status->all_notified.size();
+  h.svc.discard_pending_start();
+  CHECK(h.svc.is_active());
+  CHECK(h.internal_state() == ST_DOWNLOADING);
+  CHECK(h.status->all_notified.size() == notifications);
+  CHECK(h.writer.abort_calls == 0);
   h.write_data(std::vector<uint8_t>{1, 2, 3});
   h.finish_step();
   CHECK(h.last_status() == DONE_OK);

@@ -679,8 +679,8 @@ void Orchestrator::check_timers() {
     if ((now - _last_ota_check_ms) >= OTA_BLE_POLL_INTERVAL_MS) {
       _last_ota_check_ms = now;
       if (_svc.ota.is_ble_active() && tracking_session_active(_tracking_state)) {
-        // Reject before flashing or quiescing services; Recording and Paused both own the session.
-        (void)_svc.ota.run_ble(false);
+        // Ignore OTA while Recording or Paused, without interrupting tracking.
+        _svc.ota.discard_ble_start();
       } else if (_svc.ota.is_ble_active()) {
         // Latched START is a committed transfer — quiesce + paint up front.
         _ota_committed = false;

@@ -64,8 +64,10 @@ public:
   /// Drive a phone-initiated BLE transfer to its terminal (wraps run(0); the
   /// START is already latched so run() drives immediately).  Blocks on the
   /// caller (orchestrator) task.  Returns the result.
-  /// Pass false to reject a pending START before preparing or writing the image.
-  OtaStatus run_ble(bool start_allowed = true);
+  OtaStatus run_ble();
+
+  /// Silently discard a BLE START before preparing or writing the image.
+  void discard_ble_start();
 
   /// Lightweight availability probe. Called by the cloud worker; never
   /// touches the writer, display, or watchdog. Ok means an image is offered.

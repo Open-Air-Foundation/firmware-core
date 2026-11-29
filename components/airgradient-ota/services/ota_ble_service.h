@@ -64,8 +64,11 @@ public:
   // (+ready NOTIFY), blocks servicing END/ABORT/disconnect/stall while Data
   // callbacks flash, then finish()/abort() + terminal NOTIFY. Returns the final
   // OtaStatus (Ok on success). Blocking, non-reentrant, not thread-safe.
-  // start_allowed=false rejects a latched START with InvalidArgument before touching flash.
-  OtaStatus run(uint32_t timeout_ms = 0, bool start_allowed = true);
+  OtaStatus run(uint32_t timeout_ms = 0);
+
+  // Silently discard a START before run() begins it. No flash or notifications.
+  // Product task only; does nothing when idle or a transfer has already begun.
+  void discard_pending_start();
 
   // Clear write callbacks and abort any in-flight transfer; never deinit()s the
   // server. Idempotent. Product/owner context only.

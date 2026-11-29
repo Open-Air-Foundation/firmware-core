@@ -997,7 +997,8 @@ OtaService::OtaService(AgBleServer &server, PowerService &power, const Config &c
 bool OtaService::setup_ble() { return true; }
 void OtaService::handle_disconnect() {}
 bool OtaService::is_ble_active() const { return false; }
-OtaStatus OtaService::run_ble(bool /*start_allowed*/) { return OtaStatus::Ok; }
+OtaStatus OtaService::run_ble() { return OtaStatus::Ok; }
+void OtaService::discard_ble_start() {}
 OtaStatus OtaService::check_wifi_update() const { return OtaStatus::UpToDate; }
 
 OtaStatus OtaService::run_wifi_check(const std::function<void()> & /*on_download_started*/) {

@@ -250,7 +250,7 @@ bool ota_teardown_ble_called = false;
 uint32_t ota_teardown_ble_count = 0;
 bool ota_handle_disconnect_called = false;
 bool ota_is_ble_active = false;
-bool ota_start_allowed = true;
+uint32_t ota_discard_ble_start_count = 0;
 uint32_t ota_run_ble_count = 0;
 OtaStatus ota_run_ble_result = OtaStatus::Ok;
 uint32_t ota_run_wifi_count = 0;
@@ -488,7 +488,7 @@ void reset() {
   ota_teardown_ble_count = 0;
   ota_handle_disconnect_called = false;
   ota_is_ble_active = false;
-  ota_start_allowed = true;
+  ota_discard_ble_start_count = 0;
   ota_run_ble_count = 0;
   ota_run_ble_result = OtaStatus::Ok;
   ota_run_wifi_count = 0;
@@ -1345,13 +1345,13 @@ void OtaService::handle_disconnect() { test_spy::ota_handle_disconnect_called = 
 
 bool OtaService::is_ble_active() const { return test_spy::ota_is_ble_active; }
 
-OtaStatus OtaService::run_ble(bool start_allowed) {
+void OtaService::discard_ble_start() {
+  ++test_spy::ota_discard_ble_start_count;
+  test_spy::ota_is_ble_active = false;
+}
+
+OtaStatus OtaService::run_ble() {
   ++test_spy::ota_run_ble_count;
-  test_spy::ota_start_allowed = start_allowed;
-  if (!start_allowed) {
-    test_spy::ota_is_ble_active = false;
-    return OtaStatus::InvalidArgument;
-  }
   return test_spy::ota_run_ble_result;
 }
 
