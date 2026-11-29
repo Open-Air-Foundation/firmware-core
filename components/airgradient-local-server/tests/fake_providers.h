@@ -117,6 +117,15 @@ public:
   ActionId last_action = ActionId::CalibrateCo2;
   bool triggered = false;
 
+  int last_target_ppm = -1; // the target of the last calibration
+  bool targeted = false;
+
+  ActionResult trigger_co2_calibration(int target_ppm) override {
+    targeted = true;
+    last_target_ppm = target_ppm;
+    return result_calibrate;
+  }
+
   ActionResult trigger(ActionId action) override {
     triggered = true;
     last_action = action;

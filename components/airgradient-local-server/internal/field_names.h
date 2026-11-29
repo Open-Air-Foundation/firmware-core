@@ -43,6 +43,11 @@ inline constexpr const char *NOX_RAW = "noxRaw";
 inline constexpr const char *BATT_PERCENT = "battPercent";
 inline constexpr const char *BATT_VOLT = "battVolt";
 inline constexpr const char *CHARGE_VOLT = "chargeVolt";
+// The last CO2 calibration.
+inline constexpr const char *CO2_CALIBRATION = "co2Calibration";
+inline constexpr const char *CAL_STATE = "state";
+inline constexpr const char *CAL_TARGET_PPM = "targetPpm";
+inline constexpr const char *CAL_TIME = "time";
 
 // --- Config catalog (GET / PUT /api/v1/config) ---------------------------
 inline constexpr const char *COUNTRY = "country";

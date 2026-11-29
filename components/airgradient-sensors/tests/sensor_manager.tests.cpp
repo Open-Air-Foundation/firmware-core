@@ -2228,3 +2228,27 @@ TEST_CASE("Gas index algorithm", "[SensorManager]") {
     REQUIRE(result.tvoc_nox.nox_raw == MeasuresInvalid::NOX);
   }
 }
+
+TEST_CASE("CO2 calibration to a target", "[SensorManager]") {
+  MockCO2Sensor mock_co2;
+  Sensors sensors{};
+  sensors.co2 = &mock_co2;
+  SensorManager manager(sensors);
+  MockRTOS mock_rtos;
+  RTOS::set_instance(&mock_rtos);
+  ALLOW_CALL(mock_rtos, delay_ms_impl(trompeloeil::_));
+  ALLOW_CALL(mock_rtos, get_time_ms_impl()).RETURN(0);
+  ALLOW_CALL(mock_co2, supports_calibration()).RETURN(true);
+
+  SECTION("the target is passed on") {
+    REQUIRE_CALL(mock_co2, do_baseline_calibration(1000)).RETURN(true);
+    REQUIRE_CALL(mock_co2, is_baseline_calibration_done()).RETURN(true);
+    REQUIRE(manager.calibrate_co2(1000) == Co2CalibrationResult::Success);
+  }
+
+  SECTION("no target keeps the sensor's default") {
+    REQUIRE_CALL(mock_co2, do_baseline_calibration(400)).RETURN(true);
+    REQUIRE_CALL(mock_co2, is_baseline_calibration_done()).RETURN(true);
+    REQUIRE(manager.calibrate_co2() == Co2CalibrationResult::Success);
+  }
+}

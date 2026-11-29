@@ -397,7 +397,9 @@ bool SensorManager::stop_tvoc_nox_measurement() {
   return true;
 }
 void SensorManager::pm_wake() {}
-Co2CalibrationResult SensorManager::calibrate_co2() { return Co2CalibrationResult::Unsupported; }
+Co2CalibrationResult SensorManager::calibrate_co2(int /*target_ppm*/) {
+  return Co2CalibrationResult::Unsupported;
+}
 Co2AbcPeriodResult SensorManager::set_co2_abc_period_days(int days) {
   ++test_spy::co2_abc_period_apply_count;
   test_spy::last_co2_abc_period_days = days;
@@ -442,7 +444,7 @@ void SensorProducer::stop(bool /*sleep_pm*/) { test_spy::sensor_stopped = true; 
 
 void SensorProducer::request_measurement(uint8_t /*iterations*/, SensorGroup /*groups*/,
                                          MeasurementOrigin /*origin*/) {}
-void SensorProducer::request_co2_calibration() {}
+void SensorProducer::request_co2_calibration(int /*target_ppm*/) {}
 void SensorProducer::request_prepare() {}
 void SensorProducer::request_pm_sleep() {}
 void SensorProducer::request_self_test() {}

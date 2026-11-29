@@ -237,3 +237,37 @@ TEST_CASE("measures: tiny buffer fails cleanly", "[measures]") {
   char tiny[8] = {};
   REQUIRE(measures_json::serialize(m, info, tiny, sizeof(tiny)) == 0);
 }
+
+TEST_CASE("measures: the CO2 calibration state", "[measures]") {
+  SystemInfo info = make_info();
+  {
+    cJSON *root = serialize_and_parse(Measures{}, info);
+    CHECK(cJSON_GetObjectItem(root, "co2Calibration") == nullptr);
+    cJSON_Delete(root);
+  }
+  Co2CalibrationInfo cal;
+  cal.state = Co2CalibrationState::Running;
+  cal.target_ppm = 1000;
+  cal.utc_s = 1795883000; // not shown while running
+  info.co2_calibration = cal;
+  {
+    cJSON *root = serialize_and_parse(Measures{}, info);
+    cJSON *c = cJSON_GetObjectItem(root, "co2Calibration");
+    REQUIRE(c != nullptr);
+    CHECK(std::string(cJSON_GetObjectItem(c, "state")->valuestring) == "running");
+    CHECK(cJSON_GetObjectItem(c, "targetPpm")->valuedouble == 1000.0);
+    CHECK(cJSON_GetObjectItem(c, "time") == nullptr);
+    cJSON_Delete(root);
+  }
+  for (const auto &[state, word] : {std::pair{Co2CalibrationState::Success, "success"},
+                                    std::pair{Co2CalibrationState::Failed, "failed"},
+                                    std::pair{Co2CalibrationState::Unsupported, "unsupported"}}) {
+    cal.state = state;
+    info.co2_calibration = cal;
+    cJSON *root = serialize_and_parse(Measures{}, info);
+    cJSON *c = cJSON_GetObjectItem(root, "co2Calibration");
+    CHECK(std::string(cJSON_GetObjectItem(c, "state")->valuestring) == word);
+    CHECK(cJSON_GetObjectItem(c, "time")->valuedouble == 1795883000.0);
+    cJSON_Delete(root);
+  }
+}

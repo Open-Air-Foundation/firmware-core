@@ -230,6 +230,20 @@ TEST_CASE("SensorProducer handlers", "[SensorProducer]") {
     CHECK(captured.co2_cal_result == static_cast<uint8_t>(Co2CalibrationResult::Success));
   }
 
+  SECTION("a requested target reaches the sensor, once") {
+    REQUIRE_CALL(mock_co2, supports_calibration()).RETURN(true).TIMES(2);
+    REQUIRE_CALL(mock_co2, do_baseline_calibration(1000)).RETURN(true);
+    REQUIRE_CALL(mock_co2, do_baseline_calibration(400)).RETURN(true);
+    REQUIRE_CALL(mock_co2, is_baseline_calibration_done()).RETURN(true).TIMES(2);
+    ALLOW_CALL(mock_rtos, queue_send_impl(trompeloeil::_, trompeloeil::_, trompeloeil::_))
+        .RETURN(true);
+    producer.request_co2_calibration(1000);
+    access.handle_calibration();
+    // the next one without a target uses the sensor's default again
+    producer.request_co2_calibration();
+    access.handle_calibration();
+  }
+
   SECTION("handle_co2_abc_period applies the requested period") {
     access.set_co2_abc_days(7);
     REQUIRE_CALL(mock_co2, supports_abc_period_configuration()).RETURN(true);

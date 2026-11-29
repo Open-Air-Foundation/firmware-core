@@ -36,6 +36,7 @@ struct LocalApiRequest {
   LocalApiRequestKind kind = LocalApiRequestKind::Config;
   GoConfigUpdate config{};
   ActionId action = ActionId::CalibrateCo2;
+  int co2_target_ppm = 0; // a CO2 calibration's target; 0 = the sensor's default
 };
 
 static_assert(std::is_trivially_copyable<LocalApiRequest>::value,
@@ -65,6 +66,9 @@ public:
   LocalServerConfig get_config() override;
   ConfigSubmitResult submit_config(const LocalServerConfig &partial) override;
   ActionResult trigger(ActionId action) override;
+  ActionResult trigger_co2_calibration(int target_ppm) override;
+  /// The state of the last CO2 calibration, for the measures payload.
+  void publish_co2_calibration(const Co2CalibrationInfo &info);
 
   void publish_measurement_snapshot(const MeasuresAGo &corrected);
   void publish_config_snapshot(const GoSettings &settings);
@@ -116,6 +120,7 @@ private:
   bool append_and_signal_locked(const LocalApiRequest &request);
   void rollback_tail_locked();
   bool lock() const;
+  ActionResult queue_action(ActionId action, int co2_target_ppm);
 
   RtosQueueHandle _event_queue;
   const BoardCapabilities _capabilities;

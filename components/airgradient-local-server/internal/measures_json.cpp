@@ -127,6 +127,35 @@ size_t serialize(const Measures &measures, const SystemInfo &info, char *buf, si
     add_float(root, fields::CHARGE_VOLT, measures.power.charging_voltage, DECIMALS_VOLT);
   }
 
+  // The last CO2 calibration: its state and target, and its end time once it
+  // has ended with the clock set.
+  if (info.co2_calibration.has_value()) {
+    const Co2CalibrationInfo &cal = *info.co2_calibration;
+    cJSON *c = cJSON_AddObjectToObject(root, fields::CO2_CALIBRATION);
+    if (c != nullptr) {
+      const char *state = "running";
+      switch (cal.state) {
+      case Co2CalibrationState::Running:
+        state = "running";
+        break;
+      case Co2CalibrationState::Success:
+        state = "success";
+        break;
+      case Co2CalibrationState::Failed:
+        state = "failed";
+        break;
+      case Co2CalibrationState::Unsupported:
+        state = "unsupported";
+        break;
+      }
+      cJSON_AddStringToObject(c, fields::CAL_STATE, state);
+      cJSON_AddNumberToObject(c, fields::CAL_TARGET_PPM, static_cast<double>(cal.target_ppm));
+      if (cal.utc_s.has_value() && cal.state != Co2CalibrationState::Running) {
+        cJSON_AddNumberToObject(c, fields::CAL_TIME, static_cast<double>(*cal.utc_s));
+      }
+    }
+  }
+
   const bool ok = cJSON_PrintPreallocated(root, buf, static_cast<int>(buf_len), /*format=*/0);
   cJSON_Delete(root);
   if (!ok) {

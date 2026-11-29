@@ -81,7 +81,8 @@ void SensorProducer::request_measurement(uint8_t iterations, SensorGroup groups,
   }
 }
 
-void SensorProducer::request_co2_calibration() {
+void SensorProducer::request_co2_calibration(int target_ppm) {
+  _co2_cal_target_ppm.store(target_ppm);
   if (_task_handle != nullptr) {
     RTOS::task_notify_send(_task_handle, NOTIFY_CALIBRATION);
   }
@@ -242,8 +243,8 @@ void SensorProducer::post_pm_event(EventType type) {
 // ---------------------------------------------------------------------------
 
 void SensorProducer::handle_calibration() {
-  // NOTE: Blocking!
-  Co2CalibrationResult result = _manager.calibrate_co2();
+  // NOTE: Blocking! The requested target is used once.
+  Co2CalibrationResult result = _manager.calibrate_co2(_co2_cal_target_ppm.exchange(0));
 
   Event event{};
   event.type = EventType::Co2CalibrationDone;

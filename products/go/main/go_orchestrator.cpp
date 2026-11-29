@@ -885,7 +885,7 @@ void Orchestrator::handle_cloud_action_requests(const FetchConfigEventPayload &p
   }
 
   if (payload.co2_calibration_requested) {
-    _svc.sensor_producer.request_co2_calibration();
+    start_co2_calibration(0);
   }
   if (payload.led_test_requested) {
     run_led_test();
@@ -908,7 +908,7 @@ void Orchestrator::on_local_api_request(uint32_t event_epoch) {
   case LocalApiRequestKind::Action:
     switch (request.action) {
     case ActionId::CalibrateCo2:
-      _svc.sensor_producer.request_co2_calibration();
+      start_co2_calibration(request.co2_target_ppm);
       break;
     case ActionId::TestLeds:
       run_led_test();
@@ -1188,7 +1188,39 @@ void Orchestrator::sleep_pm_if_idle() {
   }
 }
 
+namespace {
+// The S12's own default reference (S12::CAL_DEFAULT_BASELINE_PPM), reported
+// when a calibration names no target.
+constexpr int CO2_CALIBRATION_DEFAULT_TARGET_PPM = 400;
+// A wall clock before this (2020-01-01) is not set yet: no time is reported.
+constexpr time_t CLOCK_SET_AFTER_S = 1577836800;
+} // namespace
+
+// Every calibration starts here (menu, BLE, cloud, local API), so the local
+// API reports it whatever started it.
+void Orchestrator::start_co2_calibration(int target_ppm) {
+  _co2_cal_target_ppm = target_ppm > 0 ? target_ppm : CO2_CALIBRATION_DEFAULT_TARGET_PPM;
+  Co2CalibrationInfo info;
+  info.state = Co2CalibrationState::Running;
+  info.target_ppm = _co2_cal_target_ppm;
+  _svc.local_api.publish_co2_calibration(info);
+  AG_LOGI(TAG, "CO2 calibration requested: target %d ppm", _co2_cal_target_ppm);
+  _svc.sensor_producer.request_co2_calibration(target_ppm);
+}
+
 void Orchestrator::on_co2_calibration_done(Co2CalibrationResult result) {
+  {
+    Co2CalibrationInfo info;
+    info.state = result == Co2CalibrationResult::Success  ? Co2CalibrationState::Success
+                 : result == Co2CalibrationResult::Failed ? Co2CalibrationState::Failed
+                                                          : Co2CalibrationState::Unsupported;
+    info.target_ppm = _co2_cal_target_ppm;
+    const time_t now = time(nullptr);
+    if (now > CLOCK_SET_AFTER_S) {
+      info.utc_s = static_cast<int64_t>(now);
+    }
+    _svc.local_api.publish_co2_calibration(info);
+  }
   switch (result) {
   case Co2CalibrationResult::Success:
     AG_LOGI(TAG, "CO2 calibration succeeded");
@@ -1500,7 +1532,7 @@ void Orchestrator::on_input(const InputEventData &input) {
     clear_data();
     break;
   case UIAction::CalibrateCo2:
-    _svc.sensor_producer.request_co2_calibration();
+    start_co2_calibration(0);
     _svc.ui_manager.show_snackbar("Calibrating CO2...");
     break;
   case UIAction::SaveTag:
@@ -2564,7 +2596,7 @@ void Orchestrator::on_ble_config_write() {
       // Runs asynchronously on the SensorProducer task.
       // Result arrives via Co2CalibrationDone event.
       _svc.ble_service.notify_command_progress(result.cmd);
-      _svc.sensor_producer.request_co2_calibration();
+      start_co2_calibration(0);
       break;
     case BleCommand::ClearData: {
       _svc.ble_service.notify_command_progress(result.cmd);

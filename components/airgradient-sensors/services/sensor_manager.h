@@ -136,7 +136,9 @@ public:
   ///
   /// Sends the calibration command and polls for completion.  Blocks for up
   /// to CALIBRATION_CHECK_INTERVAL_MS * CALIBRATION_MAX_ATTEMPTS ms.
-  Co2CalibrationResult calibrate_co2();
+  /// target_ppm > 0 is the reference concentration the sensor is calibrated
+  /// to; 0 keeps the sensor's own default target.
+  Co2CalibrationResult calibrate_co2(int target_ppm = 0);
 
   /// Configure the CO2 sensor's automatic background calibration period.
   Co2AbcPeriodResult set_co2_abc_period_days(int days);

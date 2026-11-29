@@ -197,7 +197,21 @@ ConfigSubmitResult GoLocalApiService::submit_config(const LocalServerConfig &par
   return admit_config(update, exact_control_recovery, queue_epoch_snapshot);
 }
 
-ActionResult GoLocalApiService::trigger(ActionId action) {
+ActionResult GoLocalApiService::trigger(ActionId action) { return queue_action(action, 0); }
+
+ActionResult GoLocalApiService::trigger_co2_calibration(int target_ppm) {
+  return queue_action(ActionId::CalibrateCo2, target_ppm);
+}
+
+void GoLocalApiService::publish_co2_calibration(const Co2CalibrationInfo &info) {
+  if (!lock()) {
+    return;
+  }
+  _system_info.co2_calibration = info;
+  _mutex.unlock();
+}
+
+ActionResult GoLocalApiService::queue_action(ActionId action, int co2_target_ppm) {
   if (!lock()) {
     return {ActionStatus::Busy};
   }
@@ -221,6 +235,7 @@ ActionResult GoLocalApiService::trigger(ActionId action) {
   LocalApiRequest request{};
   request.kind = LocalApiRequestKind::Action;
   request.action = action;
+  request.co2_target_ppm = co2_target_ppm;
   if (!append_and_signal_locked(request)) {
     _mutex.unlock();
     return {ActionStatus::Busy};

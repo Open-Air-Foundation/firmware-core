@@ -123,6 +123,7 @@ private:
 
   // --- Timer tracking (millisecond timestamps) ---
   uint32_t _last_measurement_ms = 0;
+  int _co2_cal_target_ppm = 0; // the running or last calibration's target
   uint32_t _last_bms_poll_ms = 0;
   uint32_t _last_bms_status_poll_ms = 0;
   uint32_t _last_ext_wdt_ms = 0;
@@ -285,6 +286,7 @@ private:
   void on_input(const InputEventData &input);
   void on_shake_detected(uint32_t detected_ms);
   void on_co2_calibration_done(Co2CalibrationResult result);
+  void start_co2_calibration(int target_ppm); // 0 = the sensor's default target
   void on_co2_abc_period_done(Co2AbcPeriodResult result);
   void on_tvoc_nox_learning_offset_done(TvocNoxLearningOffsetResult result);
 

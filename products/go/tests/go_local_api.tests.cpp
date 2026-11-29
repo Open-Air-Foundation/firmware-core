@@ -1411,3 +1411,37 @@ TEST_CASE("Go local API indicator honors control policy and cannot ride a recove
     CHECK(fixture.receive_request().config.back_led_indicator == BackLedIndicator::Co2);
   }
 }
+
+TEST_CASE("Go local API queues a CO2 calibration with its target") {
+  Fixture fixture;
+  fixture.service->set_access(ConfigAccess::ReadWrite);
+  REQUIRE(fixture.service->trigger_co2_calibration(1000).status == ActionStatus::Dispatched);
+  LocalApiRequest request{};
+  REQUIRE(fixture.service->pop_request(fixture.service->queue_epoch(), request));
+  CHECK(request.kind == LocalApiRequestKind::Action);
+  CHECK(request.action == ActionId::CalibrateCo2);
+  CHECK(request.co2_target_ppm == 1000);
+
+  // the plain action keeps the sensor's default target
+  REQUIRE(fixture.service->trigger(ActionId::CalibrateCo2).status == ActionStatus::Dispatched);
+  REQUIRE(fixture.service->pop_request(fixture.service->queue_epoch(), request));
+  CHECK(request.co2_target_ppm == 0);
+
+  fixture.service->set_access(ConfigAccess::ReadOnly);
+  CHECK(fixture.service->trigger_co2_calibration(1000).status == ActionStatus::Rejected);
+}
+
+TEST_CASE("Go local API publishes the CO2 calibration state") {
+  Fixture fixture;
+  CHECK_FALSE(fixture.service->get_system_info().co2_calibration.has_value());
+  Co2CalibrationInfo cal;
+  cal.state = Co2CalibrationState::Success;
+  cal.target_ppm = 1000;
+  cal.utc_s = 1795883000;
+  fixture.service->publish_co2_calibration(cal);
+  const auto got = fixture.service->get_system_info().co2_calibration;
+  REQUIRE(got.has_value());
+  CHECK(got->state == Co2CalibrationState::Success);
+  CHECK(got->target_ppm == 1000);
+  CHECK(got->utc_s == 1795883000);
+}
