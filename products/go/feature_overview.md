@@ -84,6 +84,20 @@ Selecting GPS Always Off permits recording without location.
 The device also keeps a short temporary measurement history for on-device charts.
 This chart data is separate from the persistent route log.
 
+## Measurement Logging
+
+Turn on **Settings → Operations → Log Measurement** to save regular readings
+on the device while not tracking. It defaults to Off and can also be changed
+through Bluetooth or the local API. Logs contain sensor readings before
+corrections, time, and battery percentage, without GPS data.
+
+Logging pauses while tracking is active or paused, and resumes after tracking
+stops. Turning logging off preserves saved files. Each file holds up to 1024
+measurements. When storage is low, the oldest measurement-log files are
+automatically deleted; a file being downloaded is temporarily protected.
+This automatic deletion leaves saved routes untouched. Logs can be downloaded
+over Bluetooth.
+
 ## Display and Navigation
 
 The Go uses a 128 x 250 pixel monochrome e-paper display. E-paper is useful for a
@@ -129,9 +143,10 @@ progress until the result arrives. Progress remains visible when opening menus,
 and ordinary snackbar messages cannot replace it. Further shakes while refresh
 is pending do not queue more measurements or beep again.
 
-Manual refresh updates current readings without adding chart-history samples
-or route points, changing the regular measurement timer, or triggering an extra
-cloud upload. PM warmup can delay the result. Shake-to-wake from deep sleep is
+Manual refresh updates current readings without adding chart-history samples,
+measurement-log records, or route points, changing the regular measurement
+timer, or triggering an extra cloud upload. PM warmup can delay the result.
+Shake-to-wake from deep sleep is
 not implemented. V2 has no shake feature; its accelerometer is used only by
 the Accelerometer Test.
 
@@ -169,7 +184,7 @@ Main BLE features:
 - Factory reset.
 - CO2 calibration command.
 - GPS aiding from the phone to help GPS start faster.
-- Downloading stored route history.
+- Downloading stored routes and measurement logs.
 - Wi-Fi scanning and network setup through the connected app.
 - BLE firmware update.
 
@@ -208,8 +223,8 @@ at normal boot instead allows power saving and later retries.
 
 ### Local Network Integration
 
-**Settings → Operations → Home Assistant** enables or disables the local API
-and discovery. It appears when Wi-Fi is enabled and defaults to Off. Disabling
+**Menu → Wi-Fi → Home Assistant** enables or disables the local API
+and discovery. It defaults to Off and remains selectable while Wi-Fi is off. Disabling
 it permits Wi-Fi power saving while keeping cloud connectivity available.
 Cloud and local access pause while Bluetooth owns connectivity, even if Wi-Fi
 remains connected. The preference survives restarts.
@@ -343,10 +358,10 @@ During a session, Tracking opens Exit, Back, Status, Pause Tracking / Resume
 Tracking, and Stop Tracking. Settings contains Operations, Display & Touch,
 Hardware Test, Clear Data, Setup Guide, and About Device.
 
-Operations groups Tracking Interval, Idle Interval, CO2 Calibration, GPS mode,
-and buzzer. Home Assistant appears there when Wi-Fi is enabled.
+Operations groups Idle Interval, Tracking Interval, GPS mode, auto-lock,
+CO2 Calibration, buzzer, and Log Measurement. Home Assistant is in the Wi-Fi submenu.
 Display & Touch starts with Pinned Chart, followed by temperature/altitude units,
-PM display, auto-lock, LED Indicator, LED Brightness, and Touch LED (V1 only).
+PM display, LED Indicator, LED Brightness, and Touch LED (V1 only).
 
 Submenus keep Exit and Back; opening Tracking selects Status to show session
 details. Settings and its list submenus select their first content item, while
@@ -397,15 +412,17 @@ finishes. An endpoint that was already disabled remains disabled.
 
 ## Data Storage and Export
 
-The Go has two kinds of measurement storage:
+The Go keeps:
 
 - Temporary chart history for recent readings shown on the device.
 - Persistent route history for tracking sessions.
+- Persistent [measurement logs](#measurement-logging) when Log Measurement is enabled.
 
-Saved route history survives deep sleep and power cycles. Abrupt power loss
-can lose recent points that have not yet been saved.
-Users can export routes through the phone app over BLE or clear stored data
-from the device menu or app. Clearing data also ends any active tracking session.
+Saved routes and measurement logs survive deep sleep and power cycles. Abrupt
+power loss can lose recent records that have not yet been saved.
+Users can export either through Bluetooth or clear stored data from the device menu
+or app. Clear Data ends tracking and downloads, then clears charts, routes, and
+measurement logs. It leaves Log Measurement enabled if it was already on.
 
 ## Product Notes for Team Members
 

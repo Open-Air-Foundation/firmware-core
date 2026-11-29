@@ -193,12 +193,13 @@ rows follow this order:
 |---|---|
 | Tracking | Status, Pause Tracking or Resume Tracking, Stop Tracking |
 | Settings | Operations, Display & Touch, Hardware Test, Clear Data, Setup Guide, About Device |
-| Operations | Tracking Interval, Idle Interval, CO2 Calibration, GPS Mode, Buzzer, Home Assistant (Wi-Fi enabled only) |
-| Display & Touch | Pinned Chart, Temperature Unit, Altitude Unit, PM Display, Auto Lock, LED Indicator, LED Brightness, Touch LED (V1 only) |
+| Wi-Fi | Wi-Fi, Home Assistant |
+| Operations | Idle Interval, Tracking Interval, GPS Mode, Auto Lock, CO2 Calibration, Buzzer, Log Measurement |
+| Display & Touch | Pinned Chart, Temperature Unit, Altitude Unit, PM Display, LED Indicator, LED Brightness, Touch LED (V1 only) |
 | Hardware Test | Peripheral Test, GPS Test, Accelerometer Test, Battery Calibration (V1 only), Play Melody |
 
 Settings and its groups fit on one page. Opening Settings selects Operations;
-Operations selects Measurement Interval, Display & Touch selects Pinned Chart,
+Operations selects Idle Interval, Display & Touch selects Pinned Chart,
 and Hardware Test selects Peripheral Test. Reopening these menus selects the first content row.
 Choice screens select the active value; applying an ordinary setting returns
 to its owning group on the source row. Back and double-press restore that
@@ -329,7 +330,7 @@ factory-state write and reboot path.
 ## Internal Settings State
 
 The UI Manager stores most settings as option indices internally. It stores
-Wi-Fi as a boolean and both measurement intervals as exact
+Wi-Fi and measurement logging as booleans and both measurement intervals as exact
 seconds, preserving valid values that do not match a fixed display choice.
 This state drives the settings row labels and pre-selects the current value when
 opening a SettingsChoice screen. `SettingId` identities are independent of menu row
@@ -343,6 +344,7 @@ place while a choice is open.
 | Altitude Unit | `Altitude Unit: m / ft` | m, ft |
 | PM Display | `PM Display: ug/m3 / USAQI` | ug/m3, USAQI |
 | Tracking Interval / Idle Interval | Independent interval rows | 3s, 10s, 30s, 60s, 5m, 15m, 1h. A non-fixed saved value prepends `Custom (<seconds>s)` |
+| Log Measurement | `Log Measurement Off / On` under Operations | Off, On; default Off |
 | GPS Mode | `GPS: ...` (summary uses `When tracking`) | Always Off, On When Tracking, Always On |
 | Wi-Fi | Main Menu: `Wi-Fi` | Off, On |
 | Auto Lock | `Auto Lock: Off / 10s / 30s / 60s` | Off, 10 Seconds, 30 Seconds, 60 Seconds |
@@ -352,13 +354,17 @@ place while a choice is open.
 | CO2 Calibration | Action row | Opens confirm dialog |
 | Clear Data | Action row | Opens confirm dialog |
 | Buzzer | `Buzzer: Off / On` | Off, On |
-| Local Server | `Home Assistant` | Off, On; default Off; visible when Wi-Fi is enabled |
+| Local Server | `Home Assistant: Off / On` under Wi-Fi | Off, On; default Off |
 | Play Melody | Hardware Test action row | Chime, Tetris |
 
 LED Indicator appears above LED Brightness in Display & Touch. Brightness omits
 its value in the parent menu; its choice screen selects the current value.
 
-Home Assistant remains visible when Wi-Fi is enabled but disconnected. Its
+Log Measurement remains selectable during Recording and Paused; the preference
+applies to subsequent Idle measurements. See
+[Measurement Logging](settings.md#measurement-logging).
+
+Home Assistant is in the Wi-Fi submenu, including when Wi-Fi is off. Its
 selection is retained during Tracking; see [Local Server](local_server.md).
 
 Both interval menus retain exact saved values and offer the same fixed choices.

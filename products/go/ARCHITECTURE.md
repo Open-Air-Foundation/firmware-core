@@ -3,7 +3,8 @@
 Go composes shared ESP-IDF components into a battery-powered air-quality monitor
 with GPS, an e-paper display, touch/buttons, and BLE or Wi-Fi connectivity.
 It measures PM, CO2, TVOC, NOx, temperature, humidity, and pressure;
-tracking combines measurements with GPS in persistent route files.
+tracking combines measurements with GPS in persistent route files. Optional
+measurement logging stores raw Idle samples without GPS on the same NAND.
 This document explains ownership, boot paths, task boundaries, and data flow.
 Use the [product README](README.md) for setup and the
 [detailed documentation](#detailed-documentation) for subsystem contracts.
@@ -66,6 +67,7 @@ The orchestrator separately owns connectivity handoffs and interaction gates.
 | Wi-Fi preference | GoSettings | Enables network use without requiring a connection to be available |
 | Behavior | Orchestrator | Idle, Tracking, or Shutdown |
 | Tracking state | Orchestrator with StorageService | Recording and Paused use Tracking Interval and BLE; only Recording appends route points |
+| Measurement logging preference | GoSettings | Enables persistent scheduled Idle samples in both interactive and timer-wake paths |
 | Lock state | Orchestrator | Gates menu interaction and measurement sleep |
 | Connectivity state | Orchestrator | Chooses BLE or Wi-Fi service ownership, including handoff cleanup |
 | Wi-Fi fallback | Orchestrator | Gives up network attempts for this runtime and permits Idle sleep |
@@ -450,17 +452,25 @@ sequenceDiagram
     Note over Orch: Continue event loop, Tracking prevents deep sleep
 ```
 
-Idle follows the acquisition and chart-cache path without route appends;
-it publishes raw data to the cloud snapshot and corrected data to the local API.
+Idle follows the acquisition and chart-cache path and, when logging is enabled,
+appends a raw measurement record without GPS. It publishes raw data to the cloud
+snapshot and corrected data to the local API.
 The cloud worker posts independently on its transport schedule. A snapshot
 update is not itself a network POST.
+
+The timer-wake path logs its sample directly because the orchestrator is not
+running. Both paths close the log before deep sleep and retain its sequence in
+RTC for resume. StorageService owns the shared route/log writer, rotation, and
+reclamation. See [Measurement Logging](docs/orchestrator.md#measurement-logging)
+for lifecycle and [Storage Service](docs/storage_service.md#measurement-log-lifecycle)
+for file contracts.
 
 ### Measurement Views and Consumers
 
 | Consumer | View | Boundary |
 |---|---|---|
 | Cloud POST, BLE Measures, and sleep-cycle broadcasts | Raw | External consumers choose their correction policy |
-| Persistent routes and BLE history export | Raw | Corrections never rewrite stored points |
+| Persistent routes, measurement logs, and BLE history export | Raw | Corrections never rewrite stored records |
 | RTC chart cache | Raw | Rendering applies the current corrections to a scratch view |
 | Current display and rendered charts | Corrected | Display-unit conversion follows correction |
 | Back LED | Corrected PM2.5 or unchanged CO2 | Follows the selected indicator |
@@ -476,8 +486,8 @@ without changing saved calibration; lock state alone does not.
 consumer mapping, runtime policy, and wake initialization rules.
 
 A manual refresh updates current readings and transport snapshots without
-adding chart or route samples or resetting scheduled timers. A pending scheduled
-measurement may satisfy the refresh and retain its scheduled origin. See
+adding chart, measurement-log, or route samples or resetting scheduled timers.
+A pending scheduled measurement may satisfy the refresh and retain its scheduled origin. See
 [Shake-To-Refresh](docs/orchestrator.md#shake-to-refresh).
 
 ### Unlock While the Runtime Is Active
@@ -544,8 +554,8 @@ production reset paths preserve active corrections. See
 - **Power:** PMID stays armed across measurements to avoid boost-start inrush
   resets. Native SPS30 sleep and bus isolation reduce consumption; EN_PM is not
   a supply switch. See [PMID rationale](docs/power_management.md#why-pmid-is-session-armed).
-- **Persistence:** RTC charts survive deep sleep, route files survive power-off,
-  and NVS stores settings. Route creation and synchronization must succeed before
+- **Persistence:** RTC charts survive deep sleep, routes and measurement logs
+  survive power-off, and NVS stores settings. Route creation and synchronization must succeed before
   making durability claims; see [Storage Service](docs/storage_service.md#durability-budget).
 - **Hardware boundaries:** `GoBoard`, shared HALs, and RTOS abstractions let
   boot and policy logic run under `TEST_HOST`. Host tests cover logic; physical

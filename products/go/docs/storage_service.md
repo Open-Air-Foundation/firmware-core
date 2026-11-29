@@ -1,15 +1,15 @@
 # Storage Service
 
-Two-tier storage management for AirGradient Go. Maintains a temporary ring
-buffer of sensor measurements for chart rendering (survives deep sleep) and a
-persistent binary log of GPS + sensor data for route tracking (survives
-power-off). Called synchronously by the orchestrator — no independent task.
+Storage management for AirGradient Go: a temporary chart ring buffer in RTC
+memory, persistent GPS/sensor route files, and persistent raw measurement logs
+on NAND. The orchestrator and timer-wake boot path call it synchronously;
+there is no independent storage task.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| [`products/go/main/go_storage.h`](../main/go_storage.h) | `RoutePoint`, `CacheField`, and `StorageService` declarations |
+| [`products/go/main/go_storage.h`](../main/go_storage.h) | Record types, `CacheField`, and `StorageService` caller contracts |
 | [`products/go/main/go_storage.cpp`](../main/go_storage.cpp) | Temporary cache delegation to `PayloadCache`; route and measurement log file I/O |
 
 ## Dependencies
@@ -53,6 +53,29 @@ correction logic — `cache_measurement()` calls `push()`,
 | File naming | `route_NNNNN.bin` (zero-padded 5-digit session ID, e.g. `route_12345.bin`) |
 | One file per | Tracking session identified by a 5-digit random session ID (10000–99999) |
 
+### Persistent (Measurement Logs)
+
+| Property | Value |
+|---|---|
+| Backend | Same NAND FATFS as routes; survives deep sleep and power-off |
+| Contents | Raw `MeasuresAGo`, signed 64-bit UTC seconds, and battery percentage; no GPS |
+| Directory | `<mount_path>/measures/` |
+| File naming | `log_NNNNNNNNNN.bin`, using a nonzero 32-bit sequence |
+| File format | Version 1 header followed by native `MeasurementLogRecord` structs |
+| File limit | `LOG_RECORD_LIMIT`: 1024 complete records |
+| Reclamation threshold | `STORAGE_RESERVE_KB`: 5 KiB; reclaim when whole free KiB are at or below this value |
+
+The application supplies only scheduled Idle measurements when logging is
+enabled. See [logging lifecycle](orchestrator.md#measurement-logging) for boot,
+tracking, settings, and sleep transitions.
+
+The header carries magic, version, native record size, sequence, and a reserved
+word. Reads validate the header; native records are not a portable client
+format. BLE converts them to the
+[39-byte measurement wire format](../go_ble_client.md#appendix-measurement-record-binary-format).
+Unavailable sensor fields remain invalid. Timestamps before 2020-01-01 are
+stored as zero (unknown); later clock synchronization does not rewrite them.
+
 ## RoutePoint Struct
 
 ```cpp
@@ -79,8 +102,8 @@ Before writing a point, `append_route_point()` checks `is_fix_valid()`. If the
 fix is `NoFix`, it stores `GPS_LATITUDE_INVALID`, `GPS_LONGITUDE_INVALID`, and
 `GPS_ALTITUDE_INVALID` instead of any coordinates retained by the GPS driver.
 The timestamp, sensor readings, battery, and GPS fix metadata are preserved.
-Valid 2D/3D fixes keep their coordinates. Timer wakes only update
-the chart cache; they do not record route points.
+Valid 2D/3D fixes keep their coordinates. Timer wakes update the chart cache and,
+when enabled, measurement logs; they do not record route points.
 
 Existing records are unchanged. BLE History continues exporting stored fields
 through its existing encoder; newly written no-fix points contain invalid
@@ -107,7 +130,7 @@ the corresponding `MeasuresInvalid` sentinel so the caller can identify and
 skip them during rendering.
 
 Storage always receives raw `MeasuresAGo` values. Measurement correction is not
-applied by `StorageService`, so RTC chart samples and persistent route points
+applied by `StorageService`, so RTC chart samples, measurement logs, and route points
 retain the original sensor readings. The orchestrator corrects chart scratch
 copies when rendering, while BLE History exports the raw route-point copies and
 leaves correction policy to the client. See the
@@ -129,7 +152,7 @@ wake if the previous chart data should be recovered.
 
 The borrowed cache and NAND objects must outlive this service. Calls are
 synchronous and require caller serialization; the service does not provide a
-worker or general-purpose locking around route I/O. See
+worker or general-purpose locking around file I/O. See
 [`go_storage.h`](../main/go_storage.h) for complete signatures.
 
 | Method | Description |
@@ -174,6 +197,9 @@ measurement-log cleanup leaves an open route alone.
 | `clear_routes()` | Deletes all files under `<mount_path>/routes/`. Used by Clear Data and Factory Reset. Returns `true` when all route files are removed. |
 | `total_capacity_kb()` | Total FATFS capacity in kilobytes for BLE status reporting. Uses `esp_vfs_fat_info()` on target and `statvfs()` under `TEST_HOST`. |
 | `used_kb()` | Used FATFS capacity in kilobytes for BLE status reporting. Uses the same target/host split as `total_capacity_kb()`. |
+
+Capacity reporting and measurement-log reclamation use the same filesystem
+space query. A failed query does not authorize deletion.
 
 Stopping tracking before the first append leaves a zero-point route file. The
 file remains a valid completed session: session listing includes it, point
@@ -284,6 +310,55 @@ surfacing, and `_last_fsync_ms` update behavior directly via call counts
 without depending on libc buffering or FATFS cache semantics. Production
 builds compile to direct `fflush` / `fsync` calls with no overhead.
 
+The seam also injects partial measurement writes, capacity-query failure, and
+free-space/reclamation results for log tests. The normal host capacity query
+uses `statvfs()`; firmware uses `esp_vfs_fat_info()`.
+
+## Measurement Log Lifecycle
+
+`append_measurement()` creates a file on demand, resumes the selected sequence,
+or rotates before exceeding 1024 records. `close_measurements()` flushes and
+closes while retaining that sequence. `finish_measurements()` also clears the
+sequence, so the next append starts a new file. Both release the handle even
+on sync/close failure. See [`go_storage.h`](../main/go_storage.h) for the full
+read, list, delete, and download-protection contracts.
+
+Resume removes an incomplete trailing record. A missing file or invalid header
+clears the selected sequence so the next append creates a fresh log. I/O
+failures retain the sequence for a later retry. Complete records have no checksum;
+header validation and tail repair do not detect all corruption.
+
+New headers and sequence updates are synchronized before creation succeeds.
+The first append after opening is synchronized; subsequent appends use the
+same `CONFIG_TRACKING_FSYNC_INTERVAL_MS` interval as routes. Closing attempts
+another sync. A successful buffered write is not a durability guarantee, and
+recent unsynchronized records can be lost on power failure.
+
+### Sequence and Reclamation
+
+`measures/sequence.bin` stores the last allocated sequence and its complement.
+Normal deletion, Clear Data, and factory reset preserve this counter. If missing
+or damaged, it is recovered from the highest matching log filename, including
+unreadable logs. Previously deleted IDs can then be reused. Creation refuses to
+overwrite an existing file or wrap past `UINT32_MAX`.
+
+At low space, the writer is finished and whole measurement files are deleted
+in ascending sequence order until free space exceeds the threshold. A file
+with fewer than 1024 records can also be reclaimed.
+Routes are never deleted by this policy. If space cannot be obtained, the append
+fails and a later scheduled measurement can retry.
+
+One measurement file can be protected for BLE download. Starting the download
+syncs it if it is the open writer, captures its record count, and protects it
+from deletion. Later appends are outside that download's fixed count. Protection
+remains until the export is released; see [History Export](ble_service.md#history-export).
+Direct deletion also refuses the currently selected log, even when its handle
+is closed for sleep or tracking.
+
+`clear_measurements()` first closes the writer, then attempts deletion of all
+matching logs. A close failure prevents that deletion pass; a file-deletion
+failure can leave a partially cleared directory. The counter is retained.
+
 ## Session ID
 
 The tracking session ID is a 5-digit random integer in the range 10000–99999.
@@ -345,7 +420,8 @@ orchestrator rejects deletion of the current Recording or Paused session.
 
 `on_sensor_data()` caches only `Scheduled` measurements, regardless of tracking
 state. Manual `Refresh` results update live presentation without adding chart
-samples or route points. Scheduled results append a `RoutePoint` only when
+samples, measurement logs, or route points. Scheduled Idle results also append
+a measurement log when enabled. Scheduled results append a `RoutePoint` only when
 `is_recording()` is true: state is
 Recording and the route file is open. Paused measurements are not backfilled
 into the route on Resume.
@@ -366,9 +442,10 @@ and their snackbar / BLE notifications.
 
 ### On Clear Data / Factory Reset
 
-`clear_data()` stops a Recording or Paused session, clears the chart cache, and
-removes route files. Factory reset builds on these operations before resetting
-settings and BLE bonds.
+`clear_data()` stops tracking, ends BLE History, and attempts measurement-log,
+chart-cache, and route cleanup. Failure does not roll back successful deletions.
+Factory reset builds on these operations. See
+[Clear Data](orchestrator.md#clear_data) for result handling.
 
 ### Before Deep Sleep
 
@@ -390,6 +467,8 @@ If `init()` returns `false`:
   `false` immediately; route logging is unavailable.
 - Temporary cache (`cache_measurement`, `read_cached_field`, etc.) still works
   independently via RTC memory.
+- Measurement-log appends fail and are logged; the saved logging preference
+  remains enabled so later measurements can retry.
 - The orchestrator surfaces the NAND failure inline via the
   `"Storage error — can't track"` snackbar and a BLE Status notify with
   `tracking=false` whenever the user attempts to start tracking.
@@ -411,8 +490,11 @@ because each one is at least one window after the previous successful sync.
 
 [`go_storage.tests.cpp`](../tests/go_storage.tests.cpp) covers create/resume intent,
 empty-file and first-append synchronization, sync failures, and torn-record
-truncation. [`go_orchestrator.tests.cpp`](../tests/go_orchestrator.tests.cpp) covers
-tracking transitions and storage-error handling. Use the
+truncation, shared-writer ownership, measurement rotation, sequence recovery,
+oldest-file reclamation, download protection, and log read/delete failures.
+[`go_orchestrator.tests.cpp`](../tests/go_orchestrator.tests.cpp) and
+[`go_app.tests.cpp`](../tests/go_app.tests.cpp) cover logging policy and boot paths.
+Use the
 [host-test workflow](../../../tests/README.md). Host fault injection verifies
 control flow; real power-cut behavior still requires device verification.
 

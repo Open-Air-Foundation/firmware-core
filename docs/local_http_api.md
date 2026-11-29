@@ -162,6 +162,7 @@ and cross-field policy.
 | `measurementInterval` | Integer | Seconds; product-defined range | Measurement interval for products exposing a single cadence. |
 | `idleInterval` | Integer | Seconds; product-defined range | Measurement interval while Idle, for products with separate cadences. |
 | `trackingInterval` | Integer | Seconds; product-defined range | Measurement interval during a tracking session, for products with separate cadences. |
+| `logMeasurements` | Boolean | `true`, `false` | Enable persistent measurement logging; availability and logging policy are product-defined. |
 | `gpsMode` | String | `off`, `tracking`, `always` | GPS operating mode. |
 
 #### Feedback Fields

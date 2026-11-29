@@ -288,7 +288,7 @@ contains the full snapshot.
 | Config Read | — | <512 B | Read-Long / Read Blob |
 | Config Notify | — | <180 B | One notification when MTU is at least 185 |
 | History control | ~40 B; larger for lists | Varies with list metadata | One notification per response; request MTU 512 |
-| History data | 42 B (measurement), 59 B (route) | 59 B | One record per notification; see §12 for MTU requirements |
+| History data | 159 B (4 measurements), 227 B (4 route points) | 227 B | Up to four records on Start, one on Fill; see §12 for MTU requirements |
 | OTA data | — | `MTU - 3` (509 B at MTU 512) | Sequential Write Without Response |
 
 ---
@@ -1155,8 +1155,9 @@ only be sent after a download has completed (after receiving `"done"`).
 Send at most 50 indices per request and keep the complete encoded command
 within 256 bytes and the negotiated write limit. For larger gaps, send multiple
 `fill` requests, waiting for each `done` before sending the next. For either
-dataset, omit `kind` and `session`. All indices must be below `started.total`
-(`invalid_index` otherwise); requests during streaming return `busy`.
+dataset, omit `kind` and `session`. Request indices below `started.total`.
+Measurement downloads reject out-of-range indices with `invalid_index`;
+route downloads skip unreadable indices. Wait for `done` before another command.
 
 #### End Download
 
@@ -1311,8 +1312,9 @@ Binary layout:
 | 1 | 2 | uint16_le | Index of the first point in this chunk |
 | 3 | N × pt_size | bytes | Packed records using the layout from `started` |
 
-Current firmware sends **one record per notification**: 59 bytes for a route
-point or 42 bytes for a measurement record, including the three-byte header.
+Initial downloads send up to four records per notification: at most 227 bytes
+for routes or 159 bytes for measurement logs, including the three-byte header.
+Fill responses send one record per notification (59 or 42 bytes respectively).
 Derive the record count from `(notification_length - 3) / pt_size`; reject
 payloads that are not an exact multiple.
 
@@ -1378,9 +1380,9 @@ Sent when an operation fails.
 | `"flash_error"` | Measurement snapshot setup failed (including missing file or sync failure), or a record read failed |
 | `"delete_failed"` | File deletion failed, including a missing log or the current measurement writer |
 | `"unsupported_export"` | Export exceeds 65,535 records |
-| `"invalid_index"` | A `fill` index is outside the fixed export count |
+| `"invalid_index"` | A measurement `fill` index is outside the fixed export count |
 | `"session_active"` | Cannot delete the active tracking session |
-| `"busy"` | `fill` arrived during streaming, provisioning/setup blocks `list` / `start` / `fill`, or BLE release is pending (see §10) |
+| `"busy"` | Provisioning/setup blocks `list` / `start` / `fill`, or BLE release is pending (see §10) |
 
 ### 8.4 Download Protocol Flow
 
@@ -1394,7 +1396,7 @@ sequenceDiagram
     Device-->>Phone: 0x00 sessions pages
     Phone->>Device: start session N
     Device-->>Phone: 0x00 started, total 300
-    loop One record per notification
+    loop Up to four records per notification
         Device-->>Phone: 0x01 index and packed points
     end
     Device-->>Phone: 0x00 done, sent 300
@@ -1890,11 +1892,11 @@ finish without a timeout.
 - **Measures notifications**: the maximum Measures payload is approximately
   135 bytes, requiring an MTU of at least 138 bytes. MTU 185 or higher is
   recommended for normal operation.
-- **History notifications**: current binary chunks contain one record: 59
-  application bytes for routes (MTU at least 62), or 42 for measurement logs
-  (MTU at least 45). These binary minima do not cover the larger CBOR control
-  responses. Request the preferred **MTU 512** to leave room for CBOR list
-  responses. A larger MTU does not increase records per chunk.
+- **History notifications**: initial binary chunks contain up to four records:
+  227 application bytes for routes (MTU at least 230), or 159 for measurement logs
+  (MTU at least 162). These binary minima do not cover all CBOR control responses.
+  Request the preferred **MTU 512** to leave room for CBOR list responses.
+  Batches do not shrink to fit a smaller MTU. Fill responses contain one record.
 - **OTA Data writes**: use Write Without Response with chunks no larger than
   `MTU - 3`, and no larger than the device's 512-byte write cap. At the preferred
   MTU 512, the maximum ATT payload is 509 bytes.
@@ -1918,9 +1920,9 @@ errors and [Config Response](#response) for validation and persistence behavior.
 | `"flash_error"` | Measurement snapshot setup or a record read failed | Re-list, then retry `start` or skip the file |
 | `"delete_failed"` | Delete failed or file is the current measurement writer | End logging to close the writer, or retry a different file |
 | `"unsupported_export"` | More than 65,535 records | Skip the export; this protocol cannot transfer it |
-| `"invalid_index"` | `fill` index is outside the snapshot | Use indices below `started.total` |
+| `"invalid_index"` | Measurement `fill` index is outside the snapshot | Use indices below `started.total` |
 | `"session_active"` | Cannot delete the active tracking session | Stop tracking first via Config `"stop_tracking"` command, then retry |
-| `"busy"` | `fill` during streaming, provisioning/setup contention, or BLE release pending | Wait for `done` or setup completion; reconnect after release |
+| `"busy"` | Provisioning/setup contention or BLE release pending | Wait for setup completion; reconnect after release |
 
 ### Connection Errors
 

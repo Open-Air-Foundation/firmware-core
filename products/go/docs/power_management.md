@@ -523,6 +523,10 @@ A saved SSID found by the scan promotes to the orchestrator, which starts a fres
 is reused. A latched button also promotes unlocked and suppresses the wake press;
 insufficient remaining sleep promotes locked. No route points are written here.
 
+When measurement logging is enabled, the fast path appends its raw sample and
+closes the log before returning. Sleep and promotion retain the current file
+sequence. See [Measurement Logging](orchestrator.md#measurement-logging).
+
 Inactive GPS sleep probing can be retried before final sleep calculation; probe
 and teardown time count against the interval. See
 [fast-path initialization](hardware_init.md#fast-path-boot-goappexecute_fast_path).
@@ -575,6 +579,10 @@ reserved bits. RTC save/load copies the complete state, preserving the mask.
 `behavior`, `lock_state`, and `tracking_state` are separate
 one-byte enums; `tracking_session_id` remains a separate four-byte integer.
 Their defaults are Idle, Locked, Idle, and zero respectively.
+`measurement_log_sequence` is another four-byte integer, default zero. It
+identifies the log to resume after deep sleep; zero means create on the next
+eligible append. The saved logging preference remains in NVS. This field uses
+the space before the aligned GPS deadline without increasing the structure size.
 `tracking_timing` adds four `uint32_t` second-based fields for the original
 session start, accumulated recording duration, current recording-segment start,
 and last accepted-record time. All default to `TRACKING_TIME_INVALID_S`; zero is
@@ -587,7 +595,7 @@ size assertion in host and firmware builds.
 The structure carries tracking fields, but application boot initializes a new
 Idle session instead of restoring them. Normal sleep eligibility requires Idle,
 so timer wakes do not resume a route. The fast path updates PM
-warm state and the GPS deadline. Tracking timing
+warm state, the measurement-log sequence, and the GPS deadline. Tracking timing
 uses retained monotonic time rather than GPS/system UTC.
 The timing data is not persisted in route files and does not migrate an active
 session through a cold boot or firmware update.
