@@ -99,8 +99,7 @@ result, the wake cause, and RTC state to the pure function
 | `PowerOn` | Otherwise, including software reset | `Interactive` with empty BootHandoff |
 | `Timer` + `Locked` | `is_fast_path_wake()` | `FastPath` — measure, display, sleep or promote |
 | `Timer` + `Unlocked` | Not fast-path eligible | `Interactive` |
-| `Button` + `Offline` | -- | `ButtonWake` — four-phase early paint |
-| `Button` + non-Offline | -- | `Interactive` |
+| `Button` | -- | `ButtonWake` — four-phase early paint |
 
 Charging-only detection checks `ESP_RST_POWERON`, not just the broader
 `WakeCause::PowerOn` mapping. It initializes buses and the BMS, then makes up
@@ -113,11 +112,13 @@ selects the charging-only path even when external power cannot be confirmed.
 GoApp consumes the request and uses the existing charging-only display and
 polling loop.
 
-Before path selection, Energy Saving clears retained tracking state and the
-GPS-enabled flag. It never recovers a pending tracking start.
+A saved one-shot tracking-start intent is handled by the selected application
+boot path. It suppresses startup display, LED, and buzzer effects, clears stale
+receiver deadlines, and starts tracking after initialization. Charging-only
+routing retains priority; see [GPS restart](gps_service.md#starting-tracking-while-gps-sleeps).
 
 `run_charging_only()` initializes the fuel gauge and display, disables PM power,
-requests long GPS sleep when Energy Saving is saved, and uses the detection
+prepares inactive GPS for interval sleep, and uses the detection
 status to show Charging or Battery Full. It feeds the external watchdog from the main CPU, sleeps in two-second light-sleep intervals,
 and polls the initialized
 charger after timer wake. It starts no sensor, radio, storage, orchestrator, or
@@ -149,7 +150,7 @@ their hardware sequencing requires.
 | `init_spi()` | SPI bus |
 | `init_fuel_gauge()` | V1 BQ27427 recovery/configuration or V2 BQ27742 cell configuration; requires buses, independent from the charger |
 | `init_bms()` | BQ25629 charger driver (requires buses); returns availability and remains retryable after failure |
-| `init_wifi_subsystem()` | ESP-IDF Wi-Fi stack: netif, event loop, `esp_wifi_init`, storage mode, event handlers, single-shot timers. **Not** called by `init_core()` — `Orchestrator::enter_stationary()` and on-demand Portable provisioning invoke it. Portable boots without a provisioning request avoid the cost. Idempotent at both the board layer (`_wifi_inited` flag) and the HAL layer. |
+| `init_wifi_subsystem()` | ESP-IDF Wi-Fi stack: netif, event loop, `esp_wifi_init`, storage mode, event handlers, single-shot timers. **Not** called by `init_core()`; connectivity and fast-path recovery initialize Wi-Fi only when needed. The manager can reinitialize the driver after Tracking releases it. |
 | `init_core()` | Convenience gate: calls `init_nvs` + `init_buses` + `init_spi` (skips what's done). Deliberately excludes fuel-gauge, BMS, and Wi-Fi initialization. |
 
 ### Lazy Service Accessors
@@ -170,7 +171,7 @@ process lifetime (never freed — the app never returns).
 | `wifi_hal()` | `EspWifiHal` instance | — (lazy C++ construction only; ESP-IDF Wi-Fi init runs in `init_wifi_subsystem()`) |
 | `wifi_manager()` | `WifiManager` constructed against the HAL | NVS for the saved-networks store, then `wifi_hal()` — the manager's constructor only registers callbacks, so construction against an uninitialised HAL is safe; driver calls fire when `WifiService` actions run |
 | `http_server()` | `IdfHttpServer` for the Wi-Fi captive-portal transport | — (lazy) |
-| `ble_server()` | `NimbleBleServer` shared between Portable BLE and Stationary BLE provisioning | — (lazy) |
+| `ble_server()` | `NimbleBleServer` shared between data BLE and standalone BLE setup | — (lazy) |
 | `ag_client()` | `AgClient` with `begin(serial, Wifi)` on first call | — (lazy construction; no HTTP request) |
 
 GoHardwareBoard enforces these prerequisites with `assert()` — calling an
@@ -204,7 +205,7 @@ the accelerometer available for diagnostics without shake polling.
 | **Charging only** | Detection: `init_buses()` → BMS retry; runner: `init_fuel_gauge()` → `power().set_pm_power(false)` → `init_spi()` → `display()` → light-sleep polling |
 | **Fast path** | `init_core()` → `init_fuel_gauge()` → BMS retry → `release_gpio_holds()` → `power().set_pm_power(true)` → `sensors(warm)` → `storage()` → `display()`; may sleep degraded after BMS failure |
 | **Button wake** | V2: `init_buses()` first; both: `init_spi()` → `display()` → early paint → `init_core()` → `init_fuel_gauge()` → BMS retry → restart on failure → `release_gpio_holds()` → `power().set_pm_power(true)` → `sensors()` → ... |
-| **Interactive** | If no frame is painted: V2 `init_buses()`, then both `init_spi()` → `display()` → early paint; continue with `init_core()` → `init_fuel_gauge()` → BMS retry → restart on failure → `release_gpio_holds()` → `power().set_pm_power(true)` → `sensors()` → `storage()` → `display()` → orchestrator may call `init_wifi_subsystem()` on first `enter_stationary()` |
+| **Interactive** | If no frame is painted: V2 `init_buses()`, then both `init_spi()` → `display()` → early paint; continue with `init_core()` → `init_fuel_gauge()` → BMS retry → restart on failure → `release_gpio_holds()` → `power().set_pm_power(true)` → `sensors()` → `storage()` → `display()` → orchestrator may call `init_wifi_subsystem()` on `enter_wifi()` |
 | **Factory learning** | `init_core()` → `init_fuel_gauge()` → BMS retry → restart on failure → `release_gpio_holds()` → construct runner |
 
 Hardware sequencing constraints:
@@ -231,9 +232,8 @@ Hardware sequencing constraints:
   operation the PMID readiness check is skipped, so SPS30 data may be invalid
 - **Wi-Fi subsystem** must be initialised before any STA / AP / scan
   call hits the driver. The lazy accessors only construct the C++
-  objects; the orchestrator's first Stationary entry triggers
-  `init_wifi_subsystem()`. Portable provisioning also calls it lazily on its
-  first scan/connect request; ordinary Portable BLE use does not.
+  objects. Wi-Fi entry, attached requests, and timer-wake scans initialize the
+  subsystem when needed; data BLE alone does not require Wi-Fi initialization.
 
 ## BootHandoff
 
@@ -244,6 +244,10 @@ a fresh power-on boot.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `display_painted` | `bool` | `false` | Display already shows valid content |
+| `tracking_restart` | `bool` | `false` | Silent application restart consumes the saved tracking-start intent |
+| `wifi_state` | `BootWifiState` | `Off` | `NetworkFound` passes a scan-selected saved network to interactive boot |
+| `wifi_ssid` | `char[33]` | Empty | Selected saved SSID, not a completed connection |
+| `measurement_started_ms` | `uint32_t` | `0` | Baseline for the measurement completed before promotion |
 | `measurement_completed` | `bool` | `false` | A measurement was completed during boot |
 | `suppress_wake_press` | `bool` | `false` | Suppress first ButtonPower short-press |
 | `initial_lock_state` | `LockState` | `Locked` | Initial lock state for orchestrator |
@@ -253,8 +257,8 @@ a fresh power-on boot.
 ## Interactive Boot (GoApp::run_interactive)
 
 Handles both fresh boot (empty BootHandoff) and fast-path promotion.
-When no frame was already painted by the fast path, it starts a deferred
-snapshot or `Getting Ready` splash refresh before completing core initialization.
+Except during a silent tracking restart, if the fast path has not painted a
+frame, it starts a deferred snapshot or `Getting Ready` splash refresh before completing core initialization.
 V2 initializes I2C and the expander before painting; V1 can initialize I2C while
 the display refreshes. Initialization is idempotent:
 
@@ -264,7 +268,7 @@ the display refreshes. Initialization is idempotent:
 | 2 | Core init | `_board.init_core()` (no-op if already done) |
 | 3 | Battery devices | `_board.init_fuel_gauge()` → BMS retry; restart if unavailable |
 | 4 | Settings | `_board.load_settings()` |
-| 5 | LED service | `_board.led_service()` → `init()` + `start()` + boot animation on `PowerOn` |
+| 5 | LED service | `_board.led_service()` → `init()` + `start()` + boot animation on `PowerOn` unless tracking restart |
 | 6 | Sensors | `_board.sensors()` |
 | 7 | GPS + touch | `_board.new_gps_driver()`, `_board.new_touch_sensor()` |
 | 8 | Storage | `_board.display().flush()` → `_board.storage()`; waits for the early display refresh before NAND uses SPI |
@@ -282,11 +286,12 @@ tasks, no input handling. Returns a `FastPathResult` for testability.
 | Step | Behavior |
 |---|---|
 | Initialize | Initialize core, battery devices, and sensors; release GPIO holds and enable PM. BMS gets two attempts before continuing degraded. |
-| GPS | Probe at 9600 baud and request long sleep, even with a retained deadline. This overlaps PM warmup. |
+| Wi-Fi scan | If enabled with saved credentials, start an asynchronous recovery scan before GPS and warmup. See [scan timing](power_management.md#fast-path-timer-wake). |
+| GPS | If inactive, probe at 9600 baud and request Idle-interval sleep. Active Always On GPS remains running. This overlaps PM warmup. |
 | Gas | Start SGP41 conditioning, use timer-only light sleep, discard the first raw sample, wait 500 ms, retain the second, then turn the heater off. |
 | Measure | Wait out any remaining cold PM warmup, then read PM and other sensors once. No PM discard reads run during fast-path warmup. |
 | Store and display | Sleep PM early if a long sleep is expected; cache measurements without route points, poll battery, and paint the dashboard. |
-| BLE during display | If deep sleep is expected with no latched button or shutdown request, broadcast raw measurements during refresh, then stop and deinitialize BLE. See [broadcast lifecycle](ble_service.md#offline-broadcast-lifecycle). |
+| BLE during display | If deep sleep is expected with no saved network found, latched button, or shutdown request, broadcast raw measurements during refresh, then stop and deinitialize BLE. See [broadcast lifecycle](ble_service.md#sleep-cycle-broadcast-lifecycle). |
 | Decide | If sleep is planned and the early GPS request failed, retry it. Recalculate remaining sleep afterward, then check the latched button and return Sleep or Promote. Thermal Shutdown returns before this step. |
 
 GoApp owns acquisition timing. The gas window is 10 s, with wake scheduled
@@ -306,7 +311,8 @@ the device. See [GPS sleep probing](gps_service.md#fast-path-sleep-probing).
 GoBoard's `install_button_isr()` / `remove_button_isr()` manage a
 falling-edge ISR that latches presses while the CPU is awake. Gas and PM
 light sleep use timer wake only. Acquisition, storage, and display finish
-before the final promotion check, including any final GPS sleep retry.
+before the final promotion check, including any final GPS sleep retry needed
+when deep sleep is still planned.
 The ISR is removed before `InputService` construction.
 
 ### Promotion Handoff
@@ -315,11 +321,13 @@ On button press: unlocked, suppress wake press, display snapshot from RTC
 (stale values + "Unlocked" snackbar), fresh measures if available.
 
 On sleep too short: locked, display painted with locked dashboard,
-measurement completed.
+measurement completed. On a saved network found: include `NetworkFound` and its
+SSID so the orchestrator can connect without repeating the recovery scan.
+All completed-measurement handoffs preserve the acquisition baseline.
 
 ## Button-Wake Path (GoApp::run_button_wake_path)
 
-Button wake in Offline mode. V2 calls `init_buses()` before Phase 1 so display
+Button wake from deep sleep. V2 calls `init_buses()` before Phase 1 so display
 D/C is available. V1 keeps I2C initialization in Phase 2. The four-phase boot uses
 individual init methods for fine-grained ordering:
 
@@ -479,9 +487,9 @@ All pin assignments in `board_config.h`. Known I2C addresses:
 
 `GoHardwareBoard::serial_number()` calls `build_serial_number()` from
 `airgradient-common`. Returns a 12-character lowercase hex string derived
-from the ESP32 MAC address. In Portable mode, BLE advertises as
+from the ESP32 MAC address. Data BLE advertises as
 `AirGradient Go <last4hex>` (last four chars of the serial; see
-[`ble_service.md`](ble_service.md#advertising)). In Stationary mode, the
+[`ble_service.md`](ble_service.md#advertising)). During Wi-Fi setup, the
 captive-portal AP advertises as `airgradient-<serial>` and the
 provisioning BLE manufacturer-data payload is `P-1PSG#<serial>` after the
 company-ID prefix.
@@ -493,7 +501,7 @@ Host-testable free functions co-located with GoApp:
 | Function | Purpose |
 |---|---|
 | `select_boot_path()` | Determine ChargingOnly / FastPath / ButtonWake / Interactive |
-| `is_gps_active_at_boot()` | GPS mode + tracking state → bool |
+| `is_gps_active_at_boot()` | Saved GPS preference with Idle boot state → bool |
 | `measures_to_ago()` | Convert shared `Measures` → product `MeasuresAGo` |
 | `build_fast_path_display()` | Build `DisplayValues` for locked dashboard |
 | `build_wake_values()` | Build `DisplayValues` from RTC snapshot |

@@ -15,9 +15,9 @@ measurement transports retain raw sensor values.
 | [`go_cloud.cpp`](../main/go_cloud.cpp) | AirGradient cloud wire parsing into `GoConfigUpdate` |
 | [`go_local_api.cpp`](../main/go_local_api.cpp) | Local API mapping, semantic validation, and translation into `GoConfigUpdate` |
 | [`serial_command.cpp`](../main/serial_command/serial_command.cpp) | Manufacturing USB command parser and typed correction requests |
-| [`go_settings.cpp`](../main/go_settings.cpp) | Grouped correction persistence, boot-time loading, and operating-mode policy |
+| [`go_settings.cpp`](../main/go_settings.cpp) | Grouped correction persistence, boot-time loading, and runtime correction policy |
 | [`go_orchestrator.cpp`](../main/go_orchestrator.cpp) | Persist-before-activate updates and raw/corrected consumer routing |
-| [`go_app.cpp`](../main/go_app.cpp) | Offline timer-wake fast-path correction |
+| [`go_app.cpp`](../main/go_app.cpp) | Timer-wake fast-path correction |
 
 ## Dependencies
 
@@ -40,7 +40,7 @@ measurement transports retain raw sensor values.
 | `are_measurement_corrections_valid()` | Validate the complete correction set before persistence or activation |
 | `measurement_corrections_equal()` | Detect whether the corrected presentation must be recomputed |
 | `apply_measurement_corrections()` | Copy a raw `MeasuresAGo` and replace only corrected PM2.5, temperature, and humidity fields |
-| `effective_measurement_corrections(settings)` | Return a correction copy selected for the Go operating mode without changing saved calibration |
+| `effective_measurement_corrections(settings, tracking, wifi_fallback)` | Return a correction copy selected for the Go runtime policy without changing saved calibration |
 | `GoConfigUpdate` | Queue-copyable partial update shared by cloud fetch and the local API adapter |
 | `GET /api/v1/config` | Return the active corrections using local API names and canonical shapes |
 | `PUT /api/v1/config` | Submit a partial local correction update for validation and queued application |
@@ -71,16 +71,19 @@ Both linear PM algorithms preserve an exact raw zero and clamp negative results
 to zero. Go ignores `useEpa2021` for both. Temperature conversion to
 Fahrenheit and presentation rounding happen after correction.
 
-### Operating Mode
+### Runtime Policy
 
 `effective_measurement_corrections()` bypasses temperature and humidity
-corrections in Energy Saving (`OperatingMode::Offline`). Portable and Stationary
-apply the saved algorithms. PM2.5 correction stays active in every mode.
+corrections when `GoRuntimePolicy::sleep_allowed()` is true and the Idle interval
+is at least 300 seconds. This means Idle with Wi-Fi disabled or runtime Wi-Fi
+fallback. A shorter Idle interval, Tracking, or active Wi-Fi policy uses the saved
+algorithms. PM2.5 correction remains active in every case.
 
-This policy applies to live readings, charts, and timer-wake rendering.
-Mode changes recalculate available raw readings before the display update;
-charts use the current mode for all cached samples. Unit conversion and
-rounding still apply. Saved calibration and raw history remain unchanged.
+The policy does not depend on lock state: a temporary button wake alone does not
+change the correction. It applies to live readings and cached chart samples;
+policy changes recompute presentation from raw values. Timer-wake rendering uses
+the same power-saving policy. Saved calibration and raw history remain unchanged.
+Unit conversion and rounding still follow correction.
 
 ### Wire Names and Shapes
 
@@ -158,7 +161,7 @@ from the latest raw snapshot, refreshes the selected back LED indicator and disp
 publishes updated Local Config and Local Measures snapshots. It does not emit a
 BLE Measures notification because that transport remains raw.
 
-Corrections load from `GoSettings` in every operating mode. Each measure loads
+Corrections load from `GoSettings` regardless of runtime policy. Each measure loads
 as a group: a missing or invalid algorithm, or an incomplete or non-finite
 custom or factory group, falls back independently to `none`. The other groups
 remain usable. See [`go_settings.tests.cpp`](../tests/go_settings.tests.cpp) and
@@ -202,15 +205,15 @@ See [Storage Service](storage_service.md#data-tiers) for cache and route
 ownership. Raw BLE history export is verified in
 [`go_ble.tests.cpp`](../tests/go_ble.tests.cpp).
 
-### Offline Fast Path
+### Timer-Wake Fast Path
 
-The locked Offline timer-wake path loads persisted `GoSettings` before sensor
+The locked Timer-wake path loads persisted `GoSettings` before sensor
 measurement and does not construct the cloud service or orchestrator. It keeps
 the one-shot measurement raw for the RTC measurement cache, without route recording,
 then `build_fast_path_display()` applies the shared transform with the effective
-Go corrections to a copy for the e-paper frame. Temperature and humidity stay
-raw in Energy Saving, including chart history; PM2.5 keeps its configured
-correction.
+Go corrections to a copy for the e-paper frame. Temperature and humidity bypass corrections only with an Idle interval of at
+least five minutes under the sleep policy, including chart history. PM2.5 keeps
+its configured correction.
 
 If the fast path promotes to interactive operation, its boot handoff carries
 the raw measurement. The orchestrator derives a fresh corrected view from that
@@ -222,7 +225,7 @@ for raw handoff and RTC snapshot isolation.
 
 ### Button-Wake Initialization
 
-Button wake restores the newest raw RTC cache sample, allowing mode changes to
+Button wake restores the newest raw RTC cache sample, allowing runtime policy changes to
 reapply corrections before a fresh measurement arrives. Fast-path handoff data
 takes priority. An empty cache uses the saved display snapshot for presentation
 only. Normal acquisition still runs and replaces the restored reading.
@@ -253,6 +256,6 @@ cover grouped loading and persistence; [cloud](../tests/go_cloud.tests.cpp),
 [local API](../tests/go_local_api.tests.cpp), and [BLE](../tests/go_ble.tests.cpp)
 tests cover transport mappings. [Orchestrator](../tests/go_orchestrator.tests.cpp)
 and [app](../tests/go_app.tests.cpp) tests cover raw/corrected routing and
-Energy Saving presentation. See the [host-test workflow](../../../tests/README.md).
+power-saving presentation. See the [host-test workflow](../../../tests/README.md).
 These tests verify software transforms, not the physical accuracy of calibration
 coefficients supplied by an operator or server.

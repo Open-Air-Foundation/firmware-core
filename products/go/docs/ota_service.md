@@ -2,9 +2,9 @@
 
 `OtaService` is the product-side glue around the `airgradient-ota` component.
 It provides **BLE push** and **Wi-Fi pull** and owns the borrowed-server BLE
-registration. The orchestrator selects BLE while Portable, Wi-Fi while
-Stationary, and neither while Offline; `OtaService` does not enforce mode policy
-itself. It never spawns a task or reboots. Cloud calls the Wi-Fi
+registration. The orchestrator admits BLE updates on the data connection and Wi-Fi updates
+while Wi-Fi owns network services. `OtaService` does not enforce connectivity
+policy itself. It never spawns a task or reboots. Cloud calls the Wi-Fi
 availability probe; the orchestrator runs transfers and decides reboot or resume
 from `OtaStatus`. Both transfers use the same owned `EspOtaImageWriter`.
 
@@ -31,7 +31,7 @@ from `OtaStatus`. Both transfers use the same owned `EspOtaImageWriter`.
 
 | Method | Returns | Purpose |
 |---|---|---|
-| `setup_ble()` | `bool` | Register the OTA GATT service on the borrowed server. Must run between the server's register phase and `start_advertising()` (Portable only). |
+| `setup_ble()` | `bool` | Register the OTA GATT service on the borrowed server. Must run between the server's register phase and `start_advertising()`. |
 | `teardown_ble()` | `void` | Detach OTA write callbacks, latch an abort for any active transfer, and clear local characteristic pointers. Idempotent; does not remove the GATT service or `deinit()` the borrowed server. |
 | `handle_disconnect()` | `void` | Forward a central disconnect so an in-flight `run_ble()` aborts. Runs synchronously in the NimBLE host-task callback. |
 | `is_ble_active()` | `bool` | Start-edge probe: `true` from the moment a valid `START` latches (before `begin()`) until the terminal. |
@@ -45,25 +45,24 @@ the service. Transfers share one writer and must not run concurrently.
 
 ## Behavior
 
-### Mode-to-Transport Mapping
+### Connectivity and Transport
 
-| Operating Mode | OTA Path | Drive Model | Component Pieces |
+| Connectivity | OTA Path | Drive Model | Component Pieces |
 |---|---|---|---|
-| Portable | BLE push | Phone-initiated | `OtaBleService` on the borrowed `AgBleServer` + `EspOtaImageWriter` |
-| Stationary | WiFi pull | Device-initiated | `WifiHttpOtaSource` + `OtaUpdater` + `EspOtaImageWriter` |
-| Offline | None | — | — |
+| Authenticated BLE connection | BLE push | Phone-initiated | `OtaBleService` on the borrowed `AgBleServer` + `EspOtaImageWriter` |
+| Wi-Fi service ownership, online | WiFi pull | Device-initiated | `WifiHttpOtaSource` + `OtaUpdater` + `EspOtaImageWriter` |
 
 ### Foreground, Exclusive Execution
 
 There is **no dedicated OTA task**. `OtaBleService::run()` and `OtaUpdater::run()`
 are single blocking calls that the orchestrator runs on its own task. BLE OTA
-pauses sensitive services before the call. In Stationary, cloud runs the
+pauses sensitive services before the call. With Wi-Fi ownership, cloud runs the
 availability probe sequentially with POST/FETCH, then disarms itself and sends
 `WifiOtaAvailable` if an image is offered. The orchestrator rechecks eligibility
 before calling `run_wifi_check()`; sensing, GPS, and PM pause only on its first
 `Downloading` tick.
 Between `enter_ota()` and the transfer's terminal the orchestrator main loop
-never iterates, so mode switches and shutdown are implicitly deferred. The
+never iterates, so settings changes and shutdown are implicitly deferred. The
 orchestrator owns the trigger, quiesce, paint, and reboot decision — see
 [`orchestrator.md` → OTA](orchestrator.md#firmware-update-ota).
 
@@ -125,7 +124,7 @@ partition preparation and erase therefore precede quiescing. A begin failure
 returns without the callback. `UpToDate` / `Declined` return before writer begin
 and never stop sensing or paint the update screen.
 
-### Local HTTP During Stationary OTA
+### Local HTTP During Wi-Fi OTA
 
 The availability probe and subsequent streaming GET use separate outgoing
 `esp_http_client` requests, independent of the inbound `HttpServer`. Committing
@@ -155,7 +154,7 @@ so a flashed image boots directly with no mark-valid step or automatic revert.
 | Stranded-active latch (auth cleared but `START` still latched) | The orchestrator gate keeps polling on `is_ble_active()`; the next `run_ble()` services the pending abort and clears the latch. |
 | OTA `START` during an active Go BLE history export | Serialized, not concurrent — both run on the single orchestrator task; no image bytes flash until the export finishes. |
 | `setup_ble()` failure | Non-fatal: the orchestrator logs, calls `teardown_ble()`, and keeps advertising Go data + provisioning without OTA. |
-| WiFi drop mid-download | The source read fails and `run()` returns `TransportError`; the device stays Stationary-but-offline. The committed-exit queue drain can discard the queued disconnect event, so automatic reconnect is not guaranteed. |
+| WiFi drop mid-download | The source read fails and `run()` returns `TransportError`; the device remains awake without a Wi-Fi connection. The committed-exit queue drain can discard the queued disconnect event, so automatic reconnect is not guaranteed. |
 | Local config/action during committed WiFi OTA | If the endpoint was active and remains reachable, existing routes return forbidden while cached GETs remain available; queued pre-commit mutations are discarded. |
 
 ## Configuration

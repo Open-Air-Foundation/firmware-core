@@ -4,7 +4,8 @@ One-line summary of what this component owns and why it exists.
 
 Template instructions: keep applicable sections, remove placeholders, and
 adjust paths for the destination. Use the actual component directory name in
-the title. Remove this paragraph when using the template.
+the title. Keep descriptions and examples product-neutral; product integration
+belongs in product documentation. Remove this paragraph when using the template.
 
 ## Status
 
@@ -93,11 +94,8 @@ AbstractInterface &iface = driver;
 iface.do_something();
 ```
 
-For longer real-world wiring, link to the canonical example instead of
-copying it:
-
-> See [`<example_file>`](../path/to/example_file.cpp) for the full
-> production wiring used by the `<product>` product.
+For longer examples, link to an existing component-owned example or source file
+instead of copying it. Document product wiring in the product's documentation.
 
 ## Configuration
 

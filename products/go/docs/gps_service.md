@@ -11,7 +11,7 @@ worker, wake deadline, latest fix, clock sync, and `GpsFixUpdate` events.
 | [`gps_driver.h`](../main/gps/gps_driver.h) / [`gps_driver.cpp`](../main/gps/gps_driver.cpp) | UART, CASIC commands, NMEA parsing |
 | [`gps_service.h`](../main/gps/gps_service.h) / [`gps_service.cpp`](../main/gps/gps_service.cpp) | Acquisition and sleep maintenance |
 | [`gps_types.h`](../main/gps/gps_types.h) | Data types, invalid sentinels, field validation |
-| [`gps_power_policy.h`](../main/gps/gps_power_policy.h) | Sleep intervals by operating mode |
+| [`gps_power_policy.h`](../main/gps/gps_power_policy.h) | Tracking-start reset thresholds |
 
 ## Dependencies
 
@@ -54,38 +54,37 @@ and aiding-data updates use mutex-protected copies.
 | `Config::posting_interval_ms` | `5000` | Fix event interval |
 | `Config::task_stack_size` | `4096` | Worker stack bytes |
 | `Config::task_priority` | `3` | Worker priority, below display |
-| `GPS_IDLE_SLEEP_MS` | `30000` | Inactive GPS interval in Portable/Stationary |
-| `GPS_ENERGY_SAVING_SLEEP_MS` | `UINT32_MAX` | Energy Saving sleep duration in milliseconds |
+| `GPS_RESET_THRESHOLD_MS` | `60000` | Remaining receiver sleep above which explicit Tracking start requests a power reset |
+| `GPS_RESET_CONFIRM_MS` | `1000` | Wait to determine whether execution continues after a reset request |
 
 ## Behavior
 
 ### Sleep Policy
 
-Inactive GPS uses CASIC `CFG-SLEEP`, rather than only stopping the GNSS engine.
+Inactive GPS uses CASIC `CFG-SLEEP`. The requested sleep duration follows the
+active measurement interval: Idle while no session exists, Tracking while a
+session exists. There is no separate maximum GPS sleep duration.
 
-| GPS State | Policy |
+| GPS Setting | Policy |
 |---|---|
-| Inactive in normal Portable/Stationary: Always Off, or On When Tracking without a session | Repeated 30-second sleep intervals |
-| Inactive during manufacturing | Stop the worker and close UART; no repeated sleep commands |
-| Energy Saving (Offline), any GPS setting | Request maximum-duration sleep; tracking and GPS Test are unavailable |
-| Active: Always On in Portable/Stationary, or On When Tracking with a Recording/Paused session in Portable | Keep the receiver running |
+| Always Off | Maintain timed sleep |
+| On When Tracking | Acquire during Recording and Paused; otherwise maintain timed sleep |
+| Always On | Keep the receiver running, including across MCU deep sleep |
 
-The service owns wake waiting and repeated sleep commands. Interactive callers
-preserve an existing deadline; Energy Saving timer wakes explicitly probe again
-because the receiver may have reset or woken independently. Failed probes retain
-the old deadline and do not prevent ESP sleep. Charging-only boot also requests
-long GPS sleep when Energy Saving is saved. Shutdown sends no GPS sleep command.
+Stopping the worker closes UART but does not power down the receiver. Inactive
+GPS in manufacturing releases the worker instead of maintaining repeated sleep.
+An existing receiver deadline remains in force until it expires or power is cycled.
+Explicit GPS tests can start acquisition and wait for that deadline.
 
-Manufacturing releases the idle worker's stack but leaves receiver state unchanged.
-A sleep interval already sent before entry remains in force until its deadline.
-Always On GPS and explicit GPS tests start the worker as needed and wait for any
-remaining sleep. Exiting a test releases the worker unless settings keep GPS active.
+The absolute `uint64_t` wake deadline uses `RTOS::get_retained_time_ms()` and is
+stored in `RtcAppState::gps_wake_deadline_ms`; it is not UTC. Baud is not retained:
+boot infers the expected baud from GPS policy and normal probing permits an
+alternate baud. Timer-wake sleep probing uses only 9600.
 
-The wake deadline uses `RTOS::get_retained_time_ms()` and is stored as a
-`uint64_t` in `RtcAppState::gps_wake_deadline_ms`. It is an absolute monotonic
-time, not UTC or a sleep duration. Baud is not stored in RTC: boot infers it
-from GPS mode and tracking state. Normal connection probing permits an alternate
-baud; the Energy Saving timer path uses only 9600.
+Interactive callers and timer wakes preserve an unexpired sleep deadline. Once
+it expires, timer wakes probe before issuing another interval sleep command.
+Failed probes retain the previous deadline and do not prevent MCU sleep.
+Charging-only boot also prepares inactive GPS for interval sleep. Shutdown sends no GPS sleep command.
 
 ### Settings Changes While GPS Sleeps
 
@@ -95,13 +94,6 @@ when a tracking session is recording or paused. Selecting On When Tracking
 without a session leaves GPS inactive. Selecting Always Off stops acquisition,
 clears the cached fix, and starts sleep maintenance without ending tracking.
 During manufacturing it releases the worker instead.
-
-Entering Stationary ends tracking; Always On GPS and GPS Test remain available.
-Entering Energy Saving ends Recording or Paused sessions and disables GPS
-regardless of the saved GPS setting. Persisted transitions into or out of this
-mode request a charger system reset after saving settings and backing up cache.
-Battery power permits the reset; USB can keep the system powered. If execution
-continues, the new mode runs with the existing GPS deadline.
 
 ### Connection and Acquisition
 
@@ -124,9 +116,10 @@ the lock. Aiding time can seed the system clock until GPS supplies valid time.
 
 ### Fast-Path Sleep Probing
 
-The Energy Saving timer path does no GPS acquisition or route recording.
-After sensor initialization it probes at 9600 baud, sending MON-VER every 300 ms
-for up to five seconds. A response ends probing and triggers the long sleep
+The timer-wake fast path does no GPS acquisition or route recording.
+After starting the Wi-Fi recovery scan and initializing sensors, it probes an
+inactive receiver whose sleep deadline expired at 9600 baud, sending MON-VER
+every 300 ms for up to five seconds. A response ends probing and triggers an Idle-interval sleep
 command; 115200 is never tried on this path.
 
 If the early request fails and deep sleep is still planned, the app repeats
@@ -137,8 +130,20 @@ still tries the expected baud and then the alternate baud.
 
 ### Starting Tracking While GPS Sleeps
 
-In Portable, starting a route does not reset the device; GPS acquisition waits
-for its existing deadline. Sensor points can be recorded before a valid GPS fix.
+An explicit Start checks the stopped worker's stable sleep deadline before route
+creation. If GPS needs activation and more than `GPS_RESET_THRESHOLD_MS` remains,
+the orchestrator persists a one-shot tracking-start intent, backs up cache,
+flushes the display, and requests a charger system power reset. This is attempted
+with either battery or USB power.
+
+The next application boot consumes the intent, suppresses splash, startup buzzer,
+and LED animation, and starts a new route unlocked. The receiver deadline is not
+restored after that power cycle. If execution continues after the reset request,
+the intent is cleared and tracking starts with the existing receiver wait. A
+failed intent write skips the reset and follows the same clear-and-start path.
+Failure to clear or consume the intent leaves tracking Idle. A wait of one minute
+or less uses normal acquisition without restart. GPS setting changes do not use this reset
+path. Sensor points can be recorded before a valid fix.
 
 ## Edge Cases / Errors
 
@@ -152,9 +157,8 @@ for its existing deadline. Sensor points can be recorded before a valid GPS fix.
   A wake deadline alone does not prove the receiver is awake or tracking.
 - `stop: GPS worker and UART; receiver state unchanged` logs worker shutdown, not a receiver
   status check. The module may already be asleep or acquisition may have failed.
-- A failed or ineffective mode-change reset leaves the existing GPS deadline
-  in force. Leaving Energy Saving can therefore leave GPS unavailable until
-  its long sleep ends or receiver power is cycled.
+- An ineffective tracking-start power reset leaves the existing GPS deadline
+  in force; command success alone does not prove the receiver was power-cycled.
 - Fix events use nonblocking queue sends. A full queue drops that update; the
   latest snapshot remains available and later intervals post again.
 

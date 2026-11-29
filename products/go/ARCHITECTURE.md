@@ -2,7 +2,7 @@
 
 Go composes shared ESP-IDF components into a battery-powered air-quality monitor
 with GPS, an e-paper display, touch/buttons, and BLE or Wi-Fi connectivity.
-It measures PM, CO2, TVOC, NOx, temperature, humidity, and pressure; Portable
+It measures PM, CO2, TVOC, NOx, temperature, humidity, and pressure;
 tracking combines measurements with GPS in persistent route files.
 This document explains ownership, boot paths, task boundaries, and data flow.
 Use the [product README](README.md) for setup and the
@@ -55,46 +55,37 @@ using charger-based battery estimation when gauge telemetry is unavailable.
 See [Board Variants](docs/hardware_init.md#board-variants) for pins, capabilities,
 and driver choices.
 
-### Operating Modes and Application State
+### Runtime Policy and Application State
 
-Operating mode determines connectivity and sleep policy:
-
-| Mode | Connectivity | Tracking | Sleep |
-|---|---|---|---|
-| Portable | Connected BLE, with attached provisioning and BLE OTA | Start, pause, resume, and stop | Stays awake |
-| Stationary | Wi-Fi cloud, optional local HTTP, and Wi-Fi OTA | Unavailable; entering ends the session | Stays awake |
-| Energy Saving (`OperatingMode::Offline`) | Brief public BLE measurement broadcasts on eligible timer wakes | Unavailable; entering ends the session | Locked device can deep-sleep between measurements |
-
-Portable is the default. Mode, lock state, tracking state, and UI screen are
-separate state dimensions, with mode constraints enforced by the orchestrator.
-Leaving Portable preserves route files but ends Recording or Paused sessions;
-returning starts idle. See [Tracking Lifecycle](docs/orchestrator.md#tracking-lifecycle)
-and [Settings](docs/settings.md).
+`GoRuntimePolicy` derives measurement cadence, GPS activity and basic sleep
+eligibility from saved settings, tracking state and runtime Wi-Fi fallback.
+The orchestrator separately owns connectivity handoffs and interaction gates.
 
 | State Dimension | Owner | Architectural Effect |
 |---|---|---|
-| Operating mode | Orchestrator | Selects radios, tracking availability, GPS policy, and sleep eligibility |
-| Behavior | Orchestrator | Idle, Tracking, or Shutdown; Recording and Paused both retain Tracking behavior |
-| Tracking state | Orchestrator with StorageService | Idle, Recording, or Paused; only Recording with an open route permits appends |
-| Lock state | Orchestrator | Gates menu interaction and Energy Saving sleep |
-| UI screen | UIManager, coordinated by orchestrator | Chooses presentation without defining whether tracking or sensing is active |
+| Wi-Fi preference | GoSettings | Enables network use without requiring a connection to be available |
+| Behavior | Orchestrator | Idle, Tracking, or Shutdown |
+| Tracking state | Orchestrator with StorageService | Recording and Paused use Tracking Interval and BLE; only Recording appends route points |
+| Lock state | Orchestrator | Gates menu interaction and measurement sleep |
+| Connectivity state | Orchestrator | Chooses BLE or Wi-Fi service ownership, including handoff cleanup |
+| Wi-Fi fallback | Orchestrator | Gives up network attempts for this runtime and permits Idle sleep |
+| UI screen | UIManager | Chooses presentation without defining tracking state |
 
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
-    Idle --> Recording: Start in Portable and create route succeeds
+    Idle --> Recording: Start and create route succeeds
     Recording --> Paused: Pause closes route and retains session ID
-    Paused --> Recording: Resume reopens same route successfully
-    Recording --> Idle: Stop or leave Portable
-    Paused --> Idle: Stop or leave Portable
+    Paused --> Recording: Resume reopens route successfully
+    Recording --> Idle: Stop
+    Paused --> Idle: Stop
 ```
 
-Start failure leaves Idle; Resume failure leaves Paused. Pause retains live
-sensing, chart caching, GPS policy, and connectivity, while route appends stop.
-Menus and lock/unlock do not themselves end a tracking session. Energy Saving
-clears retained tracking state and suppresses GPS acquisition regardless of its
-saved preference. These constraints mean the state dimensions cannot be combined
-arbitrarily. See [Tracking Lifecycle](docs/orchestrator.md#tracking-lifecycle).
+Idle uses Idle Interval. Recording and Paused use Tracking Interval, keep BLE
+available, and stop/release Wi-Fi regardless of its saved preference. Start
+failure leaves Idle; Resume failure leaves Paused. Lock/unlock does not end a
+session. GPS Always On remains active through MCU sleep; On When Tracking
+acquires during Recording and Paused. See [Runtime Policy](docs/orchestrator.md#runtime-policy).
 
 ## Boot and Lifecycle
 
@@ -112,7 +103,7 @@ flowchart TD
     Charge -->|Yes| Charging["Static charging display and light-sleep polling"]
     Charge -->|No| Fast{"Eligible locked timer wake?"}
     Fast -->|Yes| Measure["Fast path: acquire, cache, paint, broadcast if eligible"]
-    Fast -->|No| Button{"Button wake in Energy Saving?"}
+    Fast -->|No| Button{"Button wake?"}
     Button -->|Yes| Early["Early unlocked paint and button-wake composition"]
     Button -->|No| Interactive["Interactive composition"]
     Early --> Loop["Orchestrator event loop"]
@@ -171,13 +162,12 @@ for the sequence and [BootHandoff](docs/hardware_init.md#boothandoff) for fields
 ### Onboarding and Manufacturing
 
 The first-use guide is an application gate, not a pause in acquisition. Sensor
-warmup and Portable BLE continue while it is visible. Onboarding is durable in
-NVS; completing the guide, authenticated BLE engagement, or a normal mode change
-ends the gate. Factory reset restores it. The orchestrator protects setup,
+warmup and BLE continue while it is visible. Onboarding is durable in
+NVS; completing the guide or authenticated BLE engagement completes onboarding. Factory reset restores it. The orchestrator protects setup,
 pairing, and menu screens from being replaced by an incoming measurement.
 
 Before onboarding, Button 2 short press enters an ephemeral manufacturing
-Stationary session. It uses transient factory Wi-Fi, leaves onboarding unset,
+Wi-Fi session. It uses transient factory Wi-Fi, leaves onboarding unset,
 and disables local HTTP/mDNS to preserve TLS heap. Manufacturing shutdown clears
 routes, credentials, and settings while retaining active measurement corrections.
 The USB production command service is independently available before onboarding.
@@ -187,21 +177,20 @@ See [Input Handling](docs/orchestrator.md#input-handling),
 
 ### Sleep and Shutdown
 
-Only locked Energy Saving operation can enter measurement-cycle deep sleep,
-after its first measurement and other lifecycle gates permit it. Portable and
-Stationary stay awake even when locked. Sleep duration subtracts awake work
-from the selected measurement interval; if the remaining duration is below the
-deep-sleep threshold, execution stays interactive. Timer fast paths can instead
-promote when a power-button press is latched.
+Measurement-cycle deep sleep requires Idle, Locked, Wi-Fi disabled or in
+fallback, and no remaining BLE, setup, update, measurement or diagnostic work.
+Sleep duration subtracts awake work from Idle Interval. Insufficient remaining
+time keeps the runtime awake. Timer wakes can promote to interactive operation
+on a button press or when a saved Wi-Fi network is found.
 
 ```mermaid
 flowchart TD
-    Check{"Locked Energy Saving and sleep gates satisfied?"}
+    Check{"Idle, locked, no connectivity or work blocking sleep?"}
     Check -->|No| Loop["Continue event loop"]
     Check -->|Yes| Budget{"Enough interval remains for deep sleep?"}
     Budget -->|No| Loop
-    Budget -->|Yes| Finish["Finish display work and stop services"]
-    Finish --> Retain["Close storage, save RTC state, prepare watchdog maintenance"]
+    Budget -->|Yes| Finish["Finish display work and stop workers"]
+    Finish --> Retain["Close storage, save RTC state, start watchdog maintenance"]
     Retain --> Sleep["Configure wake sources and enter deep sleep"]
     Sleep --> Boot["Wake restarts at app_main"]
 ```
@@ -247,7 +236,7 @@ flowchart TD
         Display["Display service"]
         Storage["Storage service"]
         BLE["BLE service"]
-        Prov["Wi-Fi and portable provisioner"]
+        Prov["Wi-Fi and attached provisioning"]
         OTA["OTA service: foreground transfer blocks loop"]
         Cloud["Cloud service: dedicated worker"]
         Local["Local API: synchronized snapshots"]
@@ -314,13 +303,14 @@ live in [`go_events.h`](main/go_events.h); timer gates and dispatch rules live i
 
 | Execution Context | Responsibility | Handoff |
 |---|---|---|
-| Orchestrator | Mode, lock, tracking, settings, power policy, and lifecycle | Receives events and invokes service commands |
+| Orchestrator | Connectivity, lock, tracking, settings, power policy, and lifecycle | Receives events and invokes service commands |
 | Sensor producer | SensorManager acquisition, gas sampling, PM preparation, diagnostics | `SensorDataReady`, PM boundary events, calibration/test results |
 | GPS worker | Receiver acquisition and timed sleep | Protected latest fix and `GpsFixUpdate` |
 | Input worker | Debounce and classify buttons/touch | `InputPress` |
 | Accelerometer worker | V1 interrupt capture and both boards' diagnostics | `ShakeDetected` and synchronous diagnostic requests |
 | NimBLE host | Connection, authentication, and characteristic callbacks | Pending write buffers plus BLE events |
-| Cloud worker | Sequential POST, Fetch, and OTA availability checks | Results and `WifiOtaAvailable` |
+| Cloud worker | Sequential POST, Fetch, and OTA availability checks | Results, `WifiOtaAvailable`, and `CloudStopped` |
+| Wi-Fi cleanup worker | Reused task for HTTP/mDNS teardown and requested radio suspension | `WifiSuspendComplete` |
 | Shared HTTP server | Provisioning routes or local API | Snapshot reads; local writes/actions enter an epoch-tagged FIFO |
 | USB production command task | Receive commands before onboarding | `SerialCommandRequest` |
 | Display, LED, and buzzer workers | Hardware output | Commands and rendered snapshots from application policy |
@@ -333,13 +323,13 @@ wait for a frame to finish. These blocking boundaries matter when adding events
 or changing timing.
 
 Sensor acquisition and measurement publication have different clocks. In
-always-awake modes, SensorProducer samples gas indices on its own cadence while
+awake operation, SensorProducer samples gas indices on its own cadence while
 the orchestrator requests measurements at the selected interval. PM preparation
 also spans multiple worker steps; completion events keep the orchestrator from
-requesting acquisition before PM is ready. The Energy Saving timer fast path
+requesting acquisition before PM is ready. The timer fast path
 does not retain the gas algorithm across deep sleep and uses raw gas placeholders
 instead. See [Sensor Producer](docs/sensor_producer.md#task-loop) and its
-[Offline Fast Path](docs/sensor_producer.md#offline-fast-path).
+[Timer-Wake Fast Path](docs/sensor_producer.md#timer-wake-fast-path).
 
 GpsService owns receiver access and a protected latest fix, including time
 synchronization. Inactive receiver sleep has its own deadline; requesting GPS
@@ -372,7 +362,7 @@ stateDiagram-v2
 
 | Lock State | Input and Presentation | Sleep |
 |---|---|---|
-| Locked | Home/dashboard; touch cannot navigate and can show Unlock First feedback | Eligible only in Energy Saving after measurement/lifecycle gates |
+| Locked | Home/dashboard; touch cannot navigate and can show Unlock First feedback | Eligible while Idle with Wi-Fi off or unavailable, after connectivity and measurement gates |
 | Unlocked | Touch navigates UI; auto-lock applies only when enabled and allowed by the current screen/session | No measurement-cycle deep sleep |
 
 Setup and splash screens suppress ordinary power-button lock toggles. Diagnostic
@@ -386,39 +376,42 @@ See [Input Service](docs/input_service.md) and
 
 ### Shared Resource Ownership
 
-Portable BLE, attached provisioning, and BLE OTA register on one board-owned
-`AgBleServer` before advertising. Stationary standalone provisioning takes that
-server only after Portable teardown. The orchestrator controls the handoff.
+Go data, Device Information, attached provisioning and BLE OTA register on one
+board-owned `AgBleServer` before advertising. BLE ownership keeps cloud, local
+HTTP and mDNS suspended. An existing Wi-Fi station can remain connected during
+an unlock or app session; Recording/Paused instead stop Wi-Fi and release its
+driver. Wi-Fi Off or fallback stops the station.
 
-Captive-portal provisioning and local HTTP use one process-lifetime
-`HttpServer`. Provisioning releases its routes before the local API activates.
-Local GET handlers read synchronized snapshots; config writes and actions go
-through a bounded FIFO to the orchestrator, which owns NVS changes and hardware
-side effects. See [BLE Service](docs/ble_service.md),
-[Wi-Fi Service](docs/wifi_service.md), and [Local Server](docs/local_server.md).
+Handoffs are event-driven: cloud drains current HTTP work and posts
+`CloudStopped`; a retained Wi-Fi cleanup worker stops network services and
+posts `WifiSuspendComplete`. The orchestrator then activates BLE. A three-second
+delay absorbs short unlock/relock transitions. See
+[Connectivity Ownership](docs/orchestrator.md#connectivity-ownership).
 
-Portable provisioning brings Wi-Fi up only for requested scan/connect work and
-then releases it, while retaining the bonded BLE connection. Stationary uses
-saved networks or provisioning; cloud starts after connectivity becomes ready.
-On Stationary exit, cloud drains in-flight HTTP before Wi-Fi teardown. Local
-routes can remain registered through a transient reconnect, while mDNS follows
-address availability. Its activation and teardown are separate from the cloud
-transport enable switch.
+`WifiService` integrates both normal connections and attached provisioning.
+It retains Wi-Fi callbacks and forwards results for admitted provisioning work
+to `ProvisioningManager`. Successful provisioning retains the station and BLE
+link. Standalone setup owns its BLE server; attached setup borrows the existing
+one. See [Wi-Fi Service](docs/wifi_service.md).
 
-The custom Portable GATT service requires authenticated pairing/bonding. Energy
-Saving advertisements are public, non-connectable broadcasts, a separate surface
-from that service. Local HTTP relies on the local network trust boundary. See
-the [BLE Client Reference](go_ble_client.md#2-pairing-and-security) and
-[Local HTTP Security](../../docs/local_http_api.md#security).
+Captive-portal provisioning and local HTTP use one process-lifetime `HttpServer`.
+Provisioning releases routes before local API activation. Local GET handlers
+read synchronized snapshots; writes/actions reach the orchestrator through a
+bounded FIFO. See [Local Server](docs/local_server.md).
+
+The Go data service requires authenticated pairing/bonding. Sleep-cycle
+advertisements are public, non-connectable broadcasts. Local HTTP relies on the
+local network trust boundary. See the [BLE Client Reference](go_ble_client.md#2-pairing-and-security)
+and [Local HTTP Security](../../docs/local_http_api.md#security).
 
 ### OTA Coordination
 
-BLE OTA pauses sensitive services before the foreground transfer. In Stationary,
+BLE OTA pauses sensitive services before the foreground transfer. When Wi-Fi owns connectivity,
 the cloud worker checks availability sequentially with POST/Fetch, disarms itself,
 and posts `WifiOtaAvailable`. The orchestrator rechecks eligibility; sensing, GPS,
 and PM are paused only when download starts, not during the availability probe.
 
-During a committed Stationary update, an already-active local listener can serve
+During a committed Wi-Fi update, an already-active local listener can serve
 cached GET snapshots while writes and actions are rejected. OTA does not start a
 previously disabled endpoint. A non-rebooting result restores the prior access
 state; the orchestrator decides whether a successful transfer should reboot.
@@ -429,8 +422,8 @@ See [OTA Service](docs/ota_service.md) and
 
 ### Scheduled Measurement While Tracking
 
-For a Portable session in Recording state, a due measurement follows this path.
-Locking changes interaction, not the recording pipeline or Portable's awake policy.
+For a session in Recording state, a due measurement follows this path.
+Locking changes interaction; Recording and Paused sessions keep the MCU awake.
 
 ```mermaid
 sequenceDiagram
@@ -454,10 +447,10 @@ sequenceDiagram
     end
     Orch->>BLE: Raw Measures snapshot and notification when connected
     Orch->>Display: Corrected view and eligible refresh
-    Note over Orch: Continue event loop, Portable does not deep-sleep
+    Note over Orch: Continue event loop, Tracking prevents deep sleep
 ```
 
-Stationary follows the acquisition and chart-cache path without route appends;
+Idle follows the acquisition and chart-cache path without route appends;
 it publishes raw data to the cloud snapshot and corrected data to the local API.
 The cloud worker posts independently on its transport schedule. A snapshot
 update is not itself a network POST.
@@ -466,7 +459,7 @@ update is not itself a network POST.
 
 | Consumer | View | Boundary |
 |---|---|---|
-| Cloud POST, BLE Measures, and Energy Saving broadcasts | Raw | External consumers choose their correction policy |
+| Cloud POST, BLE Measures, and sleep-cycle broadcasts | Raw | External consumers choose their correction policy |
 | Persistent routes and BLE history export | Raw | Corrections never rewrite stored points |
 | RTC chart cache | Raw | Rendering applies the current corrections to a scratch view |
 | Current display and rendered charts | Corrected | Display-unit conversion follows correction |
@@ -475,10 +468,12 @@ update is not itself a network POST.
 | RTC display snapshot | Display state | Used for early paint, never as raw acquisition data |
 | Sensor compensation, validation, and health checks | Raw | User correction must not alter sensor diagnostics |
 
-Energy Saving bypasses temperature/humidity correction while retaining PM2.5
-correction. A mode change recomputes the view without changing saved calibration.
+Temperature/humidity correction is bypassed when Idle with Wi-Fi off or in
+fallback and Idle Interval is at least five minutes. PM2.5 retains its saved
+correction. Tracking, interval and Wi-Fi policy changes recompute the view
+without changing saved calibration; lock state alone does not.
 [Measurement Corrections](docs/measurement_corrections.md) owns the complete
-consumer mapping, mode policy, and wake initialization rules.
+consumer mapping, runtime policy, and wake initialization rules.
 
 A manual refresh updates current readings and transport snapshots without
 adding chart or route samples or resetting scheduled timers. A pending scheduled
@@ -576,7 +571,6 @@ production reset paths preserve active corrections. See
 - [Orchestrator](docs/orchestrator.md)
 - [Hardware Init](docs/hardware_init.md)
 - [LED Service](docs/led_service.md)
-- [Portable Provisioner](docs/portable_provisioner.md)
 - [Hardware Test](docs/hardware_test.md)
 - [Serial Command Service](docs/serial_command_service.md)
 - [Fuel-Gauge Learning](docs/fg_learning.md)

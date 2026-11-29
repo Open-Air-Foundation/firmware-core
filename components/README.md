@@ -55,6 +55,9 @@ markdownlint enforcement.
 ## Guidelines
 
 - Keep product-specific BSP and application wiring out of this folder.
+- Keep component code and documentation product-neutral. Document product
+  integration and policy under `products/`; see the
+  [ownership rules](../docs/GUIDE.md#structure-and-ownership).
 - Place shared capability code here only when it is reusable across
   products.
 - Prefer capability-focused components over generic catch-all components.

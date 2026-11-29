@@ -14,6 +14,7 @@ This component owns:
 
 - BLE stack initialisation and teardown
 - GATT service and characteristic registration
+- reusable standard Device Information Service registration
 - BLE advertising control (interval, local name, advertised service UUIDs,
   manufacturer-specific data, non-connectable service broadcasts)
 - connect / disconnect event delivery via callbacks
@@ -33,6 +34,7 @@ This component does not own:
 components/airgradient-ble/
   hal/
   drivers/
+  services/
   CMakeLists.txt
   README.md
 ```
@@ -40,6 +42,7 @@ components/airgradient-ble/
 - `hal/` — public BLE types and abstract interfaces
   (`AgBleServer`, `AgBleGattService`, `AgBleCharacteristic`, `AgBleProperty`,
   `AgBleIoCapability`, `AgBleAuth`)
+- `services/` — shared Device Information registration against the BLE HAL
 - `drivers/` — NimBLE-backed implementation (`NimbleBleServer`, plus the
   internal `NimbleBleGattService` / `NimbleBleCharacteristic`)
 
@@ -48,6 +51,7 @@ components/airgradient-ble/
 ```cpp
 #include "hal/ble_server.h"
 #include "hal/ble_types.h"
+#include "services/ble_device_information.h"
 #include "drivers/nimble_ble_server.h"
 ```
 
@@ -115,6 +119,18 @@ sequenceDiagram
 characteristics with the NimBLE GATT database; it must be called before
 `start_advertising()`. The HAL has no separate "server start" call —
 `start_advertising()` starts the underlying `NimBLEServer` first.
+
+### Device Information
+
+`register_device_information(server, info, read_properties)` registers standard
+DIS (`180A`) with model, serial, firmware revision, and manufacturer characteristics.
+Call it once on the initialized server before advertising. Values are copied;
+null fields become empty values. The supplied read properties apply to all four
+characteristics. Registration failure returns `false`; the caller owns cleanup.
+
+A shared server's owner registers DIS. Attached services must not duplicate it.
+Standalone provisioning uses the same helper when it owns server setup. See the
+[public header](services/ble_device_information.h).
 
 ### Advertising Interval
 

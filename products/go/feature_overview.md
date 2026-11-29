@@ -14,8 +14,7 @@ connectivity, Wi-Fi support, local storage, LEDs, and buzzer feedback.
 AirGradient Go is designed for people who want to understand the air quality
 around them throughout the day. It can be carried outdoors, used during travel,
 or placed in a fixed location. The device can work with a phone app over BLE,
-connect to Wi-Fi in stationary use, or sleep between measurements in Energy
-Saving mode with brief BLE broadcasts.
+connect to Wi-Fi, or save power between measurements with brief BLE broadcasts.
 
 Key product ideas:
 
@@ -46,18 +45,17 @@ If a sensor is warming up or temporarily unavailable, the device does not treat
 that value as zero. The device display uses unavailable indicators, such as
 dashes.
 
-## Operating Modes
+## Connectivity and Measurement Intervals
 
-AirGradient Go has three main operating modes. The mode controls which radios
-and connectivity features are active.
+Go adapts to the Wi-Fi preference, tracking state and phone connection.
+Wi-Fi defaults to Off. Turn it on or off from the menu or app, and use the app
+to set up or change networks.
 
-| Mode | Main Use | Connectivity | Typical Behavior |
-|---|---|---|---|
-| Portable | Carrying the device with a phone | BLE | Streams live readings to the app and supports route history export |
-| Stationary | Leaving the device in one place | Wi-Fi | Supports local-network integrations and optional AirGradient cloud services |
-| Energy Saving | Long battery operation | Brief BLE measurement broadcasts; no connectable BLE or Wi-Fi | Measures locally with GPS asleep and tracking unavailable |
-
-The default mode on a fresh device is Portable.
+Idle Interval controls measurements without a tracking session; Tracking
+Interval controls measurements during Recording and Paused. When locked,
+without tracking or a phone connection, Go can save power between measurements
+if Wi-Fi is off or unavailable. With Wi-Fi enabled it checks for saved networks
+on later measurement wakes and reconnects when one becomes available.
 
 ## Tracking and Route Logging
 
@@ -77,12 +75,11 @@ continues the same route without filling in the paused interval. Live readings,
 charts, GPS, and existing data export continue. The display replaces the recording
 dot with a pause icon. A paused route must be stopped before it can be deleted.
 
-Tracking is available only in Portable. Entering Stationary or Energy Saving ends
-Recording or Paused sessions and preserves saved routes. Returning to Portable
-leaves tracking idle. Starting a route can wait for GPS to wake while sensor
-points are already recorded; Always Off keeps GPS asleep. Entering or leaving
-Energy Saving requests a system restart. If power stays on, the mode change
-continues without restarting.
+Starting tracking turns Wi-Fi off and makes Bluetooth available. Locking or
+unlocking does not end the session. GPS may still be obtaining a fix while
+sensor points are recorded. If GPS has more than a minute of sleep remaining,
+Start can silently restart Go to wake it; a connected app must reconnect.
+Selecting GPS Always Off permits recording without location.
 
 The device also keeps a short temporary measurement history for on-device charts.
 This chart data is separate from the persistent route log.
@@ -154,7 +151,9 @@ it is being carried.
 
 ## Phone App and BLE Features
 
-In Portable mode, the Go acts as a BLE peripheral for the phone app.
+Connect the phone app while Go is unlocked or tracking. After automatic lock,
+Go allows one minute for a connection. An existing connection remains active
+when Go locks.
 
 Main BLE features:
 
@@ -171,15 +170,17 @@ Main BLE features:
 - CO2 calibration command.
 - GPS aiding from the phone to help GPS start faster.
 - Downloading stored route history.
-- BLE firmware update in Portable mode.
+- Wi-Fi scanning and network setup through the connected app.
+- BLE firmware update.
 
 Only one phone can be connected at a time. When a phone is connected, the device
-stops advertising until that phone disconnects.
+stops advertising. Unlock Go again if it is no longer available after disconnecting.
 
 ## Wi-Fi, Local Server, and Cloud Features
 
-In Stationary mode, the Go uses Wi-Fi instead of the Portable BLE data stream.
-This mode is intended for use when the device is placed in one location.
+Wi-Fi is a saved On/Off preference. Unlocking Go can retain its Wi-Fi connection
+while the app uses Bluetooth. Tracking stops Wi-Fi; the saved preference is
+retained for when tracking ends.
 
 Wi-Fi and cloud features include:
 
@@ -189,7 +190,7 @@ Wi-Fi and cloud features include:
 - Saved network reconnect behavior after temporary outages.
 - Optional cloud posting of latest readings.
 - Static IP support when configured during provisioning.
-- Wi-Fi firmware update checks in Stationary mode while cloud connection is
+- Wi-Fi firmware update checks while cloud connection is
   enabled.
 - Local discovery through `_airgradient._tcp` mDNS, with a hostname based on the
   device serial number.
@@ -199,17 +200,19 @@ Wi-Fi and cloud features include:
 Normal setup uses saved networks or asks for credentials; it does not fall back
 to factory Wi-Fi automatically.
 
-The device can also receive Wi-Fi credentials over its bonded Portable BLE
-link. A request turns Wi-Fi on for scanning or verification; a successful
-connection or the inactivity deadline turns it off again. Go stays in Portable
-and uses successfully saved credentials when it later enters Stationary.
+Turning Wi-Fi from Off to On tries saved credentials. If none exist or that
+attempt fails, Go opens setup while preserving an existing Bluetooth connection.
+With Wi-Fi already on, app scan and credential requests work without opening
+setup; successful setup keeps both connections. A failed saved-network attempt
+at normal boot instead allows power saving and later retries.
 
 ### Local Network Integration
 
-**Settings → Operations → Local Server** enables or disables local access. It
-is shown only in Stationary and defaults to Enable. Disabling it stops the API
-and discovery, enables Wi-Fi power saving, and keeps cloud connectivity
-available. The selection is saved across restarts and mode changes.
+**Settings → Operations → Home Assistant** enables or disables the local API
+and discovery. It appears when Wi-Fi is enabled and defaults to Off. Disabling
+it permits Wi-Fi power saving while keeping cloud connectivity available.
+Cloud and local access pause while Bluetooth owns connectivity, even if Wi-Fi
+remains connected. The preference survives restarts.
 
 When enabled and connected, LAN clients can query the local API by address
 once its routes are ready. After mDNS activation also succeeds,
@@ -224,7 +227,7 @@ Local clients can change this selected configuration:
 - Temperature unit: Celsius or Fahrenheit.
 - Altitude unit: meters or feet for the device display.
 - Pinned Home chart.
-- Measurement interval: any whole second from 1 through 3600.
+- Separate Idle and Tracking intervals: any whole second from 1 through 3600.
 - GPS mode, LED indicator and brightness, touch LED intensity on V1, and buzzer.
 - Cloud connection enabled or disabled.
 - Configuration source: cloud, local, or both.
@@ -247,10 +250,10 @@ Two settings control different concerns:
 
 | Setting | Effect |
 |---|---|
-| Cloud connection | Enables cloud uploads, remote settings fetches, and automatic Stationary update checks. Turning it off leaves enabled local access available; work already in progress can finish. |
+| Cloud connection | Enables cloud uploads, remote settings fetches, and automatic Wi-Fi update checks. Turning it off leaves enabled local access available; work already in progress can finish. |
 | Configuration source | Selects cloud, local-network clients, or both for remote settings changes. Phone BLE controls and on-device settings remain available. |
 
-Cloud configuration applies supported display, measurement-interval, GPS, LED,
+Cloud configuration applies supported display, Tracking-interval, GPS, LED,
 buzzer, sensor-learning, CO2 calibration-period, and measurement-correction
 settings. It cannot change the
 cloud-connection or configuration-source controls themselves. When the source
@@ -259,20 +262,17 @@ cloud measurement upload can continue. When the source is `cloud`, normal local
 setting changes are blocked. A local client can still change the source itself
 to local or both, allowing local control to be restored.
 
-## Energy Saving Operation
+## Power Saving Between Measurements
 
-Energy Saving is the UI name for Offline mode. It sleeps between measurements
-and briefly broadcasts readings over BLE during timer wakes.
+When Go is locked, not tracking, has no connected Bluetooth client or pending
+connection window, and Wi-Fi is off or unavailable, it can sleep between
+measurements. Setup, updates and diagnostics also keep it awake. Short intervals
+may leave too little time to sleep.
 
-In Energy Saving:
-
-- The device continues measuring locally.
-- Tracking and GPS Test are unavailable; GPS receives a long sleep request.
-- No connectable BLE data stream is active; nearby scanners can receive the
-  brief public measurement broadcasts without pairing.
-- No Wi-Fi cloud posting is active.
-- Firmware update is not available until the user changes to Portable or
-  Stationary mode.
+Eligible measurement wakes update the display and briefly broadcast readings
+that nearby scanners can receive without pairing. Pressing Power wakes Go for
+interaction and Bluetooth access. GPS follows its saved preference; Always On
+keeps the receiver running even while Go sleeps.
 
 ## Battery and Charging Features
 
@@ -330,25 +330,23 @@ Go usage guide. The device can be used without following the guide.
 The Getting Started screen is shown until the user completes a first meaningful
 engagement, such as:
 
-- holding Menu on `Hold menu to start`,
-- successfully pairing with the phone app, or
-- changing the operating mode.
+- holding Menu on `Hold menu to start`, or
+- successfully pairing with the phone app.
 
 Factory reset clears this state, so the setup guide can be shown again on a
 reset or refurbished unit.
 
 ## Configurable Settings
 
-The main menu offers Exit Menu, Start Tracking / Tracking, Operating Mode, and
-Settings. Stationary and Energy Saving hide the tracking row. During a session, Tracking opens
-Exit, Back, Status, Pause Tracking / Resume Tracking, and Stop Tracking. Operating Mode lists Portable, Stationary, and
-Energy Saving. Settings contains Operations, Display & Touch, Hardware Test, Clear
-Data, Setup Guide, and About Device.
+The main menu offers Exit Menu, Start Tracking / Tracking, Wi-Fi, and Settings.
+During a session, Tracking opens Exit, Back, Status, Pause Tracking / Resume
+Tracking, and Stop Tracking. Settings contains Operations, Display & Touch,
+Hardware Test, Clear Data, Setup Guide, and About Device.
 
-Operations groups measurement interval, CO2 calibration, GPS mode, and buzzer.
+Operations groups Tracking Interval, Idle Interval, CO2 Calibration, GPS mode,
+and buzzer. Home Assistant appears there when Wi-Fi is enabled.
 Display & Touch starts with Pinned Chart, followed by temperature/altitude units,
 PM display, auto-lock, LED Indicator, LED Brightness, and Touch LED (V1 only).
-Stationary adds Local Server under Operations.
 
 Submenus keep Exit and Back; opening Tracking selects Status to show session
 details. Settings and its list submenus select their first content item, while
@@ -360,43 +358,38 @@ time including pauses, point count, last-point age, and GPS time. A second view
 shows GPS signal and location details. Values refresh every five seconds while
 the page is open. Unavailable values show `--`.
 
-The page is available only in Portable and does not auto-lock; use Power to
-lock or leave to restore normal auto-lock.
+The page is available during Recording or Paused and does not auto-lock; use
+Power to lock or leave to restore normal auto-lock.
 
 The Go stores user settings on the device, so they survive power cycles.
 
 Common configurable settings include:
 
-- Measurement interval choices of 3s, 10s, 30s, 60s, 5m, 15m, and 1h. A
-  different valid value supplied through a firmware interface appears as an
-  exact custom interval until the user selects a fixed choice. Energy Saving
-  has its own saved interval, with menu choices of 5m, 15m, and 1h.
+- Idle and Tracking interval choices of 3s, 10s, 30s, 60s, 5m, 15m, and 1h.
+  Other valid values supplied through the app or local API appear as custom
+  intervals. Defaults are five minutes for Idle and ten seconds for Tracking.
 - Temperature unit: Celsius or Fahrenheit.
 - Altitude unit: meters or feet.
 - PM display: micrograms per cubic meter or US AQI.
 - GPS mode: always off, on when tracking, or always on.
-- Operating mode: Portable, Stationary, or Energy Saving.
+- Wi-Fi On/Off and Home Assistant On/Off.
 - Auto-lock timeout.
 - LED Indicator (AQI or CO2) and LED Brightness.
 - Touch LED brightness (V1 only).
 - Buzzer enabled or disabled.
-- Static IP and cloud preference for Stationary mode.
+- Static IP and cloud connection preference.
 
 Action-style settings are also available from the device or app, including CO2
 calibration, clearing stored data, and factory reset.
 
 ## Firmware Updates
 
-Firmware update behavior depends on the current operating mode.
-
-| Mode | Firmware Update Path |
-|---|---|
-| Portable | Phone-initiated update over BLE |
-| Stationary | Device-initiated update check over Wi-Fi while cloud connection is enabled |
-| Energy Saving | No update path until the operating mode changes |
+Updates can be sent through an authenticated Bluetooth connection or checked
+over Wi-Fi while cloud connectivity is enabled. Sleep-cycle broadcasts do not
+accept an update; unlock Go and connect the app for a Bluetooth update.
 
 During a firmware update, normal sensing and data transfer are paused so the
-update can complete safely. During a committed Stationary update, an
+update can complete safely. During a committed Wi-Fi update, an
 already-active local endpoint remains read-only while STA stays connected.
 Measures and config GET requests return their last cached snapshots, while
 config writes and actions are rejected until a non-rebooting update attempt
@@ -427,7 +420,6 @@ from the device menu or app. Clearing data also ends any active tracking session
   sensor fallback depending on hardware availability.
 - Missing readings should be described as unavailable, warming up, or not ready,
   not as zero.
-- Portable BLE is the main app experience for carrying the device.
-- Stationary Wi-Fi is the main experience for fixed-location use.
-- Energy Saving has no Wi-Fi or connectable BLE, but briefly broadcasts readings
-  over BLE during timer wakes.
+- Tracking keeps Bluetooth available and turns Wi-Fi off.
+- Without tracking, Go uses Wi-Fi when enabled and available, or saves power
+  between measurements when locked and no app is connected.

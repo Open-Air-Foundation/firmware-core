@@ -16,7 +16,7 @@ and chart data extraction.
 | Dependency | Source | Usage |
 |---|---|---|
 | `Screen`, `DisplayValues`, `ListRow`, `MAX_LIST_ROWS` | product (`go_display.h`) | Display data types and row structs returned by `build_values()` |
-| `Metric`, `InputSource`, `InputType`, `OperatingMode` | product (`go_types.h`) | Chart identifiers, input classification, and operating mode |
+| `Metric`, `InputSource`, `InputType`, `TrackingState` | product (`go_types.h`) | Chart identifiers, input classification, and tracking state |
 | `MeasuresAGo`, `MeasuresInvalid` | `airgradient-common` (`measures_types.h`) | Measurement struct + sentinels read from `BuildContext` |
 | `GoSettings` | product (`go_settings.h`) | Initial settings-state sync via `sync_settings()` and reverse mapping via `apply_to_settings()` |
 | `ProvisioningTransport` | `airgradient-provisioning` (`types/provisioning_types.h`) | Selected provisioning transport on `Screen::Provisioning` |
@@ -111,17 +111,16 @@ orchestrator what happened:
 
 | UIAction | Trigger | Notes |
 |---|---|---|
-| `StartTracking` | Main Menu: "Start Tracking" | Shown when Idle in Portable |
+| `StartTracking` | Main Menu: "Start Tracking" | Shown when Idle |
 | `PauseTracking` | Tracking: "Pause Tracking" | Retains the session |
 | `ResumeTracking` | Tracking: "Resume Tracking" | Continues the retained session |
 | `StopTracking` | Tracking: "Stop Tracking" | Ends a Recording or Paused session |
-| `ChangeMode` | Main Menu: Operating Mode choice | `new_mode` field set |
 | `SettingsChanged` | Settings: any other choice | |
 | `ClearData` | Confirm: "Yes" (from "Clear Data") | |
 | `CalibrateCo2` | Confirm: "Yes" (from "CO2 Calibration") | |
 | `SaveTag` | TagList: tag selected | `tag_index` + `tag_label` fields set (plumbing preserved, menu entry removed) |
 | `ConfirmSwitchProvisioningTransport` | ProvisioningConfirm: "Yes" on a switch-transport overlay | Orchestrator latches `SwitchingTransport`, renders + flushes, then calls `WifiService::switch_provisioning_transport()` |
-| `ConfirmCancelProvisioning` | ProvisioningConfirm: "Yes" on a cancel-setup overlay | Orchestrator routes to `leave_session_to_portable()` |
+| `ConfirmCancelProvisioning` | ProvisioningConfirm: "Yes" on a cancel-setup overlay | Orchestrator routes to `cancel_wifi_setup()` |
 | `AckOnboarding` | GettingStarted (boot gate): Menu long press on `Hold menu to start` | Orchestrator calls `mark_onboarding_done()` then `leave_session_to_home()` if the save succeeds |
 
 Opening the main menu resets the active metric to `None`, clearing the browsing
@@ -144,8 +143,8 @@ flowchart TD
     TrackingStatus -- Back --> TrackingMenu
     TrackingStatus -- Exit --> Home
     TrackingMenu -- Exit, Pause, Resume, or Stop --> Home
-    MainMenu -- Operating Mode --> Mode["SettingsChoice: Portable / Stationary / Energy Saving"]
-    Mode -- Back --> MainMenu
+    MainMenu -- Wi-Fi --> Wifi["SettingsChoice: Off / On"]
+    Wifi -- Back --> MainMenu
     MainMenu --> Settings
     Settings -- Back --> MainMenu
     Settings --> Operations
@@ -170,12 +169,9 @@ flowchart TD
     GettingStarted -- Back --> Settings
 ```
 
-Stationary and Energy Saving show only Exit Menu, Operating Mode, and Settings.
-Navigation skips the hidden tracking row. GPS Test remains available in Stationary;
-in Energy Saving it is visible but has no action.
-
-In Portable, MainMenu rows are Exit Menu (0), Start Tracking /
-Tracking (1), Operating Mode (2), and Settings (3). When Idle, Start Tracking starts a session and returns
+MainMenu has four rows: Exit Menu (0), Start Tracking / Tracking (1), Wi-Fi (2),
+and Settings (3). GPS Test remains available regardless of Wi-Fi preference.
+When Idle, Start Tracking starts a session and returns
 Home. When Recording or Paused, Tracking opens `Screen::TrackingMenu` with Exit,
 Back, Status, Pause Tracking / Resume Tracking, and Stop Tracking. Status is
 selected on entry. Back returns to MainMenu with Tracking selected; Exit and
@@ -183,17 +179,12 @@ the action rows return Home.
 
 `sync_tracking_state()` keeps the menu aligned with BLE and other state changes.
 If a remote Stop ends the session while TrackingMenu or TrackingStatus is open,
-it returns directly to MainMenu with Start Tracking selected (Operating Mode outside
-Portable). The paused state uses a two-bar icon in the recording dot's
+it returns directly to MainMenu with Start Tracking selected. The paused state uses a two-bar icon in the recording dot's
 position.
 
-Operating Mode lists Portable, Stationary, and Energy Saving in
-that order. Selecting a mode returns Home and emits `ChangeMode`; the existing
-Stationary connection/setup flow may then replace Home.
-
-Energy Saving is the display label for `OperatingMode::Offline`. Technical
-docs and logs retain Offline; persisted settings and interface values are
-unchanged.
+Wi-Fi lists Off and On and emits `SettingsChanged`. Enabling it requests setup;
+saved-network connection or provisioning may replace Home. Changing an interval
+uses the same settings activation boundary.
 
 Every ordinary list submenu starts with Exit (0) and Back (1). The content
 rows follow this order:
@@ -202,7 +193,7 @@ rows follow this order:
 |---|---|
 | Tracking | Status, Pause Tracking or Resume Tracking, Stop Tracking |
 | Settings | Operations, Display & Touch, Hardware Test, Clear Data, Setup Guide, About Device |
-| Operations | Measurement Interval, CO2 Calibration, GPS Mode, Buzzer, Local Server (Stationary only) |
+| Operations | Tracking Interval, Idle Interval, CO2 Calibration, GPS Mode, Buzzer, Home Assistant (Wi-Fi enabled only) |
 | Display & Touch | Pinned Chart, Temperature Unit, Altitude Unit, PM Display, Auto Lock, LED Indicator, LED Brightness, Touch LED (V1 only) |
 | Hardware Test | Peripheral Test, GPS Test, Accelerometer Test, Battery Calibration (V1 only), Play Melody |
 
@@ -260,8 +251,7 @@ long Menu return Home. Updates preserve the view and cursor; reopening resets
 them. A remote Stop returns to MainMenu with Start Tracking selected.
 
 Status does not auto-lock. Leaving starts a fresh configured timeout; manual
-Power locking and safety shutdowns remain available. Offline stays awake while
-the page is open.
+Power locking and safety shutdowns remain available.
 
 `BuildContext::tracking_status` supplies durations and point-count validity.
 Unknown values show `--`; known zero points show `Last: No points yet`.
@@ -321,7 +311,7 @@ factory-state write and reboot path.
 | Screen | Style | Wrapping | Scroll |
 |---|---|---|---|
 | Home (metrics) | None, PM2.5, CO2, Temperature, Humidity, TVOC, NOx, Pressure, Altitude; skip Temperature/Humidity below 300 s | Yes | N/A |
-| MainMenu | Circular; four rows in Portable, three without tracking in other modes | Yes | N/A |
+| MainMenu | Circular; four rows | Yes | N/A |
 | TrackingMenu | Circular (5 rows) | Yes | None |
 | TrackingStatus | Circular (3 selectable rows, 6 informational rows) | Yes | None; Session/GPS view switch |
 | Settings / Operations / DisplayTouch / HardwareTest | Circular | Yes | None; at most 9 rows including Exit/Back |
@@ -339,13 +329,12 @@ factory-state write and reboot path.
 ## Internal Settings State
 
 The UI Manager stores most settings as option indices internally. It stores
-operating mode as `OperatingMode` and both measurement intervals as exact
+Wi-Fi as a boolean and both measurement intervals as exact
 seconds, preserving valid values that do not match a fixed display choice.
 This state drives the settings row labels and pre-selects the current value when
 opening a SettingsChoice screen. `SettingId` identities are independent of menu row
 positions. `_choice_parent` records the owning menu, whose cursor remains in
-place while a choice is open. Operating-mode choices use explicit enum/label
-pairs so display ordering cannot change persisted mode identities.
+place while a choice is open.
 
 | Setting ID | Label | Options |
 |---|---|---|
@@ -353,9 +342,9 @@ pairs so display ordering cannot change persisted mode identities.
 | Temperature Unit | `Temperature Unit: C / F` | C, F |
 | Altitude Unit | `Altitude Unit: m / ft` | m, ft |
 | PM Display | `PM Display: ug/m3 / USAQI` | ug/m3, USAQI |
-| Measure Interval | `Measure Int.: <value>` | Portable/Stationary: 3s, 10s, 30s, 60s, 5m, 15m, 1h; Energy Saving: 5m, 15m, 1h. A non-fixed saved value prepends `Custom (<seconds>s)` |
+| Tracking Interval / Idle Interval | Independent interval rows | 3s, 10s, 30s, 60s, 5m, 15m, 1h. A non-fixed saved value prepends `Custom (<seconds>s)` |
 | GPS Mode | `GPS: ...` (summary uses `When tracking`) | Always Off, On When Tracking, Always On |
-| Mode | Main Menu: `Operating Mode` | Portable, Stationary, Energy Saving |
+| Wi-Fi | Main Menu: `Wi-Fi` | Off, On |
 | Auto Lock | `Auto Lock: Off / 10s / 30s / 60s` | Off, 10 Seconds, 30 Seconds, 60 Seconds |
 | Back LED Indicator | `LED Indicator: AQI / CO2` | AQI, CO2 |
 | Back LED Brightness | `LED Brightness` | Off, Dim, Mid, Bright |
@@ -363,18 +352,18 @@ pairs so display ordering cannot change persisted mode identities.
 | CO2 Calibration | Action row | Opens confirm dialog |
 | Clear Data | Action row | Opens confirm dialog |
 | Buzzer | `Buzzer: Off / On` | Off, On |
-| Local Server | `Local Server` | Disable, Enable; default Enable; Stationary only |
+| Local Server | `Home Assistant` | Off, On; default Off; visible when Wi-Fi is enabled |
 | Play Melody | Hardware Test action row | Chime, Tetris |
 
 LED Indicator appears above LED Brightness in Display & Touch. Brightness omits
 its value in the parent menu; its choice screen selects the current value.
 
-Local Server remains visible in Stationary while Wi-Fi is disconnected. Its
-selection is retained across mode changes; see [Local Server](local_server.md).
+Home Assistant remains visible when Wi-Fi is enabled but disconnected. Its
+selection is retained during Tracking; see [Local Server](local_server.md).
 
-The interval menu edits the current mode's saved preference. Switching modes
-restores that preference and its selected row; choices below 5m are hidden in
-Energy Saving. See [Settings](settings.md#measurement-interval-presentation).
+Both interval menus retain exact saved values and offer the same fixed choices.
+The active interval follows tracking state, independently of Wi-Fi. See
+[Settings](settings.md#measurement-interval-presentation).
 
 The orchestrator calls `sync_settings(const GoSettings &)` after loading or
 activating settings. A measurement interval that exactly matches a fixed choice
@@ -412,9 +401,9 @@ menu navigation. Refresh progress changes and completion explicitly redraw
 menus; ordinary background updates retain their existing suppression.
 Pairing and setup screens do not display persistent progress.
 
-## Stationary Networking Surface
+## Wi-Fi Setup Surface
 
-The Stationary setup session uses three screens that the orchestrator
+The Wi-Fi setup session uses three screens that the orchestrator
 opens directly: `Info` (bring-up narration), `Provisioning` (transport
 status + actions), and `ProvisioningConfirm` (Yes / No overlay). The
 UIManager owns the per-session sub-state for these screens.
@@ -501,8 +490,8 @@ The switch question describes the action the user is about to take
 current screen is `Info`, `Provisioning`, `ProvisioningConfirm`, or
 `GettingStarted` —
 even when a snackbar string is currently armed in the manager buffer.
-This is a belt-and-braces guard against a stale `Mode changed`,
-`Locked`, `Unlocked`, or `Wi-Fi connected` snackbar leaking onto the
+This prevents a stale `Locked`, `Unlocked`, or `Wi-Fi connected` snackbar from
+leaking onto the
 on-screen setup flow. The orchestrator clears the buffer on session
 entry; the UIManager suppression catches anything that races the
 clear.

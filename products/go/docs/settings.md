@@ -17,7 +17,7 @@ owns candidate activation and applying changes to running services.
 |---|---|---|
 | `ConfigStore` | `airgradient-config` (`hal/config_store.h`) | Typed key-value persistence interface |
 | `NvsConfigStore` | `airgradient-config` (`backends/nvs_config_store.h`) | ESP-IDF NVS-backed implementation injected at construction |
-| `Metric`, `OperatingMode`, `GpsMode` | product (`go_types.h`) | Enums serialized as int and reconstructed on load |
+| `Metric`, `GpsMode` | product (`go_types.h`) | Enums serialized as int and reconstructed on load |
 | `ConfigurationControl`, `GoConfigSource` | product (`go_config_types.h`) | Persisted remote-writer authority and shared source gate |
 | `WifiStaticIpConfig` | `airgradient-wifi` (`types/wifi_types.h`) | Five-uint32 static-IP record persisted alongside the other settings |
 
@@ -26,7 +26,7 @@ owns candidate activation and applying changes to running services.
 | Function | Returns | Purpose |
 |---|---|---|
 | `load_go_settings(store)` | `GoSettings` | Read all keys from NVS, fall back to defaults for missing or invalid values. Never fails. |
-| `GoSettings::active_measure_interval_seconds()` | `int` | Select the saved interval for the current operating mode. |
+| `GoSettings::active_measure_interval_seconds(tracking)` | `int` | Select Idle cadence or Tracking cadence for Recording and Paused. |
 | `save_go_settings(store, settings)` | `bool` | Validate every field, then write all keys and commit. Returns `false` if validation fails or any write/commit fails. Multi-key persistence is not transactional. |
 
 See [`go_settings.h`](../main/go_settings.h) for full signatures.
@@ -37,8 +37,8 @@ See [`go_settings.h`](../main/go_settings.h) for full signatures.
 
 | Field | NVS Key | Type | Default | Valid Range | Notes |
 |---|---|---|---|---|---|
-| `measure_interval_seconds` | `"mi"` | `int` | `10` | 1 .. 3600 | Shared cadence for Portable and Stationary |
-| `energy_saving_measure_interval_seconds` | `"es_mi"` | `int` | `300` | 300 .. 3600 | Separate Energy Saving cadence |
+| `tracking_interval_seconds` | `"mi"` | `int` | `10` | 1 .. 3600 | Cadence for Recording and Paused |
+| `idle_interval_seconds` | `"es_mi"` | `int` | `300` | 1 .. 3600 | Cadence without a tracking session |
 | `co2_abc_days` | `"cad"` | `int` | `7` | -1 or 1 .. 200 | Automatic background calibration period. `-1` disables it; positive values are applied as 24 hours per day to supported S12 and SCD41 CO2 sensors. |
 | `tvoc_learning_offset` | `"tlo"` | `int` | `12` | 1 .. 1000 | Sensirion VOC gas-index learning-time offset in whole hours. |
 | `nox_learning_offset` | `"nlo"` | `int` | `12` | 1 .. 1000 | Sensirion NOx gas-index learning-time offset in whole hours. |
@@ -56,17 +56,17 @@ See [`go_settings.h`](../main/go_settings.h) for full signatures.
 | `touch_led_intensity` | `"tlb"` | `int` (stored) / `TouchLedIntensity` (in struct) | `Off` (0) | 0 .. 2 | Touch feedback LED intensity: Off / Dim / Bright |
 | `buzzer_enabled` | `"bv"` | `bool` | `false` | — | Enable ordinary audible feedback; diagnostics can temporarily override it |
 
-### Operating and Connectivity Preferences
+### GPS and Connectivity Preferences
 
 | Field | NVS Key | Type | Default | Valid Range | Notes |
 |---|---|---|---|---|---|
 | `gps_mode` | `"gpm"` | `int` (stored) / `GpsMode` (in struct) | `OnWhenTracking` (1) | 0 .. 2 | GPS operating mode: AlwaysOff / OnWhenTracking / AlwaysOn |
-| `operating_mode` | `"opm"` | `int` (stored) / `OperatingMode` (in struct) | `Portable` (0) | 0 .. 2 | Serialized as int; cast to `OperatingMode` on load |
+| `wifi_enabled` | `"wifi"` | `bool` | `false` | — | Saved Wi-Fi preference; separate from connection state |
 | `auto_lock_seconds` | `"als"` | `int` | `10` | 0, 10, 30, 60 | Runtime auto-lock timeout; `0` = disabled |
-| `disable_cloud` | `"dc"` | `bool` | `false` | — | Outbound cloud transport kill switch. Suppresses POST, FETCH, and Stationary OTA checks; does not disable the local API. |
-| `local_server_enabled` | `"lsrv"` | `bool` | `true` | — | Local API and discovery; editable through Operations in Stationary only. |
+| `disable_cloud` | `"dc"` | `bool` | `false` | — | Outbound cloud transport kill switch. Suppresses POST, FETCH, and Wi-Fi OTA checks; does not disable the local API. |
+| `local_server_enabled` | `"lsrv"` | `bool` | `false` | — | Local API and discovery; shown as Home Assistant under Operations when Wi-Fi is enabled. |
 | `configuration_control` | `"cc"` | `int` (stored) / `ConfigurationControl` (in struct) | `Both` (2) | 0 .. 2 | Remote configuration authority: `Cloud`, `Local`, or `Both`. Does not control measurement POST. |
-| `onboarding_done` | `"obd"` | `bool` | `false` | — | First-boot guide latch. `false` shows the one-time Getting Started screen after the boot splash; flips `true` on first real engagement (Menu hold on the guide, BLE pair/bond, or any operating-mode change). Cleared by factory reset. |
+| `onboarding_done` | `"obd"` | `bool` | `false` | — | First-boot guide latch. `false` shows the one-time Getting Started screen after the boot splash; flips `true` on first real engagement (Menu hold on the guide or successful BLE authentication). Cleared by factory reset. |
 
 ### Static IP Record
 
@@ -88,17 +88,14 @@ firmware are still loaded, with no automatic reset to Off.
 
 ### Measurement Interval Presentation
 
-Portable and Stationary share `measure_interval_seconds`; Energy Saving uses
-`energy_saving_measure_interval_seconds`. Switching modes selects the saved
-preference without overwriting the other. Both survive restart. A missing or
-invalid `es_mi` loads as 300 seconds, preserving the existing `mi` value.
+Idle and Tracking intervals are independent saved preferences. Both accept
+1–3600 seconds; defaults are 300 and 10 seconds respectively. Recording and
+Paused select Tracking cadence; Idle selects Idle cadence. Changing one field
+does not overwrite the other, regardless of the current tracking state.
 
-The same Settings > Operations > Measurement Interval menu edits the active
-preference. Portable and Stationary offer 3s, 10s, 30s, 60s, 5m, 15m, and 1h;
-Energy Saving offers 5m, 15m, and 1h. Valid non-fixed values retain their exact
-seconds and appear as `Custom (<seconds>s)`; the menu has no custom-value input.
-Unrelated settings preserve both intervals; choosing a fixed value replaces
-only the active preference.
+Settings > Operations exposes both intervals. Each offers 3s, 10s, 30s, 60s,
+5m, 15m, and 1h. A valid non-fixed value appears as `Custom (<seconds>s)`;
+the menu has no custom-value input. BLE and local HTTP can supply exact seconds.
 
 ### Pinned Chart
 
@@ -119,11 +116,12 @@ temperature, and humidity. Algorithms and coefficients are persisted as a
 group per measure. Float coefficients use the shared `ConfigStore` four-byte
 IEEE-754 blob accessors.
 
-`effective_measurement_corrections(settings)` selects a copy for rendering and
-derived readings. Energy Saving bypasses temperature and humidity corrections;
-Portable and Stationary apply the saved algorithms. PM2.5 correction remains
-active in all modes. Mode changes never erase saved coefficients. See
-[Operating Mode](measurement_corrections.md#operating-mode).
+`effective_measurement_corrections(settings, tracking, wifi_fallback)` selects
+a copy for rendering and derived readings. Temperature/humidity corrections
+are bypassed when the runtime sleep policy permits sleep and Idle Interval is
+at least 300 seconds. Locking or unlocking alone does not change this policy.
+PM2.5 retains its saved correction. See
+[Runtime Policy](measurement_corrections.md#runtime-policy).
 
 The [supported algorithms](measurement_corrections.md#supported-algorithms)
 include factory PM calibration as well as custom corrections. That document
@@ -143,8 +141,7 @@ metadata (`disable_cloud`, `configuration_control`, `static_ip`) and
 `local_server_enabled` live in `GoSettings`. Wi-Fi power saving is derived from
 Local Server: disabled when the server is enabled, enabled otherwise.
 
-Upgrades without `lsrv` default Local Server to enabled to preserve local
-access. The legacy `wps` key is ignored.
+Missing `wifi` and `lsrv` keys default to Off. The `wps` key is ignored.
 
 ## Load Behavior
 
@@ -198,15 +195,14 @@ Additional rules and boundaries are:
   itself does not establish coefficient finiteness. Callers constructing
   settings directly must preserve that precondition.
 
-## Stationary Networking Fields
+## Networking Fields
 
-`disable_cloud`, `configuration_control`, and `static_ip` are durable Stationary
+`disable_cloud`, `configuration_control`, and `static_ip` are durable networking
 settings. On every successful provisioning connection, the orchestrator
 attempts to persist the payload's `disable_cloud` and `static_ip` values before
-teardown or attached verification. A successful DHCP candidate zeros
+setup completion. A successful DHCP candidate zeros
 `static_ip`, clearing previously stored static-IP fields. If persistence fails,
-the previous active metadata remains in use, but Stationary provisioning
-teardown or Portable attached verification continues.
+the previous active metadata remains in use, but provisioning completion continues.
 
 When provisioning disables cloud while the active authority is `Cloud`, the
 orchestrator changes authority to `Local` in the same candidate. This preserves
@@ -219,7 +215,7 @@ writer. Factory reset restores `disable_cloud=false`,
 `disable_cloud` and `configuration_control` are independent:
 
 - `disable_cloud` controls outbound network work. When true, `CloudService`
-  suppresses subsequent measurement POST and config FETCH attempts, Stationary
+  suppresses subsequent measurement POST and config FETCH attempts, Wi-Fi
   OTA checks do not run, and the local API remains available. It does not cancel
   an in-flight cloud request. The local wire field `cloudConnection` is its
   inverse.
@@ -253,8 +249,7 @@ the first real engagement:
 
 - a Menu hold on `Screen::GettingStarted` (boot-gate entry),
 - a successful (encrypted) BLE pairing/bond (`on_ble_auth_complete(true)`);
-  a failed pair leaves the flag untouched, or
-- any operating-mode change (`change_mode()`).
+  a failed pair leaves the flag untouched.
 
 The helper guards redundant NVS commits — once the flag is set, further
 calls are no-ops. Because the guide gate is evaluated on the `Interactive`
@@ -262,11 +257,13 @@ calls are no-ops. Because the guide gate is evaluated on the `Interactive`
 does not need an `RtcAppState` mirror. Factory reset clears it (default
 `false`) so refurbished / returned units re-show the guide.
 
-## Legacy Tracking Intent
+## Pending Tracking Start
 
-The legacy `trk_start` NVS boolean and its accessors remain for compatibility.
-Boot no longer consumes it or creates an Energy Saving route; factory reset
-clears it. Operating mode is controlled by the existing `GoSettings` setting.
+The `trk_start` NVS boolean carries a one-shot request to start tracking after
+an explicit Start triggers a charger system reset to wake GPS. It does not
+represent an existing route. Boot consumes and clears it before creating the
+new session; factory reset also clears it. See
+[Starting Tracking While GPS Sleeps](gps_service.md#starting-tracking-while-gps-sleeps).
 
 ## Factory Settings
 
@@ -292,25 +289,15 @@ See [`fg_learning.md`](fg_learning.md) for the factory learning boot path.
 
 ## Relationship to RtcAppState
 
-Some settings fields have a corresponding field or flag in `RtcAppState` (the
-RTC-memory cache used to survive deep sleep):
+NVS owns settings; RTC memory owns sleep-cycle state, including lock state,
+tracking state/timing, the session ID and GPS wake deadline. The
+`RtcAppFlag::GpsEnabled` flag reflects whether the GPS preference is not
+AlwaysOff. Wi-Fi preference and intervals are loaded from settings; they are
+not duplicated in RTC.
 
-| Setting | RTC Field or Flag | Purpose |
-|---|---|---|
-| `operating_mode` | `mode` | Settings = durable (NVS, survives power-off). RtcAppState = fast cache (RTC memory, survives deep sleep only). |
-| `gps_mode` | `RtcAppFlag::GpsEnabled` | Set in `RtcAppState::flags` when the setting is not AlwaysOff. |
-
-The GPS flag is accessed through `has_flag()` and `set_flag()`. See
-[RTC State Persistence](power_management.md#rtc-state-persistence) for the
-flag layout and defaults.
-
-**Startup logic:**
-
-- **Fresh power-on:** Load from `GoSettings` (NVS), then initialize
-  `RtcAppState` from those values.
-- **Deep sleep timer wake:** Restore session state and the GPS wake deadline
-  from `RtcAppState`; load settings to apply the current GPS mode.
-- **Mode or GPS toggle:** Write both `GoSettings` (NVS) and `RtcAppState`.
+See [RTC State Persistence](power_management.md#rtc-state-persistence) for
+layout and lifetime. Runtime policy is derived from settings, tracking state
+and the orchestrator's Wi-Fi fallback state.
 
 ## Usage and Activation
 
