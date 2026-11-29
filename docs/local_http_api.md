@@ -86,6 +86,7 @@ lacks the sensor or the latest value is invalid; it does not send JSON `null`.
 | Field | JSON Type | Units / Values | Description |
 |---|---|---|---|
 | `co2` | Integer | ppm | Carbon dioxide concentration. |
+| `co2Dry` | Number | ppm | Carbon dioxide mole fraction in dry air, from `co2`, `temperature`, `humidity` and `pressure`; present only when all four are. |
 | `pm01` | Number | µg/m³ | PM1.0 mass concentration. |
 | `pm25` | Number | µg/m³ | PM2.5 mass concentration. |
 | `pm10` | Number | µg/m³ | PM10 mass concentration. |
@@ -98,6 +99,13 @@ lacks the sensor or the latest value is invalid; it does not send JSON `null`.
 
 PM mass is rounded to one decimal place. Temperature and humidity are rounded
 to two decimal places.
+
+`co2Dry` is `co2 / (1 - x)`, where `x` is the water vapour mole fraction
+`humidity / 100 * f(p) * e_w(temperature) / pressure`, with the saturation
+vapour pressure `e_w` and the enhancement factor `f` of WMO-No. 8 (2018),
+Annex 4.B. It is rounded to one decimal place. Inside a warm enclosure the
+humidity sensor reads a lower humidity at a higher temperature; the vapour
+pressure, and so `co2Dry`, is that of the surrounding air.
 
 #### Particle Count Fields
 

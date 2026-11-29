@@ -287,3 +287,35 @@ TEST_CASE("measures: invalid, out-of-range and non-finite pressure is omitted", 
   CHECK(cJSON_GetObjectItem(root, "pressureAltitude") == nullptr);
   cJSON_Delete(root);
 }
+
+TEST_CASE("measures: co2Dry is the CO2 in dry air when all four inputs are valid", "[measures]") {
+  const SystemInfo info = make_info();
+  Measures m;
+  m.co2.co2 = 405;
+  m.temp_hum_a.temperature = 20.0f;
+  m.temp_hum_a.humidity = 50.0f;
+  m.pressure.pressure = 1013.25f;
+  cJSON *root = serialize_and_parse(m, info);
+  const cJSON *dry = cJSON_GetObjectItem(root, "co2Dry");
+  REQUIRE(cJSON_IsNumber(dry));
+  // 409.7385 by the WMO-No. 8 formula (dry_air.tests.cpp), to 0.1 ppm
+  CHECK(dry->valuedouble == 409.7);
+  cJSON_Delete(root);
+
+  // each input missing in turn: no co2Dry
+  for (int missing = 0; missing < 4; ++missing) {
+    Measures n = m;
+    if (missing == 0)
+      n.co2.co2 = MeasuresInvalid::CO2;
+    if (missing == 1)
+      n.temp_hum_a.temperature = MeasuresInvalid::TEMPERATURE;
+    if (missing == 2)
+      n.temp_hum_a.humidity = MeasuresInvalid::HUMIDITY;
+    if (missing == 3)
+      n.pressure.pressure = MeasuresInvalid::PRESSURE;
+    root = serialize_and_parse(n, info);
+    INFO("missing input " << missing);
+    CHECK(cJSON_GetObjectItem(root, "co2Dry") == nullptr);
+    cJSON_Delete(root);
+  }
+}

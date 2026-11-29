@@ -25,6 +25,7 @@ inline constexpr const char *FIRMWARE = "firmware";
 inline constexpr const char *WIFI_RSSI = "wifiRssi";
 inline constexpr const char *BOOT = "boot";
 inline constexpr const char *CO2 = "co2";
+inline constexpr const char *CO2_DRY = "co2Dry"; // ppm, mole fraction in dry air
 inline constexpr const char *PM01 = "pm01";
 inline constexpr const char *PM25 = "pm25";
 inline constexpr const char *PM10 = "pm10";
