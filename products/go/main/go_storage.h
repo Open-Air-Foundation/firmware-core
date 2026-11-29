@@ -90,9 +90,9 @@ enum class CacheField : uint8_t {
 // ---------------------------------------------------------------------------
 
 #ifdef TEST_HOST
-/// Host-test seam for `fflush` / `fsync` interception. Host tests install
-/// one to verify durability-budget cadence and inject sync failures.
+/// Host-test overrides for filesystem capacity, writes, and sync failures.
 struct StorageTestSeam {
+  bool space_query_ok = true;
   int64_t free_kb = -1; // Negative uses actual filesystem capacity.
   int deleted_logs = 0;
   int64_t reclaimed_kb = 0;
@@ -302,7 +302,8 @@ private:
   void format_log_path(uint32_t sequence, char *out, size_t capacity) const;
 
   bool has_measurement_space() const;
-  bool measurement_free_kb(uint32_t &free_kb) const;
+  // One filesystem query; outputs are valid only on success.
+  bool query_space(uint64_t &total_bytes, uint64_t &free_bytes) const;
 
   /// Timestamp (ms) of the last successful fsync. `FSYNC_ANCHOR_NONE` =
   /// no anchor yet, forces the next append to sync unconditionally.

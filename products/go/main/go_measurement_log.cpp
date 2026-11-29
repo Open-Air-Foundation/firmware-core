@@ -47,8 +47,9 @@ void StorageService::format_log_path(uint32_t sequence, char *out, size_t capaci
 }
 
 bool StorageService::has_measurement_space() const {
-  uint32_t free_kb = 0;
-  return measurement_free_kb(free_kb) && free_kb > STORAGE_RESERVE_KB;
+  uint64_t total_bytes = 0;
+  uint64_t free_bytes = 0;
+  return query_space(total_bytes, free_bytes) && free_bytes / 1024ULL > STORAGE_RESERVE_KB;
 }
 
 bool StorageService::finish_measurements() {
@@ -186,10 +187,13 @@ bool StorageService::delete_measurement_log(uint32_t sequence) {
 
 bool StorageService::reclaim_measurement_space() {
   uint32_t after = 0;
-  while (!has_measurement_space()) {
-    uint32_t free_kb = 0;
-    if (!measurement_free_kb(free_kb))
+  while (true) {
+    uint64_t total_bytes = 0;
+    uint64_t free_bytes = 0;
+    if (!query_space(total_bytes, free_bytes))
       return false;
+    if (free_bytes / 1024ULL > STORAGE_RESERVE_KB)
+      return true;
     uint32_t next = 0;
     if (!next_measurement_sequence(after, next) || next == 0) {
       AG_LOGE(TAG, "no eligible measurement log can supply space");
@@ -201,7 +205,6 @@ bool StorageService::reclaim_measurement_space() {
     if (!delete_measurement_log(next))
       return false;
   }
-  return true;
 }
 
 bool StorageService::create_measurement_log() {

@@ -623,83 +623,45 @@ bool StorageService::clear_routes() {
 }
 
 uint32_t StorageService::total_capacity_kb() const {
-  if (!_nand.is_mounted()) {
-    return 0;
-  }
-
-#ifdef TEST_HOST
-  struct statvfs fs_stats{};
-  if (statvfs(_nand.mount_path(), &fs_stats) != 0) {
-    AG_LOGW(TAG, "total_capacity_kb: statvfs failed for %s (errno=%d)", _nand.mount_path(), errno);
-    return 0;
-  }
-
-  const uint64_t total_bytes =
-      static_cast<uint64_t>(fs_stats.f_blocks) * static_cast<uint64_t>(fs_stats.f_frsize);
-#else
   uint64_t total_bytes = 0;
   uint64_t free_bytes = 0;
-  const esp_err_t err = esp_vfs_fat_info(_nand.mount_path(), &total_bytes, &free_bytes);
-  if (err != ESP_OK) {
-    AG_LOGW(TAG, "total_capacity_kb: esp_vfs_fat_info failed for %s (%s)", _nand.mount_path(),
-            esp_err_to_name(err));
+  if (!query_space(total_bytes, free_bytes)) {
     return 0;
   }
-#endif
-
   return static_cast<uint32_t>(total_bytes / 1024ULL);
 }
 
 uint32_t StorageService::used_kb() const {
-  if (!_nand.is_mounted()) {
-    return 0;
-  }
-
-#ifdef TEST_HOST
-  struct statvfs fs_stats{};
-  if (statvfs(_nand.mount_path(), &fs_stats) != 0) {
-    AG_LOGW(TAG, "used_kb: statvfs failed for %s (errno=%d)", _nand.mount_path(), errno);
-    return 0;
-  }
-
-  const uint64_t used_blocks =
-      static_cast<uint64_t>(fs_stats.f_blocks) - static_cast<uint64_t>(fs_stats.f_bfree);
-  const uint64_t used_bytes = used_blocks * static_cast<uint64_t>(fs_stats.f_frsize);
-#else
   uint64_t total_bytes = 0;
   uint64_t free_bytes = 0;
-  const esp_err_t err = esp_vfs_fat_info(_nand.mount_path(), &total_bytes, &free_bytes);
-  if (err != ESP_OK) {
-    AG_LOGW(TAG, "used_kb: esp_vfs_fat_info failed for %s (%s)", _nand.mount_path(),
-            esp_err_to_name(err));
+  if (!query_space(total_bytes, free_bytes)) {
     return 0;
   }
-
-  const uint64_t used_bytes = total_bytes - free_bytes;
-#endif
-
-  return static_cast<uint32_t>(used_bytes / 1024ULL);
+  return static_cast<uint32_t>((total_bytes - free_bytes) / 1024ULL);
 }
 
-// One filesystem snapshot: an unavailable capacity must not trigger deletion.
-bool StorageService::measurement_free_kb(uint32_t &free_kb) const {
+bool StorageService::query_space(uint64_t &total_bytes, uint64_t &free_bytes) const {
   if (!is_mounted())
     return false;
 #ifdef TEST_HOST
-  if (_test_seam != nullptr && _test_seam->free_kb >= 0) {
-    free_kb = static_cast<uint32_t>(_test_seam->free_kb);
-    return true;
-  }
+  if (_test_seam != nullptr && !_test_seam->space_query_ok)
+    return false;
   struct statvfs stats{};
-  if (statvfs(mount_path(), &stats) != 0)
+  if (statvfs(mount_path(), &stats) != 0) {
+    AG_LOGW(TAG, "query_space: statvfs failed for %s (errno=%d)", mount_path(), errno);
     return false;
-  const uint64_t free_bytes = static_cast<uint64_t>(stats.f_bavail) * stats.f_frsize;
+  }
+  total_bytes = static_cast<uint64_t>(stats.f_blocks) * stats.f_frsize;
+  free_bytes = static_cast<uint64_t>(stats.f_bfree) * stats.f_frsize;
+  if (_test_seam != nullptr && _test_seam->free_kb >= 0)
+    free_bytes = static_cast<uint64_t>(_test_seam->free_kb) * 1024ULL;
 #else
-  uint64_t total_bytes = 0;
-  uint64_t free_bytes = 0;
-  if (esp_vfs_fat_info(mount_path(), &total_bytes, &free_bytes) != ESP_OK)
+  const esp_err_t err = esp_vfs_fat_info(mount_path(), &total_bytes, &free_bytes);
+  if (err != ESP_OK) {
+    AG_LOGW(TAG, "query_space: esp_vfs_fat_info failed for %s (%s)", mount_path(),
+            esp_err_to_name(err));
     return false;
+  }
 #endif
-  free_kb = static_cast<uint32_t>(free_bytes / 1024ULL);
   return true;
 }

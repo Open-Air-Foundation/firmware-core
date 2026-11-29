@@ -1722,3 +1722,58 @@ TEST_CASE_METHOD(LogFixture, "Closed log exports require no writes or sync", "[S
   storage.release_measurement_log();
   CHECK(storage.delete_measurement_log(1));
 }
+
+TEST_CASE_METHOD(LogFixture, "Capacity reporting shares total and free space results",
+                 "[Storage][space]") {
+  const uint32_t total = storage.total_capacity_kb();
+  REQUIRE(total > 8192);
+  CHECK(storage.used_kb() == total - 8192);
+  seam.free_kb = 0;
+  CHECK(storage.total_capacity_kb() == total);
+  CHECK(storage.used_kb() == total);
+  seam.space_query_ok = false;
+  CHECK(storage.total_capacity_kb() == 0);
+  CHECK(storage.used_kb() == 0);
+}
+
+TEST_CASE_METHOD(LogFixture, "Capacity query failures do not reclaim logs", "[Storage][space]") {
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  REQUIRE(storage.append_measurement({}));
+  REQUIRE(storage.finish_measurements());
+  seam.free_kb = 0;
+  seam.reclaimed_kb = 10;
+  seam.space_query_ok = false;
+  CHECK_FALSE(storage.append_measurement({}));
+  CHECK(seam.deleted_logs == 0);
+  MeasurementLogInfo info{};
+  REQUIRE(storage.measurement_log_info(1, info));
+  REQUIRE(storage.measurement_log_info(2, info));
+  seam.space_query_ok = true;
+  REQUIRE(storage.append_measurement({}));
+  CHECK(seam.deleted_logs == 1);
+  CHECK_FALSE(storage.measurement_log_info(1, info));
+  REQUIRE(storage.measurement_log_info(2, info));
+}
+
+TEST_CASE("Capacity reporting returns zero for unmounted or unavailable filesystems",
+          "[Storage][space]") {
+  TempDir dir;
+  MockNandStorage nand;
+  StubPayloadCacheStorage backing;
+  PayloadCache cache(backing, 16);
+  StorageService storage(cache, nand);
+  SECTION("unmounted") {
+    ALLOW_CALL(nand, is_mounted()).RETURN(false);
+    FORBID_CALL(nand, mount_path());
+    CHECK(storage.total_capacity_kb() == 0);
+    CHECK(storage.used_kb() == 0);
+  }
+  SECTION("filesystem query fails") {
+    const auto missing = dir / "missing";
+    ALLOW_CALL(nand, is_mounted()).RETURN(true);
+    ALLOW_CALL(nand, mount_path()).LR_RETURN(missing.c_str());
+    CHECK(storage.total_capacity_kb() == 0);
+    CHECK(storage.used_kb() == 0);
+  }
+}
