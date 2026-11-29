@@ -123,6 +123,15 @@ sample volume; clients must not infer a concentration unit from these fields.
 
 Voltages are rounded to two decimal places.
 
+#### Pressure Fields
+
+| Field | JSON Type | Units / Values | Description |
+|---|---|---|---|
+| `pressure` | Number | hPa | Barometric pressure from the product's pressure sensor. |
+| `pressureAltitude` | Number | m | Altitude derived from that pressure with the standard atmosphere (1013.25 hPa at sea level); not a GPS altitude. |
+
+Both are rounded to two decimal places and omitted when invalid.
+
 ```json
 {
   "serialNumber": "ABCDEF123456",

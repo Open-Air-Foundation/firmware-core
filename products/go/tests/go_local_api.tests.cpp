@@ -249,6 +249,7 @@ TEST_CASE("Go local API publishes corrected supported measures field by field") 
   corrected.power.battery_voltage = 4.1f;
   corrected.power.charging_voltage = 5.0f;
   corrected.pressure.pressure = 1013.0f;
+  corrected.pressure.altitude = 110.5f;
 
   fixture.service->publish_measurement_snapshot(corrected);
   const Measures measures = fixture.service->get_measures();
@@ -271,7 +272,8 @@ TEST_CASE("Go local API publishes corrected supported measures field by field") 
   CHECK(measures.power.battery_percentage == 55.0f);
   CHECK(measures.power.battery_voltage == 4.1f);
   CHECK(measures.power.charging_voltage == 5.0f);
-  CHECK_FALSE(measures.pressure.is_valid());
+  CHECK(measures.pressure.pressure == 1013.0f);
+  CHECK(measures.pressure.altitude == 110.5f);
   CHECK_FALSE(measures.temp_hum_b.is_valid());
   CHECK_FALSE(measures.pm_b.is_valid());
   CHECK_FALSE(measures.electrode.is_valid());
@@ -283,6 +285,8 @@ TEST_CASE("Go local API publishes corrected supported measures field by field") 
   corrected.power.charging_voltage = std::numeric_limits<float>::quiet_NaN();
   corrected.power.battery_percentage = 101.0f;
   corrected.tvoc_nox.nox_raw = MeasuresInvalid::NOX;
+  corrected.pressure.pressure = std::numeric_limits<float>::quiet_NaN();
+  corrected.pressure.altitude = std::numeric_limits<float>::infinity();
   fixture.service->publish_measurement_snapshot(corrected);
   const Measures replaced = fixture.service->get_measures();
   CHECK_FALSE(replaced.pm_a.is_pm_25_valid());
@@ -292,6 +296,8 @@ TEST_CASE("Go local API publishes corrected supported measures field by field") 
   CHECK_FALSE(replaced.power.is_battery_voltage_valid());
   CHECK_FALSE(replaced.power.is_charging_voltage_valid());
   CHECK_FALSE(replaced.tvoc_nox.is_nox_raw_valid());
+  CHECK_FALSE(replaced.pressure.is_pressure_valid());
+  CHECK_FALSE(replaced.pressure.is_altitude_valid());
   CHECK(replaced.pm_a.pm_01 == 1.1f);
 
   fixture.service->publish_measurement_snapshot(MeasuresAGo{});
@@ -315,6 +321,8 @@ TEST_CASE("Go local API publishes corrected supported measures field by field") 
   CHECK_FALSE(invalid.power.is_battery_percentage_valid());
   CHECK_FALSE(invalid.power.is_battery_voltage_valid());
   CHECK_FALSE(invalid.power.is_charging_voltage_valid());
+  CHECK_FALSE(invalid.pressure.is_pressure_valid());
+  CHECK_FALSE(invalid.pressure.is_altitude_valid());
 }
 
 TEST_CASE("Go local API uptime advances independently of measurements") {

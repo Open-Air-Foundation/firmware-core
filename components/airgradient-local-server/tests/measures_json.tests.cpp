@@ -237,3 +237,53 @@ TEST_CASE("measures: tiny buffer fails cleanly", "[measures]") {
   char tiny[8] = {};
   REQUIRE(measures_json::serialize(m, info, tiny, sizeof(tiny)) == 0);
 }
+
+TEST_CASE("measures: pressure and pressure altitude are emitted when valid", "[measures]") {
+  Measures m;
+  m.pressure.pressure = 1013.2568f;
+  m.pressure.altitude = 12.3456f;
+  const SystemInfo info = make_info();
+  char buf[1024] = {};
+
+  REQUIRE(measures_json::serialize(m, info, buf, sizeof(buf)) > 0);
+  cJSON *root = cJSON_Parse(buf);
+  REQUIRE(root != nullptr);
+  REQUIRE(cJSON_GetObjectItem(root, "pressure") != nullptr);
+  REQUIRE(cJSON_GetObjectItem(root, "pressure")->valuedouble == 1013.26);
+  REQUIRE(cJSON_GetObjectItem(root, "pressureAltitude") != nullptr);
+  REQUIRE(cJSON_GetObjectItem(root, "pressureAltitude")->valuedouble == 12.35);
+  cJSON_Delete(root);
+  const std::string p = raw_number_str(buf, "pressure");
+  REQUIRE(p.size() - p.find('.') - 1 <= 2);
+  const std::string a = raw_number_str(buf, "pressureAltitude");
+  REQUIRE(a.size() - a.find('.') - 1 <= 2);
+}
+
+TEST_CASE("measures: invalid, out-of-range and non-finite pressure is omitted", "[measures]") {
+  const SystemInfo info = make_info();
+  // pairs of a bad pressure (valid 300 .. 1100 hPa) and a bad altitude
+  // (valid -500 .. 10000 m)
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float inf = std::numeric_limits<float>::infinity();
+  const float bad[][2] = {{MeasuresInvalid::PRESSURE, MeasuresInvalid::ALTITUDE},
+                          {299.0f, -501.0f},
+                          {1100.5f, 10000.5f},
+                          {nan, nan},
+                          {inf, -inf}};
+  for (const auto &b : bad) {
+    Measures m;
+    m.pressure.pressure = b[0];
+    m.pressure.altitude = b[1];
+    cJSON *root = serialize_and_parse(m, info);
+    CHECK(cJSON_GetObjectItem(root, "pressure") == nullptr);
+    CHECK(cJSON_GetObjectItem(root, "pressureAltitude") == nullptr);
+    cJSON_Delete(root);
+  }
+  // each is judged on its own: a valid pressure with an invalid altitude
+  Measures m;
+  m.pressure.pressure = 1000.0f;
+  cJSON *root = serialize_and_parse(m, info);
+  CHECK(cJSON_GetObjectItem(root, "pressure") != nullptr);
+  CHECK(cJSON_GetObjectItem(root, "pressureAltitude") == nullptr);
+  cJSON_Delete(root);
+}
