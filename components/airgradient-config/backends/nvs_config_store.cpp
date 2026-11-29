@@ -133,6 +133,28 @@ ConfigStoreResult NvsConfigStore::set_float(const char *key, float value) {
   return _map_error(nvs_set_blob(_handle, key, &value, sizeof(value)));
 }
 
+ConfigStoreResult NvsConfigStore::get_blob(const char *key, void *out, size_t size) {
+  if (!_ensure_open()) {
+    return ConfigStoreResult::ERROR;
+  }
+  size_t stored_size = 0;
+  esp_err_t err = nvs_get_blob(_handle, key, nullptr, &stored_size);
+  if (err != ESP_OK) {
+    return _map_error(err);
+  }
+  if (stored_size != size) {
+    return ConfigStoreResult::ERROR;
+  }
+  return _map_error(nvs_get_blob(_handle, key, out, &stored_size));
+}
+
+ConfigStoreResult NvsConfigStore::set_blob(const char *key, const void *data, size_t size) {
+  if (!_ensure_open()) {
+    return ConfigStoreResult::ERROR;
+  }
+  return _map_error(nvs_set_blob(_handle, key, data, size));
+}
+
 ConfigStoreResult NvsConfigStore::erase(const char *key) {
   if (!_ensure_open()) {
     return ConfigStoreResult::ERROR;

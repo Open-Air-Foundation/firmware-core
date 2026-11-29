@@ -9,6 +9,7 @@
 #include "go_runtime_policy.h"
 
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <string>
@@ -91,11 +92,32 @@ public:
     return ConfigStoreResult::OK;
   }
 
+  ConfigStoreResult get_blob(const char *key, void *out, size_t size) override {
+    auto it = _blobs.find(key);
+    if (it == _blobs.end()) {
+      return ConfigStoreResult::NOT_FOUND;
+    }
+    if (it->second.size() != size) {
+      return ConfigStoreResult::ERROR;
+    }
+    std::memcpy(out, it->second.data(), size);
+    return ConfigStoreResult::OK;
+  }
+
+  ConfigStoreResult set_blob(const char *key, const void *data, size_t size) override {
+    if (should_fail_write()) {
+      return ConfigStoreResult::ERROR;
+    }
+    _blobs[key] = std::string(static_cast<const char *>(data), size);
+    return ConfigStoreResult::OK;
+  }
+
   ConfigStoreResult erase(const char *key) override {
     _ints.erase(key);
     _bools.erase(key);
     _strings.erase(key);
     _floats.erase(key);
+    _blobs.erase(key);
     return ConfigStoreResult::OK;
   }
 
@@ -124,6 +146,7 @@ private:
   std::map<std::string, bool> _bools;
   std::map<std::string, std::string> _strings;
   std::map<std::string, float> _floats;
+  std::map<std::string, std::string> _blobs;
   bool _committed = false;
   bool _fail_writes = false;
   std::size_t _fail_write_at = 0;
@@ -1134,15 +1157,75 @@ TEST_CASE("Logging preference defaults off and persists independently", "[settin
 TEST_CASE("Pending tracking duration belongs only to the one-shot start intent",
           "[settings][duration]") {
   FakeConfigStore store;
-  CHECK(pending_tracking_duration(store) == 0);
-  REQUIRE(save_pending_tracking_start(store, true, 1440));
+  TrackingStartSnapshot snapshot{};
+  CHECK_FALSE(pending_tracking_snapshot(store, snapshot));
+  snapshot.duration_minutes = 1440;
+  REQUIRE(save_pending_tracking_start(store, true, snapshot));
   CHECK(pending_tracking_start(store));
-  CHECK(pending_tracking_duration(store) == 1440);
+  TrackingStartSnapshot restored{};
+  REQUIRE(pending_tracking_snapshot(store, restored));
+  CHECK(restored.duration_minutes == 1440);
   REQUIRE(save_pending_tracking_start(store, false));
   CHECK_FALSE(pending_tracking_start(store));
+  CHECK_FALSE(pending_tracking_snapshot(store, restored));
   REQUIRE(save_pending_tracking_start(store, true));
-  CHECK(pending_tracking_duration(store) == 0);
+  REQUIRE(pending_tracking_snapshot(store, restored));
+  CHECK(restored.duration_minutes == 0);
   REQUIRE(save_pending_tracking_start(store, false));
-  CHECK_FALSE(save_pending_tracking_start(store, true, 1441));
+  snapshot.duration_minutes = 1441;
+  CHECK_FALSE(save_pending_tracking_start(store, true, snapshot));
+  CHECK_FALSE(pending_tracking_start(store));
+  REQUIRE(store.set_blob("trk_snap", &snapshot, sizeof(snapshot)) == ConfigStoreResult::OK);
+  CHECK_FALSE(pending_tracking_snapshot(store, restored));
+  CHECK(restored.duration_minutes == 0);
+}
+
+TEST_CASE("Tracking restart readings and duration round trip as one temporary blob",
+          "[settings][gps_restart]") {
+  FakeConfigStore store;
+  const TrackingStartSnapshot readings{
+      .co2_ppm = 654,
+      .pm25_ugm3 = 12.5f,
+      .temperature_c = -5.5f,
+      .humidity_pct = 48.0f,
+      .tvoc_index = MeasuresInvalid::TVOC,
+      .nox_index = 2,
+      .pressure_hpa = 1005.0f,
+      .altitude_m = MeasuresInvalid::ALTITUDE,
+      .duration_minutes = 30,
+  };
+  TrackingStartSnapshot restored{};
+  CHECK_FALSE(pending_tracking_snapshot(store, restored));
+  REQUIRE(save_pending_tracking_start(store, true, readings));
+  CHECK(pending_tracking_start(store));
+  REQUIRE(pending_tracking_snapshot(store, restored));
+  CHECK(restored.co2_ppm == readings.co2_ppm);
+  CHECK(restored.pm25_ugm3 == readings.pm25_ugm3);
+  CHECK(restored.temperature_c == readings.temperature_c);
+  CHECK(restored.humidity_pct == readings.humidity_pct);
+  CHECK(restored.tvoc_index == readings.tvoc_index);
+  CHECK(restored.nox_index == readings.nox_index);
+  CHECK(restored.pressure_hpa == readings.pressure_hpa);
+  CHECK(restored.altitude_m == readings.altitude_m);
+  CHECK(restored.duration_minutes == 30);
+  REQUIRE(save_pending_tracking_start(store, false));
+  CHECK_FALSE(pending_tracking_start(store));
+  CHECK_FALSE(pending_tracking_snapshot(store, restored));
+}
+
+TEST_CASE("Tracking restart rejects a snapshot with the wrong size", "[settings][gps_restart]") {
+  FakeConfigStore store;
+  const char bad_snapshot[] = "invalid";
+  REQUIRE(store.set_blob("trk_snap", bad_snapshot, sizeof(bad_snapshot)) == ConfigStoreResult::OK);
+  TrackingStartSnapshot restored{};
+  CHECK_FALSE(pending_tracking_snapshot(store, restored));
+}
+
+TEST_CASE("Tracking restart does not set its latch when saving readings fails",
+          "[settings][gps_restart]") {
+  FakeConfigStore store;
+  store.set_fail_write_at(1); // Snapshot fails before the latch is written.
+  const TrackingStartSnapshot readings{};
+  CHECK_FALSE(save_pending_tracking_start(store, true, readings));
   CHECK_FALSE(pending_tracking_start(store));
 }

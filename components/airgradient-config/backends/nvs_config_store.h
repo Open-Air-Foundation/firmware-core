@@ -32,6 +32,9 @@ public:
   ConfigStoreResult get_float(const char *key, float &out) override;
   ConfigStoreResult set_float(const char *key, float value) override;
 
+  ConfigStoreResult get_blob(const char *key, void *out, size_t size) override;
+  ConfigStoreResult set_blob(const char *key, const void *data, size_t size) override;
+
   ConfigStoreResult erase(const char *key) override;
   ConfigStoreResult commit() override;
 

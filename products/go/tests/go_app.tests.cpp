@@ -325,6 +325,12 @@ public:
     return ConfigStoreResult::ERROR;
   }
   ConfigStoreResult set_float(const char *, float) override { return ConfigStoreResult::ERROR; }
+  ConfigStoreResult get_blob(const char *, void *, size_t) override {
+    return ConfigStoreResult::NOT_FOUND;
+  }
+  ConfigStoreResult set_blob(const char *, const void *, size_t) override {
+    return ConfigStoreResult::ERROR;
+  }
   ConfigStoreResult erase(const char *) override { return ConfigStoreResult::ERROR; }
   ConfigStoreResult commit() override {
     tracking_committed = !fail_commit;

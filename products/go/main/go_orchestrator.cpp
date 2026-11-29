@@ -290,9 +290,20 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
 
   if (handoff.tracking_restart) {
     // Consume intent before starting: ordinary reboots must never resume a session.
-    const uint16_t minutes = pending_tracking_duration(_config_store);
+    TrackingStartSnapshot snapshot{};
+    if (pending_tracking_snapshot(_config_store, snapshot)) {
+      // Saved presentation values are not fresh sensor data.
+      _corrected_measures.co2.co2 = snapshot.co2_ppm;
+      _corrected_measures.pm_a.pm_25 = snapshot.pm25_ugm3;
+      _corrected_measures.temp_hum_a.temperature = snapshot.temperature_c;
+      _corrected_measures.temp_hum_a.humidity = snapshot.humidity_pct;
+      _corrected_measures.tvoc_nox.tvoc_index = snapshot.tvoc_index;
+      _corrected_measures.tvoc_nox.nox_index = snapshot.nox_index;
+      _corrected_measures.pressure.pressure = snapshot.pressure_hpa;
+      _corrected_measures.pressure.altitude = snapshot.altitude_m;
+    }
     if (save_pending_tracking_start(_config_store, false)) {
-      (void)begin_tracking_session(minutes);
+      (void)begin_tracking_session(snapshot.duration_minutes);
     } else {
       AG_LOGE(TAG, "Unable to consume pending tracking start");
       _svc.ui_manager.show_snackbar("Tracking start could not be saved");
@@ -365,6 +376,10 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
     reconcile_connectivity(handoff.wifi_ssid);
   }
   reconcile_runtime(false);
+  if (handoff.tracking_restart) {
+    // Show the started session and saved readings without waiting for sensor warmup.
+    update_display(/*wait=*/true);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1724,11 +1739,26 @@ bool Orchestrator::restart_for_tracking_if_needed(uint16_t duration_minutes) {
     return true;
   }
 
+  _svc.ui_manager.reset_to_home();
+  _svc.ui_manager.show_snackbar("Starting tracking...", /*persistent=*/true);
+  update_display(/*wait=*/true);
+  _svc.display_service.flush();
+
+  const TrackingStartSnapshot snapshot{
+      .co2_ppm = _corrected_measures.co2.co2,
+      .pm25_ugm3 = _corrected_measures.pm_a.pm_25,
+      .temperature_c = _corrected_measures.temp_hum_a.temperature,
+      .humidity_pct = _corrected_measures.temp_hum_a.humidity,
+      .tvoc_index = _corrected_measures.tvoc_nox.tvoc_index,
+      .nox_index = _corrected_measures.tvoc_nox.nox_index,
+      .pressure_hpa = _corrected_measures.pressure.pressure,
+      .altitude_m = _corrected_measures.pressure.altitude,
+      .duration_minutes = duration_minutes,
+  };
   if (!_svc.storage_service.close_measurements()) {
     AG_LOGE(TAG, "measurement log tracking-start sync failed");
   }
-  if (save_pending_tracking_start(_config_store, true, duration_minutes)) {
-    _svc.display_service.flush();
+  if (save_pending_tracking_start(_config_store, true, snapshot)) {
     AG_LOGI(TAG, "GPS wake in %lu ms: requesting silent tracking restart",
             static_cast<unsigned long>(remaining_ms));
     if (_svc.power_service.request_system_power_reset()) {
@@ -1773,6 +1803,9 @@ bool Orchestrator::begin_tracking_session(uint16_t duration_minutes) {
                              tracking_seconds_from_ms(RTOS::get_retained_time_ms()))) {
     _tracking_timing = TrackingTiming{};
   }
+  char msg[48];
+  (void)snprintf(msg, sizeof(msg), "Tracking start = %05" PRIu32, _tracking_session_id);
+  _svc.ui_manager.show_snackbar(msg);
   return true;
 }
 
@@ -1818,9 +1851,6 @@ bool Orchestrator::start_tracking(uint16_t duration_minutes) {
     }
   }
 
-  char msg[48];
-  (void)snprintf(msg, sizeof(msg), "Tracking start = %05" PRIu32, _tracking_session_id);
-  _svc.ui_manager.show_snackbar(msg);
   update_display();
   _svc.ble_service.notify_tracking_status(_latest_power, _latest_gps, _tracking_session_id,
                                           _tracking_state);

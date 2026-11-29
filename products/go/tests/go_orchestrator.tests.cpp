@@ -290,6 +290,8 @@ public:
   IMPLEMENT_MOCK2(set_string);
   IMPLEMENT_MOCK2(get_float);
   IMPLEMENT_MOCK2(set_float);
+  IMPLEMENT_MOCK3(get_blob);
+  IMPLEMENT_MOCK3(set_blob);
   IMPLEMENT_MOCK1(erase);
   IMPLEMENT_MOCK0(commit);
 };
@@ -879,8 +881,9 @@ struct TestFixture {
   std::unique_ptr<trompeloeil::expectation> _exp_delay;
   std::unique_ptr<trompeloeil::expectation> _exp_get_float;
   std::unique_ptr<trompeloeil::expectation> _exp_set_float;
-  std::unique_ptr<trompeloeil::expectation> _exp_get_duration;
-  std::unique_ptr<trompeloeil::expectation> _exp_set_duration;
+  std::unique_ptr<trompeloeil::expectation> _exp_get_readings;
+  std::unique_ptr<trompeloeil::expectation> _exp_set_readings;
+  std::unique_ptr<trompeloeil::expectation> _exp_erase_readings;
 
   explicit TestFixture(AccelSensor *accel_sensor = nullptr, BoardVariant variant = BoardVariant::V1)
       : event_queue(mock_rtos.queue_create_impl(EVENT_QUEUE_DEPTH, sizeof(Event))),
@@ -917,12 +920,17 @@ struct TestFixture {
     reboot_count = 0;
     during_reboot = nullptr;
     RTOS::set_instance(&mock_rtos);
-    _exp_get_duration = NAMED_ALLOW_CALL(mock_config, get_int(trompeloeil::_, trompeloeil::_))
-                            .WITH(std::strcmp(_1, "trk_dur") == 0)
-                            .RETURN(ConfigStoreResult::NOT_FOUND);
-    _exp_set_duration = NAMED_ALLOW_CALL(mock_config, set_int(trompeloeil::_, trompeloeil::_))
-                            .WITH(std::strcmp(_1, "trk_dur") == 0)
-                            .RETURN(ConfigStoreResult::OK);
+    _exp_get_readings =
+        NAMED_ALLOW_CALL(mock_config, get_blob(trompeloeil::_, trompeloeil::_, trompeloeil::_))
+            .WITH(std::strcmp(_1, "trk_snap") == 0)
+            .RETURN(ConfigStoreResult::NOT_FOUND);
+    _exp_set_readings =
+        NAMED_ALLOW_CALL(mock_config, set_blob(trompeloeil::_, trompeloeil::_, trompeloeil::_))
+            .WITH(std::strcmp(_1, "trk_snap") == 0)
+            .RETURN(ConfigStoreResult::OK);
+    _exp_erase_readings = NAMED_ALLOW_CALL(mock_config, erase(trompeloeil::_))
+                              .WITH(std::strcmp(_1, "trk_snap") == 0)
+                              .RETURN(ConfigStoreResult::OK);
     _exp_time = NAMED_ALLOW_CALL(mock_rtos, get_time_ms_impl()).RETURN(0);
     _exp_delay = NAMED_ALLOW_CALL(mock_rtos, delay_ms_impl(trompeloeil::_));
     _exp_get_float = NAMED_ALLOW_CALL(mock_config, get_float(trompeloeil::_, trompeloeil::_))
@@ -14545,7 +14553,14 @@ TEST_CASE("Tracking restarts GPS above one minute on battery or USB",
     CHECK_FALSE(test_spy::cache_backed_up);
     CHECK_FALSE(test_spy::route_started);
     CHECK(test_spy::gps_stopped);
-    CHECK(DisplayService::spy_update_count == display_updates);
+    CHECK(DisplayService::spy_update_count == display_updates + 1);
+    CHECK(DisplayService::spy_last_screen == Screen::Home);
+    CHECK(DisplayService::spy_last_update_wait);
+    CHECK(DisplayService::spy_flush_count > 0);
+    const auto values = f.ui_manager.build_values(A::build_context(orch));
+    REQUIRE(values.snackbar_text != nullptr);
+    CHECK(std::string(values.snackbar_text) == "Starting tracking...");
+    CHECK(f.ui_manager.snackbar_persistent());
     CHECK(test_spy::buzzer_play_count == 0);
     throw PowerCut{};
   };
@@ -14602,6 +14617,17 @@ TEST_CASE("Tracking restart persistence failures do not issue an unsafe reset",
         .WITH(std::strcmp(_1, "trk_start") == 0)
         .RETURN(ConfigStoreResult::ERROR);
     ALLOW_CALL(f.mock_config, set_bool(trompeloeil::_, false))
+        .WITH(std::strcmp(_1, "trk_start") == 0)
+        .RETURN(ConfigStoreResult::OK);
+    ALLOW_CALL(f.mock_config, commit()).RETURN(ConfigStoreResult::OK);
+    CHECK(A::start_tracking(orch));
+    CHECK(f.stub_bms.reset_requests == 0);
+  }
+  SECTION("snapshot write fails") {
+    ALLOW_CALL(f.mock_config, set_blob(trompeloeil::_, trompeloeil::_, trompeloeil::_))
+        .WITH(std::strcmp(_1, "trk_snap") == 0)
+        .RETURN(ConfigStoreResult::ERROR);
+    REQUIRE_CALL(f.mock_config, set_bool(trompeloeil::_, false))
         .WITH(std::strcmp(_1, "trk_start") == 0)
         .RETURN(ConfigStoreResult::OK);
     ALLOW_CALL(f.mock_config, commit()).RETURN(ConfigStoreResult::OK);
@@ -14668,9 +14694,99 @@ TEST_CASE("Silent tracking boot consumes intent before starting one new session"
   CHECK_FALSE(A::boot_splash_active(orch));
   CHECK(test_spy::buzzer_play_count == 0);
   CHECK(DisplayService::spy_update_count ==
-        display_updates + (test_spy::create_route_result ? 0 : 1));
+        display_updates + (test_spy::create_route_result ? 1 : 2));
   CHECK(f.stub_bms.reset_requests == 0);
   CHECK(test_spy::wifi_resume_count == 0);
+}
+
+TEST_CASE("Silent tracking restart restores displayed readings before the first measurement",
+          "[Orchestrator][gps_restart][display]") {
+  TrackingStartSnapshot saved{};
+  bool snapshot_saved = false;
+  bool snapshot_erased = false;
+  {
+    TestFixture f;
+    auto orch = f.make_orchestrator();
+    MeasuresAGo sample{};
+    sample.co2.co2 = 654;
+    sample.pm_a.pm_25 = 12.5f;
+    sample.temp_hum_a.temperature = 23.25f;
+    sample.temp_hum_a.humidity = 48.0f;
+    sample.tvoc_nox.tvoc_index = 55;
+    sample.tvoc_nox.nox_index = 3;
+    sample.pressure.pressure = 1005.0f;
+    sample.pressure.altitude = 80.0f;
+    A::on_sensor_data(orch, sample);
+    test_spy::gps_remaining_ms = 300000;
+    REQUIRE_CALL(f.mock_config, set_blob(trompeloeil::_, trompeloeil::_, sizeof(saved)))
+        .WITH(std::strcmp(_1, "trk_snap") == 0)
+        .LR_SIDE_EFFECT(std::memcpy(&saved, _2, sizeof(saved)); snapshot_saved = true)
+        .RETURN(ConfigStoreResult::OK);
+    REQUIRE_CALL(f.mock_config, set_bool(trompeloeil::_, true))
+        .WITH(std::strcmp(_1, "trk_start") == 0)
+        .LR_SIDE_EFFECT(CHECK(snapshot_saved))
+        .RETURN(ConfigStoreResult::OK);
+    REQUIRE_CALL(f.mock_config, commit()).RETURN(ConfigStoreResult::OK);
+    struct PowerCut {};
+    f.stub_bms.on_reset = [] { throw PowerCut{}; };
+    REQUIRE_THROWS_AS(A::start_tracking(orch, 30), PowerCut);
+    CHECK(saved.co2_ppm == sample.co2.co2);
+    CHECK(saved.pm25_ugm3 == sample.pm_a.pm_25);
+    CHECK(saved.duration_minutes == 30);
+  }
+
+  TestFixture f;
+  f.settings.onboarding_done = true;
+  auto orch = f.make_orchestrator();
+  REQUIRE_CALL(f.mock_config, get_blob(trompeloeil::_, trompeloeil::_, sizeof(saved)))
+      .WITH(std::strcmp(_1, "trk_snap") == 0)
+      .LR_SIDE_EFFECT(std::memcpy(_2, &saved, sizeof(saved)))
+      .RETURN(ConfigStoreResult::OK);
+  REQUIRE_CALL(f.mock_config, set_bool(trompeloeil::_, false))
+      .WITH(std::strcmp(_1, "trk_start") == 0)
+      .RETURN(ConfigStoreResult::OK);
+  REQUIRE_CALL(f.mock_config, erase(trompeloeil::_))
+      .WITH(std::strcmp(_1, "trk_snap") == 0)
+      .LR_SIDE_EFFECT(snapshot_erased = true)
+      .RETURN(ConfigStoreResult::OK);
+  REQUIRE_CALL(f.mock_config, commit()).RETURN(ConfigStoreResult::OK);
+  BootHandoff handoff{};
+  handoff.tracking_restart = true;
+  handoff.initial_lock_state = LockState::Unlocked;
+  handoff.display_painted = true;
+  orch.init(WakeCause::PowerOn, handoff);
+
+  CHECK(snapshot_erased);
+  CHECK(A::tracking_state(orch) == TrackingState::Recording);
+  CHECK(A::tracking_deadline(orch) == 30 * TRACKING_MINUTE_MS);
+  CHECK_FALSE(A::first_measurement_done(orch));
+  CHECK(test_spy::measurement_requested);
+  CHECK(DisplayService::spy_update_count == 1);
+  CHECK(DisplayService::spy_last_screen == Screen::Home);
+  CHECK(DisplayService::spy_last_update_wait);
+  const auto values = f.ui_manager.build_values(A::build_context(orch));
+  CHECK(values.home.readings.co2_ppm == saved.co2_ppm);
+  CHECK(values.home.readings.pm25_ugm3 == saved.pm25_ugm3);
+  CHECK(values.home.readings.temperature_c == saved.temperature_c);
+  CHECK(values.home.readings.humidity_pct == saved.humidity_pct);
+  CHECK(values.home.readings.tvoc_index == saved.tvoc_index);
+  CHECK(values.home.readings.nox_index == saved.nox_index);
+  CHECK(values.home.readings.pressure_hpa == saved.pressure_hpa);
+  CHECK(values.home.readings.altitude_m == saved.altitude_m);
+  REQUIRE(values.snackbar_text != nullptr);
+  CHECK(std::string(values.snackbar_text) ==
+        "Tracking start = " + std::to_string(A::tracking_session_id(orch)));
+  CHECK_FALSE(f.ui_manager.snackbar_persistent());
+  CHECK_FALSE(A::raw_measures(orch).co2.is_valid());
+  CHECK_FALSE(A::raw_measures(orch).pm_a.is_pm_25_valid());
+  CHECK(test_spy::route_point_counts[A::tracking_session_id(orch)] == 0);
+
+  MeasuresAGo fresh{};
+  fresh.co2.co2 = 800;
+  A::on_sensor_data(orch, fresh);
+  CHECK(A::first_measurement_done(orch));
+  CHECK(A::corrected_measures(orch).co2.co2 == 800);
+  CHECK(test_spy::route_point_counts[A::tracking_session_id(orch)] == 1);
 }
 
 TEST_CASE("local interval updates preserve the other preference across tracking states",
@@ -15282,14 +15398,14 @@ TEST_CASE("UI tracking duration survives only the intentional GPS start handoff"
           "[Orchestrator][duration][gps_restart]") {
   TestFixture f;
   auto orch = f.make_orchestrator();
-  int stored_minutes = 0;
-  ALLOW_CALL(f.mock_config, set_int(trompeloeil::_, trompeloeil::_))
-      .WITH(std::strcmp(_1, "trk_dur") == 0)
-      .LR_SIDE_EFFECT(stored_minutes = _2)
+  TrackingStartSnapshot saved{};
+  ALLOW_CALL(f.mock_config, set_blob(trompeloeil::_, trompeloeil::_, sizeof(saved)))
+      .WITH(std::strcmp(_1, "trk_snap") == 0)
+      .LR_SIDE_EFFECT(std::memcpy(&saved, _2, sizeof(saved)))
       .RETURN(ConfigStoreResult::OK);
-  ALLOW_CALL(f.mock_config, get_int(trompeloeil::_, trompeloeil::_))
-      .WITH(std::strcmp(_1, "trk_dur") == 0)
-      .LR_SIDE_EFFECT(_2 = stored_minutes)
+  ALLOW_CALL(f.mock_config, get_blob(trompeloeil::_, trompeloeil::_, sizeof(saved)))
+      .WITH(std::strcmp(_1, "trk_snap") == 0)
+      .LR_SIDE_EFFECT(std::memcpy(_2, &saved, sizeof(saved)))
       .RETURN(ConfigStoreResult::OK);
   ALLOW_CALL(f.mock_config, set_bool(trompeloeil::_, trompeloeil::_)).RETURN(ConfigStoreResult::OK);
   ALLOW_CALL(f.mock_config, commit()).RETURN(ConfigStoreResult::OK);
@@ -15303,7 +15419,7 @@ TEST_CASE("UI tracking duration survives only the intentional GPS start handoff"
   CHECK_FALSE(A::tracking_active(orch));
   CHECK(f.stub_bms.reset_requests == 0);
   REQUIRE_THROWS_AS(open_ui_row(f, orch, "30 min"), Reset);
-  CHECK(stored_minutes == 30);
+  CHECK(saved.duration_minutes == 30);
   CHECK(A::tracking_deadline(orch) == 0);
   f.mock_rtos.retained_time_ms = 5000;
   BootHandoff handoff{};
