@@ -193,8 +193,9 @@ Main BLE features:
 - Wi-Fi scanning and network setup through the connected app.
 - BLE firmware update.
 
-Only one phone can be connected at a time. When a phone is connected, the device
-stops advertising. Unlock Go again if it is no longer available after disconnecting.
+Only one phone can be connected at a time. When Go is locked and not tracking,
+it disconnects an idle phone connection after 60 seconds. Downloads and other
+ongoing operations keep the connection open. Unlock Go to connect again.
 
 ## Wi-Fi, Local Server, and Cloud Features
 

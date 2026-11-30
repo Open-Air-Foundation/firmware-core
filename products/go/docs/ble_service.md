@@ -152,7 +152,9 @@ The orchestrator owns the three-second handoff debounce and the 60-second
 post-auto-lock connection window. `set_connectable(false)` suppresses advertising
 during return handoff. An explicit `release_ble` result is allowed 200 ms to drain
 before teardown. Shutdown uses its post-paint dwell for its disconnect notice.
-These waits do not guarantee notification delivery.
+These waits do not guarantee notification delivery. The orchestrator also owns
+[idle connection release](orchestrator.md#idle-ble-release), which tears down BLE
+without a pre-disconnect notification or drain delay.
 
 ### Advertising
 
@@ -288,7 +290,9 @@ NimBLE callbacks copy Config and History writes into separate mutex-protected
 pending buffers, then post lightweight events. The orchestrator takes and
 clears each buffer before decoding. These are single pending slots, not FIFOs:
 a later write can overwrite an unconsumed write. A failed event-queue send is
-not retried. Clients must serialize operations rather than treat a GATT write
+not retried. `has_pending_writes()` lets the orchestrator defer idle release
+while a buffer is occupied; it does not consume or retry the write. Clients
+must serialize operations rather than treat a GATT write
 acknowledgement as application completion.
 
 `_connected` and `_export_active` are atomic. The pending buffers have individual
@@ -329,7 +333,9 @@ the BLE notify is a no-op when no client is connected. Consequently, progress
 is emitted only for a BLE-originated request, while a connected client can
 observe a completion caused by an HTTP or on-device request.
 
-There is no shared calibration busy or duplicate gate. Every decoded BLE
+The orchestrator tracks pending calibration for idle BLE release until
+`Co2CalibrationDone`, or until stopping the sensor worker cancels the work.
+This tracking does not provide a duplicate-request gate. Every decoded BLE
 `co2_cal` emits progress and signals the producer, but the producer uses one
 overwrite notification slot. Repeated or overlapping requests can coalesce and
 results cannot be correlated to individual writes. Clients send one request at
