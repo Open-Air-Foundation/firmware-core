@@ -228,7 +228,7 @@ at normal boot instead allows power saving and later retries.
 
 ### Local Network Integration
 
-**Menu → Wi-Fi → Home Assistant** enables or disables the local API
+**Settings → Wi-Fi → Home Assistant** enables or disables the local API
 and discovery. It defaults to Off and remains selectable while Wi-Fi is off. Disabling
 it permits Wi-Fi power saving while keeping cloud connectivity available.
 Cloud and local access pause while Bluetooth owns connectivity, even if Wi-Fi
@@ -358,20 +358,21 @@ reset or refurbished unit.
 
 ## Configurable Settings
 
-The main menu offers Exit Menu, Start Tracking / Tracking, Wi-Fi, and Settings.
+The main menu offers Exit Menu, Start Tracking / Tracking, and Settings.
 During a session, Tracking opens Exit, Back, Status, Pause Tracking / Resume
-Tracking, and Stop Tracking. Settings contains Operations, Display & Touch,
-Hardware Test, Clear Data, Setup Guide, and About Device.
+Tracking, and Stop Tracking. Settings contains Operations, Wi-Fi, Display & Touch,
+Setup Guide, About Device, Hardware Test, and Clear Data, in that order.
 
 Operations groups Idle Interval, Tracking Interval, GPS mode, auto-lock,
-CO2 Calibration, buzzer, and Log Measurement. Home Assistant is in the Wi-Fi submenu.
+CO2 Calibration, buzzer, and Log Measurement. Settings → Wi-Fi contains the
+Wi-Fi and Home Assistant On/Off choices.
 Display & Touch starts with Pinned Chart, followed by temperature/altitude units,
 PM display, LED Indicator, LED Brightness, and Touch LED (V1 only).
 
 Submenus keep Exit and Back; opening Tracking selects Status to show session
 details. Settings and its list submenus select their first content item, while
-value choices select the saved value. Back restores the row that opened the
-child page.
+value choices select the saved value. Back or double-press restores the row that
+opened the child page, including Wi-Fi in Settings.
 
 Tracking Status shows session state, recording time excluding pauses, elapsed
 time including pauses, point count, last-point age, and GPS time. A second view

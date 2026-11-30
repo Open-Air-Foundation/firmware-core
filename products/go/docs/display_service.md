@@ -448,8 +448,9 @@ Screen dispatch:
 - **MainMenu:** Home screen (metric cleared to None) + overlay at y=162.
   The 2 px-thick 1st grid divider is preserved as the menu top border.
   Menu rows use full 128 px-wide selection rects. The rows are Exit Menu, Start Tracking
-  (Idle) / Tracking (Recording or Paused), Wi-Fi, and Settings.
-- **TrackingMenu/TrackingStatus/Settings/Operations/DisplayTouch/SettingsChoice/TagList/Confirm/About:** Full-screen list with
+  (Idle) / Tracking (Recording or Paused), and Settings. See
+  [Screen Navigation](ui_manager.md#screen-navigation) for the Settings hierarchy.
+- **TrackingMenu/TrackingStatus/Settings/Operations/WifiSettings/DisplayTouch/SettingsChoice/TagList/Confirm/About:** Full-screen list with
   full 128 px-wide selection rects and vertically centered text. A
   separator line between the header rows (Exit/Back) and content rows
   uses a 2 px content offset to avoid touching.
