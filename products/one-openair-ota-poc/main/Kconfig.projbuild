@@ -1,0 +1,30 @@
+menu "PoC"
+
+    config POC_OTA_HTTP_DOMAIN
+        string "OTA HTTP domain"
+        default "hw.airgradient.com"
+        help
+            Host (and optional port) of the OTA server. The PoC requests
+            http://<domain>/sensors/airgradient:<serial>/generic/os/firmware.bin.
+            The Arduino config's httpDomain, when set, is used instead.
+
+    config POC_ONE_OPENAIR_HW
+        bool "ONE / Open Air peripherals (sensors, display, GPIO4 power)"
+        default y
+        help
+            Off for boards with other wiring (gen 10 on ESP32-C5).
+
+    config POC_GEN10_HW
+        bool "Gen 10 peripherals (sensors, SSD1680 e-paper on SPI)"
+        default n
+        depends on !POC_ONE_OPENAIR_HW
+
+    config POC_EXT_WDG_GPIO
+        int "External watchdog feed GPIO"
+        default 2
+
+    config POC_EXT_WDG_FEED_MS
+        int "External watchdog feed interval (ms)"
+        default 60000
+
+endmenu

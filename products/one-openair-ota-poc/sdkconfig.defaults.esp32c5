@@ -1,0 +1,16 @@
+# ESP32-C5 (gen 10) build: Go partition layout plus a coredump partition.
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_esp32c5.csv"
+
+# Core dump (ELF) to the coredump partition on a crash.
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+
+# Gen 10 peripherals instead of the ONE / Open Air ones; the TPL5010 watchdog
+# DONE pin is GPIO15, pulsed every second.
+CONFIG_POC_ONE_OPENAIR_HW=n
+CONFIG_POC_GEN10_HW=y
+CONFIG_POC_EXT_WDG_GPIO=15
+CONFIG_POC_EXT_WDG_FEED_MS=1000

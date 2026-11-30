@@ -10,6 +10,7 @@ components from `components/` into a buildable firmware project.
 | Product | Description | Status |
 |---|---|---|
 | [`go`](go/README.md) | AirGradient Go portable air quality monitor: PM, CO2, TVOC/NOx, GPS, e-paper display, BLE, battery | Active |
+| [`one-openair-ota-poc`](one-openair-ota-poc/README.md) | Proof of concept: ONE / Open Air (and gen 10) over the air from the Arduino firmware to ESP-IDF; sensors and display | Proof of concept |
 | [`reference`](reference/README.md) | Component integration and hardware smoke-test application | Developer test bed |
 
 ## Documentation
