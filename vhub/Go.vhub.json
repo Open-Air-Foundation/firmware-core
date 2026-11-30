@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "fe02f2b",
+  "rev": "96230a1",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -778,7 +778,8 @@
         "V2"
       ],
       "setup": [
-        "A dim room."
+        "A dim room.",
+        "The saved Idle Interval is not a custom value."
       ],
       "steps": [
         {
@@ -2461,7 +2462,8 @@
         "The test access point can be switched off.",
         "The test computer is connected to that network.",
         "No other saved Go networks are available.",
-        "Postman or an equivalent GUI API client supporting .local addresses is available."
+        "Postman or an equivalent GUI API client supporting .local addresses is available.",
+        "The saved Idle Interval is not a custom value."
       ],
       "steps": [
         {
@@ -2503,7 +2505,8 @@
         "The test access point can be switched off.",
         "No other saved Go networks are available.",
         "A USB data cable.",
-        "A computer with the AirGradient logging tool."
+        "A computer with the AirGradient logging tool.",
+        "The saved Idle Interval is not a custom value."
       ],
       "steps": [
         {
