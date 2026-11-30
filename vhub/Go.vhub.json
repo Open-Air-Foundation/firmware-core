@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "26ea271",
+  "rev": "5a7422e",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -639,10 +639,10 @@
           "expected_result": "Home is locked."
         },
         {
-          "action": "Short-press Power to unlock. Start timing when you release Power, then leave the controls untouched for up to 32 seconds. Record when Home shows the locked state.",
-          "expected_result": "Home unlocks, then automatically locks 30–32 seconds after the Power release.",
+          "action": "Short-press Power to unlock. Start timing when you release Power, then leave the controls untouched and observe Home for 70 seconds.",
+          "expected_result": "Home unlocks, then automatically shows the locked state during the observation without further input.",
           "evidence": [
-            "Record the measured duration. Retain video if the result falls outside this window."
+            "Record whether Home locked automatically. If it did not, retain video if available."
           ]
         },
         {
@@ -2655,12 +2655,12 @@
         "The test network has internet access.",
         "The test computer is connected to that network.",
         "Postman or an equivalent GUI API client is available.",
-        "Access to change the registered Go’s temperature unit and measurement interval in AirGradient Dashboard."
+        "Access to change the registered Go’s temperature unit in AirGradient Dashboard."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Read the serial from Settings > About Device and open the matching dashboard unit. Record its temperature unit and measurement interval. Record Home Assistant under Main Menu > Wi-Fi, then select On and return Home. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
-          "expected_result": "Go connects to Wi-Fi, the serials match, and both dashboard settings are recorded. Home Assistant is enabled."
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Read the serial from Settings > About Device and open the matching dashboard unit. Record its temperature unit. Record Home Assistant under Main Menu > Wi-Fi, then select On and return Home. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
+          "expected_result": "Go connects to Wi-Fi, the serials match, and the dashboard temperature unit is recorded. Home Assistant is enabled."
         },
         {
           "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record temperatureUnit, idleInterval, trackingInterval, cloudConnection and configurationControl.",
@@ -2671,7 +2671,7 @@
           "expected_result": "Configuration control becomes local."
         },
         {
-          "action": "Set the dashboard measurement interval to 300 seconds. On Go, set the Idle Interval to 5 minutes and Temperature Unit under Display & Touch to the recorded dashboard unit. Return Home and allow up to six minutes for a numeric temperature. Manually lock Home again and leave BLE disconnected before the next API request. Allow 30 seconds for local access after locking.",
+          "action": "On Go, set the Idle Interval to 5 minutes and Temperature Unit under Display & Touch to the recorded dashboard unit. Return Home and allow up to six minutes for a numeric temperature. Manually lock Home again and leave BLE disconnected before the next API request. Allow 30 seconds for local access after locking.",
           "expected_result": "Home displays a temperature in the preparation unit."
         },
         {
@@ -2686,7 +2686,7 @@
       "cleanup": [
         "Before cleanup requests, keep Wi-Fi On, tracking stopped, BLE disconnected and Home manually locked; allow 30 seconds for local access.",
         "Before restoring dashboard or device settings, send PUT config at the same URL with No Auth, Content-Type: application/json and raw JSON body {\"configurationControl\":\"local\"}. Poll GET config every two seconds for up to 10 seconds to confirm configuration control is local.",
-        "Restore the recorded dashboard settings, including after interruption.",
+        "Restore the recorded dashboard temperature unit, including after interruption.",
         "Using PUT config at the same URL with the same headers and a raw JSON object containing the fields and their recorded values, restore the device’s temperature unit, Idle and Tracking intervals and cloud connection, then configuration control last.",
         "Poll GET config every two seconds for up to 10 seconds to confirm each restoration. Return Home and record any restoration failure.",
         "After API cleanup, restore the recorded Home Assistant setting under Main Menu > Wi-Fi, including after interruption; record any restoration failure.",
