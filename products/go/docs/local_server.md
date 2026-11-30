@@ -53,7 +53,7 @@ See [`go_local_api.h`](../main/go_local_api.h) for full signatures and
 
 ### Availability and Discovery
 
-Local Server is controlled through **Menu → Wi-Fi → Home Assistant**,
+Local Server is controlled through **Settings → Wi-Fi → Home Assistant**,
 including while Wi-Fi is off or disconnected. It defaults to Off and its
 preference persists across restarts and tracking sessions.
 

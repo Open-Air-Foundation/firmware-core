@@ -149,15 +149,16 @@ flowchart TD
     TrackingStatus -- Back --> TrackingMenu
     TrackingStatus -- Exit --> Home
     TrackingMenu -- Exit, Pause, Resume, or Stop --> Home
-    MainMenu -- Wi-Fi --> Wifi["SettingsChoice: Off / On"]
-    Wifi -- Back --> MainMenu
     MainMenu --> Settings
     Settings -- Back --> MainMenu
     Settings --> Operations
+    Settings --> Wifi["Wi-Fi"]
     Settings --> DisplayTouch["Display & Touch"]
     Operations -- Back --> Settings
+    Wifi -- Back --> Settings
     DisplayTouch -- Back --> Settings
     Operations --> Choice["SettingsChoice"]
+    Wifi -- Wi-Fi or Home Assistant --> Choice
     DisplayTouch --> Choice
     Choice -- Apply or Back --> Owner["Owning group, source row selected"]
     Operations -- CO2 Calibration --> Confirm
@@ -175,8 +176,8 @@ flowchart TD
     GettingStarted -- Back --> Settings
 ```
 
-MainMenu has four rows: Exit Menu (0), Start Tracking / Tracking (1), Wi-Fi (2),
-and Settings (3). GPS Test remains available regardless of Wi-Fi preference.
+MainMenu has three rows: Exit Menu (0), Start Tracking / Tracking (1), and
+Settings (2). GPS Test remains available regardless of Wi-Fi preference.
 When Idle, Start Tracking opens the [duration picker](#tracking-duration).
 Selecting a duration starts the session and returns Home. When Recording or
 Paused, Tracking opens `Screen::TrackingMenu` with Exit, Back, Status,
@@ -190,9 +191,10 @@ TrackingStatus, or the active-session duration picker is open, it returns
 directly to MainMenu with Start Tracking selected. The paused state uses a
 two-bar icon in the recording dot's position.
 
-Wi-Fi lists Off and On and emits `SettingsChanged`. Enabling it requests setup;
-saved-network connection or provisioning may replace Home. Changing an interval
-uses the same settings activation boundary.
+Settings → Wi-Fi opens `Screen::WifiSettings`, with Wi-Fi and Home Assistant
+choices. Both offer Off and On and emit `SettingsChanged`. Enabling Wi-Fi
+requests setup; saved-network connection or provisioning may replace Home.
+Changing an interval uses the same settings activation boundary.
 
 Every ordinary list submenu starts with Exit (0) and Back (1). The content
 rows follow this order:
@@ -200,15 +202,18 @@ rows follow this order:
 | Menu | Content Rows |
 |---|---|
 | Tracking | Status, Pause Tracking or Resume Tracking, Stop Tracking, Stop after / Stop in |
-| Settings | Operations, Display & Touch, Hardware Test, Clear Data, Setup Guide, About Device |
+| Settings | Operations, Wi-Fi, Display & Touch, Setup Guide, About Device, Hardware Test, Clear Data |
 | Wi-Fi | Wi-Fi, Home Assistant |
 | Operations | Idle Interval, Tracking Interval, GPS Mode, Auto Lock, CO2 Calibration, Buzzer, Log Measurement |
 | Display & Touch | Pinned Chart, Temperature Unit, Altitude Unit, PM Display, LED Indicator, LED Brightness, Touch LED (V1 only) |
 | Hardware Test | Peripheral Test, GPS Test, Accelerometer Test, Battery Calibration (V1 only), Play Melody |
 
-Settings and its groups fit on one page. Opening Settings selects Operations;
-Operations selects Idle Interval, Display & Touch selects Pinned Chart,
-and Hardware Test selects Peripheral Test. Reopening these menus selects the first content row.
+Settings has nine rows including Exit and Back. It and its groups fit on one
+page. Opening Settings selects Operations; Operations selects Idle Interval,
+Wi-Fi selects the Wi-Fi preference, Display & Touch selects Pinned Chart,
+and Hardware Test selects Peripheral Test. Reopening these menus selects the
+first content row. Back or double-press from Wi-Fi returns to Settings with
+Wi-Fi selected; from Settings, it returns to MainMenu with Settings selected.
 Choice screens select the active value; applying an ordinary setting returns
 to its owning group on the source row. Back and double-press restore that
 same parent selection without applying a change. Play Melody also returns to
@@ -217,7 +222,7 @@ behavior; the Hardware Test menu and live diagnostic screens suppress
 inactivity auto-lock.
 
 About Device retains its existing rendering and identity fields. Back returns
-to Settings on About Device. Setup Guide is Settings row 6 and reopens
+to Settings on About Device. Setup Guide is Settings row 5 and reopens
 `Screen::GettingStarted` through `show_getting_started(false)`. It has a single
 Back action, which restores the Setup Guide row without changing
 `onboarding_done`. The boot-gate entry uses `show_getting_started(true)` and
@@ -339,10 +344,10 @@ factory-state write and reboot path.
 | Screen | Style | Wrapping | Scroll |
 |---|---|---|---|
 | Home (metrics) | None, PM2.5, CO2, Temperature, Humidity, TVOC, NOx, Pressure, Altitude; skip Temperature/Humidity below 300 s | Yes | N/A |
-| MainMenu | Circular; four rows | Yes | N/A |
+| MainMenu | Circular; three rows | Yes | N/A |
 | TrackingMenu | Circular (6 rows) | Yes | None |
 | TrackingStatus | Circular (3 selectable rows, 6 informational rows) | Yes | None; Session/GPS view switch |
-| Settings / Operations / DisplayTouch / HardwareTest | Circular | Yes | None; at most 9 rows including Exit/Back |
+| Settings / Operations / WifiSettings / DisplayTouch / HardwareTest | Circular | Yes | None; at most 9 rows including Exit/Back |
 | SettingsChoice | Circular | Yes | Sliding window (8 items) |
 | TagList | Circular | Yes | Page-based (8 items) |
 | About | Circular | Yes | N/A (2 items) |
@@ -366,14 +371,14 @@ place while a choice is open.
 
 | Setting ID | Label | Options |
 |---|---|---|
-| Setup Guide | `Setup Guide` (Settings row 6) | Action row — opens `Screen::GettingStarted` |
+| Setup Guide | `Setup Guide` (Settings row 5) | Action row — opens `Screen::GettingStarted` |
 | Temperature Unit | `Temperature Unit: C / F` | C, F |
 | Altitude Unit | `Altitude Unit: m / ft` | m, ft |
 | PM Display | `PM Display: ug/m3 / USAQI` | ug/m3, USAQI |
 | Tracking Interval / Idle Interval | Independent interval rows | 3s, 10s, 30s, 60s, 5m, 15m, 1h. A non-fixed saved value prepends `Custom (<seconds>s)` |
 | Log Measurement | `Log Measurement Off / On` under Operations | Off, On; default Off |
 | GPS Mode | `GPS: ...` (summary uses `When tracking`) | Always Off, On When Tracking, Always On |
-| Wi-Fi | Main Menu: `Wi-Fi` | Off, On |
+| Wi-Fi | `Wi-Fi: Off / On` under Settings → Wi-Fi | Off, On |
 | Auto Lock | `Auto Lock: Off / 10s / 30s / 60s` | Off, 10 Seconds, 30 Seconds, 60 Seconds |
 | Back LED Indicator | `LED Indicator: AQI / CO2` | AQI, CO2 |
 | Back LED Brightness | `LED Brightness` | Off, Dim, Mid, Bright |
