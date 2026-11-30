@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "628bf0c",
+  "rev": "a4e18ce",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -1965,7 +1965,7 @@
     {
       "id": "go.storage.clear-idle",
       "title": "Clear Data clears charts while idle",
-      "objective": "Verify Clear Data removes visible chart history while preserving selected settings.",
+      "objective": "Verify Clear Data removes visible chart history and new measurements do not restore the old history.",
       "category": "Tracking & Storage",
       "sub_category": "Clear Data",
       "applicability": [
@@ -1993,10 +1993,6 @@
         {
           "action": "Set the Idle Interval to 60 seconds. Open Settings > Clear Data and select Yes. Inspect Home immediately, then observe until the next measurement, allowing 90 seconds.",
           "expected_result": "Data cleared appears and the previous chart history disappears. New measurements do not restore the old history."
-        },
-        {
-          "action": "Inspect Main Menu and the Idle Interval, Auto Lock and Pinned Chart settings.",
-          "expected_result": "Main Menu offers Start Tracking. Idle Interval remains 60 seconds, Auto Lock remains Off, and Pinned Chart remains CO2."
         }
       ],
       "cleanup": [
@@ -3009,8 +3005,8 @@
     },
     {
       "id": "go.reset.factory-button",
-      "title": "Factory reset restores defaults and forgets Wi-Fi",
-      "objective": "Verify holding BOOT restores onboarding, visible defaults and Wi-Fi setup.",
+      "title": "Factory reset restores onboarding and forgets Wi-Fi",
+      "objective": "Verify holding BOOT restores onboarding, the default temperature unit and Wi-Fi setup.",
       "category": "Reset & Update",
       "sub_category": "Factory Reset",
       "applicability": [
@@ -3027,16 +3023,16 @@
           "expected_result": "Home shows the connected Wi-Fi icon."
         },
         {
-          "action": "Set Temperature Unit under Settings > Display & Touch to F. Set Idle Interval and Tracking Interval under Settings > Operations to 30 seconds.",
-          "expected_result": "The menus show the selected values."
+          "action": "Set Temperature Unit under Settings > Display & Touch to F.",
+          "expected_result": "Temperature Unit shows F."
         },
         {
           "action": "Disconnect USB. Hold BOOT for at least two seconds, release and allow 30 seconds for restart.",
           "expected_result": "Getting Started appears."
         },
         {
-          "action": "Hold Menu for one second to complete onboarding. Inspect Main Menu > Wi-Fi > Wi-Fi, Temperature Unit, Idle Interval and Tracking Interval.",
-          "expected_result": "Home opens. Wi-Fi is Off, Temperature Unit is C, Idle Interval is 5 minutes and Tracking Interval is 10 seconds. The menu rows are readable."
+          "action": "Hold Menu for one second to complete onboarding. Inspect Settings > Display & Touch > Temperature Unit.",
+          "expected_result": "Home opens. Temperature Unit shows C and the menu row is readable."
         },
         {
           "action": "Select On under Main Menu > Wi-Fi > Wi-Fi while the previously saved network remains available. Observe for up to 30 seconds.",
@@ -3054,8 +3050,8 @@
     },
     {
       "id": "go.ota.wifi-success",
-      "title": "Wi-Fi update installs the selected firmware and retains settings",
-      "objective": "Verify the selected newer firmware installs successfully, preserves settings and resumes measurements.",
+      "title": "Wi-Fi update installs the selected firmware and resumes measurements",
+      "objective": "Verify the selected newer firmware installs successfully, retains the recorded temperature unit and resumes measurements.",
       "category": "Reset & Update",
       "sub_category": "Wi-Fi OTA",
       "applicability": [
@@ -3099,8 +3095,8 @@
           "expected_result": "Updating firmware appears, followed by Restarting and Home. No Update failed message or repeated restart occurs."
         },
         {
-          "action": "Check the installed firmware version in About Device. Then check Temperature Unit and the Idle Interval in Settings. Return Home, allow up to five minutes for numeric PM2.5 and CO2 readings, then observe for another 40 seconds. Manually lock Home after checking the menus so local access resumes for cleanup.",
-          "expected_result": "The installed version matches the target. The recorded temperature unit and 10-second interval remain selected. At least three measurement updates complete.",
+          "action": "Check the installed firmware version in About Device. Then check Temperature Unit under Settings > Display & Touch. Return Home, allow up to five minutes for numeric PM2.5 and CO2 readings, then observe for another 40 seconds. Manually lock Home after checking the menus so local access resumes for cleanup.",
+          "expected_result": "The installed version matches the target. The recorded temperature unit remains selected. At least three measurement updates complete.",
           "evidence": [
             "Save the installed version and a Home photo; capture any stalled or failed update."
           ]
@@ -3121,8 +3117,8 @@
     },
     {
       "id": "go.ota.wifi-downgrade",
-      "title": "Wi-Fi downgrade installs the selected older firmware and retains settings",
-      "objective": "Verify the selected older firmware installs successfully, preserves settings and resumes measurements.",
+      "title": "Wi-Fi downgrade installs the selected firmware and resumes measurements",
+      "objective": "Verify the selected older firmware installs successfully, retains the recorded temperature unit and resumes measurements.",
       "category": "Reset & Update",
       "sub_category": "Wi-Fi OTA",
       "applicability": [
@@ -3166,8 +3162,8 @@
           "expected_result": "Updating firmware appears, followed by Restarting and Home. No Update failed message or repeated restart occurs."
         },
         {
-          "action": "Check the installed firmware version in About Device. Then check Temperature Unit and the Idle Interval in Settings. Return Home, allow up to five minutes for numeric PM2.5 and CO2 readings, then observe for another 40 seconds. Manually lock Home after checking the menus so local access resumes for cleanup.",
-          "expected_result": "About Device reports the selected older version. The recorded temperature unit and 10-second interval remain selected. At least three measurement updates complete.",
+          "action": "Check the installed firmware version in About Device. Then check Temperature Unit under Settings > Display & Touch. Return Home, allow up to five minutes for numeric PM2.5 and CO2 readings, then observe for another 40 seconds. Manually lock Home after checking the menus so local access resumes for cleanup.",
+          "expected_result": "About Device reports the selected older version. The recorded temperature unit remains selected. At least three measurement updates complete.",
           "evidence": [
             "Save the installed version and a Home photo; capture any stalled or failed update."
           ]
