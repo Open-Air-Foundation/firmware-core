@@ -13,41 +13,41 @@ rules for maintainers and agents across the firmware monorepo.
 - Maintain one `*.vhub.json` per shipping product; exclude the reference product.
 - Include observable outcomes that still need human verification, such as
   display quality, touch response, sound, or faults automation cannot reproduce.
-- Inspect host tests, device integration tests, and scripts before adding or
-  retaining cases. Classify each outcome separately: parsing, encoding,
-  calculations, and deterministic state transitions, cancellation, and setting
-  combinations belong in developer tests. Do not repeat those checks manually
-  when automation covers them; identify missing automation as developer follow-up.
-- Keep checks assigned to developer-owned host tests, device integration tests,
-  or scripts out of manual procedures. Distinguish existing replacement coverage
-  from planned or deferred coverage; removing a case does not establish a pass.
-- Verify actual assertions prove the outcome. A response-format check that
-  accepts failure does not prove successful operation. Mocked display values or
-  service calls do not prove physical rendering or hardware operation. Keep a
-  focused manual observation for a distinct physical outcome, such as clean
-  redraw from numbers to dashes and back. A mock boundary alone does not justify
-  another manual case when an existing case already checks that outcome.
-- Retain a case for its distinct human verification value. Adding a display or
-  restart observation does not justify repeating a developer-owned workflow or
-  an outcome already checked by another manual case.
-- Share cases across interchangeable sensors; note sensor-specific differences
-  within the case. Require separate executions only for different expected
-  behavior or explicit release-plan requirements.
-- When automation covers equivalent choices or branches, use representative
-  manual coverage of the physical interaction. Do not repeat every timeout or
-  mode/state combination unless it has a distinct physical outcome.
 - Keep product procedures in its cases or linked documentation. Assess every
   affected product when shared components change.
-- When automation replaces a case, record the replacement coverage or planned
-  follow-up in the change summary. Follow the agreed release execution rules;
-  those rules need not be changed in the template's branch.
 
-```text
-vhub/
-├── README.md
-├── Go.vhub.json
-└── FutureProduct.vhub.json
-```
+## When to Change a Case
+
+Review observable firmware changes against existing coverage. A review does not
+automatically require a template edit. For each affected outcome:
+
+1. Decide whether it needs human verification. Parsing, encoding, calculations,
+   deterministic state transitions, cancellation, and setting combinations belong
+   in developer tests. Missing automation is a developer follow-up, not a reason
+   to add those checks to a manual procedure.
+2. Inspect existing manual cases, host tests, device integration tests, and
+   scripts. Verify their assertions prove the outcome: a response-format check
+   that accepts failure does not prove success, and mocked display values do not
+   prove physical rendering. A mock boundary alone does not justify a new case.
+3. Update an existing case if its actions or expected human observations change.
+   Add a case only for a distinct scenario needing human verification that is not
+   already covered. Leave the template unchanged when existing coverage remains
+   sufficient; a new setting using an already-covered picker does not by itself
+   require another case.
+
+Share cases across interchangeable sensors and equivalent choices; note relevant
+differences within the case. Require separate executions only for distinct
+physical outcomes or explicit release-plan requirements. Adding a display or
+restart observation does not justify repeating a developer-owned check.
+
+### Keep Generic Cases Representative
+
+Do not append every new setting to generic cases such as factory reset, Clear
+Data, or restart. Keep representative physical outcomes; per-setting defaults,
+persistence, and reset semantics belong in developer tests. Add manual checks
+only for distinct physical behavior not already covered. Recording and restoring
+a setup setting does not automatically make it a pass criterion. A saved value
+being visible in a menu alone does not justify a defaults or persistence check.
 
 ## QA Audience and Tools
 
@@ -111,7 +111,7 @@ All fields below are required. Use empty arrays where explicitly allowed.
 
 | Field | Type | Content |
 | --- | --- | --- |
-| `id` | String | Stable, unique identifier within the product template, such as `settings.display.unit-persistence`. |
+| `id` | String | Stable, unique identifier within the product template, such as `settings.display.temperature-unit`. |
 | `title` | String | Short scenario name. |
 | `objective` | String | What the case verifies and why it matters. |
 | `category` | String | Main grouping. |
@@ -157,19 +157,6 @@ and tester-environment bookkeeping that does not affect the scenario.
 | Request evidence useful for establishing or investigating the result. | Requiring large log dumps for every visual check. |
 | Restore recorded settings and remove only test-created data. | Implicit cleanup or deleting unrelated data. |
 | Link exact tool procedures and keep acceptance criteria in the case. | Making QA inspect firmware source to determine a pass. |
-
-### Keep Generic Cases Representative
-
-Do not append every new setting to factory-reset, Clear Data, restart, or other
-generic cases. Keep a small representative set that proves the case's physical
-outcome. Per-setting defaults, persistence, and reset semantics belong in
-developer tests; missing automation is a developer follow-up, not a reason to
-expand a manual checklist.
-
-Add a manual check only when the setting introduces a distinct physical behavior
-or interaction that existing cases do not cover. A setting may be needed to
-prepare a scenario and must then be recorded and restored, but that alone does
-not justify adding it to the case's pass criteria.
 
 ### Setup, Steps, and Cleanup
 
@@ -224,9 +211,9 @@ prerequisites; ordering must not make a pass depend on a previous case's result.
 ### Scope and Evidence
 
 Keep related actions together when they prove one outcome, such as changing a
-setting and checking persistence after restart. Split cases when they need
-different preparation or would be investigated and rerun independently. Do not
-turn every button press or internal code branch into a separate case.
+display unit and checking that its labels redraw cleanly. Split cases when they
+need different preparation or would be investigated and rerun independently. Do
+not turn every button press or internal code branch into a separate case.
 
 Where an absent output could also indicate broken hardware, establish the
 positive behavior before the negative check. For example, verify audible startup
@@ -278,25 +265,24 @@ It needs no special prerequisites, so `setup` is empty.
 }
 ```
 
-### Setting Persistence
+### Visible Setting Effect
 
-Keep the menu interaction, physical display, and restart in one scenario. A
-configuration write/read round trip alone belongs in developer tests. Link the
-product's menu and restart procedures when adapting this example.
+This example checks the physical redraw when a display unit changes. Use it
+when that rendering outcome needs manual coverage; it is not a checklist to
+repeat for every setting. Link the product's menu procedure when adapting it.
 
 ```json
 {
-  "id": "settings.display.unit-persistence",
-  "title": "The displayed temperature unit survives restart",
-  "objective": "Verify menu selection, visible units, and persistence on the device.",
+  "id": "settings.display.temperature-unit",
+  "title": "Changing temperature units redraws Home cleanly",
+  "objective": "Verify the temperature value and unit redraw without leftover or overlapping text.",
   "category": "Settings",
   "sub_category": "Display",
   "applicability": ["ExampleVariant"],
   "setup": [],
   "steps": [
     {"action": "Open Settings > Temperature Unit and record the selected unit.", "expected_result": "The current choice is visible and recorded."},
-    {"action": "Select the opposite unit and return Home. Observe for five seconds.", "expected_result": "Home uses the selected unit with readable labels and no overlapping text."},
-    {"action": "Select Settings > Restart. After Home returns, inspect its unit and reopen Temperature Unit, allowing 30 seconds from restart selection.", "expected_result": "Home and the menu retain the selected unit.", "evidence": ["Save a post-restart Home photo."]}
+    {"action": "Select the opposite unit and return Home. Observe for five seconds.", "expected_result": "Home shows the selected unit. The temperature value and unit are readable, with no clipped, overlapping or leftover text.", "evidence": ["Save a Home photo showing the changed unit."]}
   ],
   "cleanup": ["Restore the recorded unit through Settings > Temperature Unit and confirm it on Home, including after interruption."],
   "references": []
@@ -329,9 +315,10 @@ client procedure and diagnostic contract when adapting this example.
 
 ## Maintenance
 
-Review the relevant product template before opening each pull request. Update it
-only when firmware changes behavior that a tester can observe through the
-device, hardware, serial logs, network interfaces, or server data.
+Review the relevant product template before opening each pull request. Apply
+[When to Change a Case](#when-to-change-a-case) to changes observable through the
+device, hardware, serial logs, network interfaces, or server data. Internal-only
+and editorial changes need no manual coverage update.
 
 Establish the review scope from the requested PR, commit range, local diff,
 behavior change, or template review. State the comparison base when reviewing
@@ -341,12 +328,12 @@ include changes absent from the reviewed branch. A review-only request produces
 findings without edits. Group overlapping changes across commits or PRs before
 assessing coverage so one behavior does not acquire duplicate cases.
 
-Inspect existing coverage before adding cases. Update a case when its scenario
-is unchanged; add a case for a distinct scenario. Preserve unrelated checks and
-case IDs. When a split, merge, or removal is necessary, explain the old-to-new
-coverage mapping in the change summary so reviewers can detect lost coverage.
+Preserve unrelated checks and case IDs. When a split, merge, or removal is
+necessary, explain the old-to-new coverage mapping in the change summary so
+reviewers can detect lost coverage.
 Identify developer checks that already exist separately from planned or deferred
-work; do not claim automation results merely because coverage was assigned to it.
+work; removing a manual assertion does not establish an automated pass. Follow
+the agreed release execution rules; those rules need not change with the template.
 
 Walk through the device states created by each changed procedure. Check whether
 USB power, locking, an open Status screen, or the logging setup changes the
@@ -389,9 +376,9 @@ preparation work.
 Review the complete procedure against [QA Audience and Tools](#qa-audience-and-tools),
 including cleanup and evidence collection. Confirm API requests are usable in a
 GUI, log observations are concrete, and no step requires a development environment
-or code execution. Check that a physical pass condition is supported by a human
-observation and that the case adds value beyond existing manual and developer
-coverage.
+or code execution. Check each added pass criterion against
+[When to Change a Case](#when-to-change-a-case) and confirm that physical outcomes
+are supported by human observations.
 
 The author is responsible for delivering cases that QA can execute as written,
 with confirmed prerequisites, available tools, and clear pass conditions.
