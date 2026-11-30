@@ -28,3 +28,7 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 
 # app_main runs the OTA download (HTTP client + 1 KB read buffer)
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# Core dump (ELF) to the coredump partition on a crash.
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y

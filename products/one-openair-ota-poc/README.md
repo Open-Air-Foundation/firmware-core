@@ -44,7 +44,10 @@ gen 10 (ESP32-C5). It reads the sensors and shows them on the display.
 ## Gen 10 partition layout
 
 `partitions_esp32c5.csv` is the Go layout plus a 56 KB coredump partition in
-the space before `ota_0`. Core dumps are written to flash on a crash.
+the space before `ota_0`.
+
+Both builds write an ELF core dump to the `coredump` partition on a crash
+(gen 9: the Arduino layout's 64 KB partition).
 
 ## Build
 
