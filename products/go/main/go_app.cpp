@@ -85,6 +85,7 @@ static constexpr uint32_t BMS_INIT_RETRY_DELAY_MS = 100;
 static constexpr uint8_t CHARGING_BOOT_STATUS_ATTEMPTS = 3;
 static constexpr uint32_t CHARGING_BOOT_STATUS_RETRY_MS = 100;
 static constexpr uint32_t CHARGING_ONLY_POLL_INTERVAL_MS = 2000;
+static constexpr uint32_t BOOT_BUZZER_DELAY_MS = 400;
 
 namespace {
 struct FastPathWifiScan {
@@ -1143,6 +1144,10 @@ void GoApp::run_interactive(WakeCause cause, RtcAppState boot_state, BootHandoff
       led.back_set_brightness(settings.back_led_brightness);
       led.back_animate(BackAnimation::Boot);
       buzzer.play(PATTERN_BOOT, PATTERN_BOOT_COUNT);
+      if (settings.buzzer_enabled) {
+        // Allow the 340 ms melody to finish before radio startup.
+        RTOS::delay_ms(BOOT_BUZZER_DELAY_MS);
+      }
     }
   }
 
