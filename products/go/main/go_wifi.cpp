@@ -250,25 +250,32 @@ void WifiService::_on_ble_provisioning_request(const AttachedRequest &request) {
   RTOS::queue_send(_event_queue, &event);
 }
 
-void WifiService::handle_ble_provisioning_request(bool allowed) {
+bool WifiService::has_pending_ble_provisioning_request() {
+  _provisioning_request_mutex.lock();
+  const bool pending = _provisioning_request_pending;
+  _provisioning_request_mutex.unlock();
+  return pending;
+}
+
+bool WifiService::handle_ble_provisioning_request(bool allowed) {
   _provisioning_request_mutex.lock();
   if (!_provisioning_request_pending) {
     _provisioning_request_mutex.unlock();
-    return;
+    return false;
   }
   const AttachedRequest request = _provisioning_request;
   _provisioning_request_pending = false;
   _provisioning_request_mutex.unlock();
   if (!_provisioning_attached) {
-    return;
+    return false;
   }
   if (!allowed || _provisioning_active || suspension_pending() || is_connecting()) {
     _prov->send_ble_status(ProvisioningBleStatus::WIFI_CONNECT_FAILED);
-    return;
+    return false;
   }
   if (_wifi.initialize() != WifiStatus::Ok || _wifi.set_mode(WifiMode::Sta) != WifiStatus::Ok) {
     _prov->send_ble_status(ProvisioningBleStatus::WIFI_CONNECT_FAILED);
-    return;
+    return true;
   }
   _state.store(WifiState::ServicesSuspended);
   _install_wifi_callbacks();
@@ -289,6 +296,7 @@ void WifiService::handle_ble_provisioning_request(bool allowed) {
       finish_ble_provisioning();
     }
   }
+  return true;
 }
 
 void WifiService::finish_ble_provisioning() {

@@ -949,6 +949,7 @@ void BleService::deinit() {
   _export_active = false;
   test_spy::ble_deinit_called = true;
   test_spy::ble_initialized = false;
+  test_spy::ble_connectable = false;
   test_spy::ble_connected = false;
   test_spy::ble_authenticated = false;
 }
@@ -1028,11 +1029,19 @@ bool BleService::delete_all_bonds() {
 }
 
 size_t BleService::take_pending_config_write(uint8_t * /*buf*/, size_t /*buf_size*/) {
-  return test_spy::ble_pending_config_len;
+  const auto len = test_spy::ble_pending_config_len;
+  test_spy::ble_pending_config_len = 0;
+  return len;
 }
 
 size_t BleService::take_pending_history_write(uint8_t * /*buf*/, size_t /*buf_size*/) {
-  return test_spy::ble_pending_history_len;
+  const auto len = test_spy::ble_pending_history_len;
+  test_spy::ble_pending_history_len = 0;
+  return len;
+}
+
+bool BleService::has_pending_writes() {
+  return test_spy::ble_pending_config_len != 0 || test_spy::ble_pending_history_len != 0;
 }
 
 void BleService::handle_history_list() { test_spy::ble_history_list_called = true; }
@@ -1170,10 +1179,13 @@ bool WifiService::attach_ble_provisioning() {
 void WifiService::detach_ble_provisioning() { _provisioning_attached = false; }
 bool WifiService::ble_provisioning_attached() const { return _provisioning_attached; }
 void WifiService::finish_ble_provisioning() { test_spy::wifi_provisioning_active = false; }
-void WifiService::handle_ble_provisioning_request(bool allowed) {
+bool WifiService::has_pending_ble_provisioning_request() { return _provisioning_request_pending; }
+bool WifiService::handle_ble_provisioning_request(bool allowed) {
+  _provisioning_request_pending = false;
   if (allowed) {
     test_spy::wifi_provisioning_active = true;
   }
+  return allowed;
 }
 
 void WifiService::start_provisioning(ProvisioningTransport t) {
