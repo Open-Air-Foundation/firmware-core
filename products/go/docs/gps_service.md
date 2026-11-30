@@ -61,7 +61,7 @@ and aiding-data updates use mutex-protected copies.
 
 ### Sleep Policy
 
-Inactive GPS uses CASIC `CFG-SLEEP`. The requested sleep duration follows the
+After onboarding, inactive GPS uses CASIC `CFG-SLEEP`. The requested sleep duration follows the
 active measurement interval: Idle while no session exists, Tracking while a
 session exists. There is no separate maximum GPS sleep duration.
 
@@ -71,9 +71,17 @@ session exists. There is no separate maximum GPS sleep duration.
 | On When Tracking | Acquire during Recording and Paused; otherwise maintain timed sleep |
 | Always On | Keep the receiver running, including across MCU deep sleep |
 
+Before onboarding finishes, inactive GPS leaves the worker stopped and sends no
+sleep commands, including on timer wakes and charging-only boot. GPS Test starts
+acquisition on demand and stops the worker on exit; it does not change the saved
+GPS setting. Completing onboarding resumes the selected GPS policy, after any
+open GPS Test exits. This keeps a fresh receiver
+available for manufacturing tests without a restart or an Always On override.
+
 Stopping the worker closes UART but does not power down the receiver. Inactive
-GPS in manufacturing releases the worker instead of maintaining repeated sleep.
-An existing receiver deadline remains in force until it expires or power is cycled.
+GPS in manufacturing also releases the worker instead of maintaining repeated sleep.
+An existing receiver deadline from before a factory reset or firmware update
+remains in force until it expires or power is cycled.
 Explicit GPS tests can start acquisition and wait for that deadline.
 
 The absolute `uint64_t` wake deadline uses `RTOS::get_retained_time_ms()` and is
@@ -84,7 +92,8 @@ alternate baud. Timer-wake sleep probing uses only 9600.
 Interactive callers and timer wakes preserve an unexpired sleep deadline. Once
 it expires, timer wakes probe before issuing another interval sleep command.
 Failed probes retain the previous deadline and do not prevent MCU sleep.
-Charging-only boot also prepares inactive GPS for interval sleep. Shutdown sends no GPS sleep command.
+After onboarding, charging-only boot also prepares inactive GPS for interval
+sleep. Shutdown sends no GPS sleep command.
 
 ### Settings Changes While GPS Sleeps
 
@@ -93,7 +102,7 @@ activates GPS, acquisition waits for the existing sleep deadline, including
 when a tracking session is recording or paused. Selecting On When Tracking
 without a session leaves GPS inactive. Selecting Always Off stops acquisition,
 clears the cached fix, and starts sleep maintenance without ending tracking.
-During manufacturing it releases the worker instead.
+Before onboarding and during manufacturing it releases the worker instead.
 
 ### Connection and Acquisition
 

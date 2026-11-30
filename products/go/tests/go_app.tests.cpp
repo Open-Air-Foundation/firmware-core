@@ -969,6 +969,7 @@ TEST_CASE("Charging-only boot: light sleep retains charger until unplug, then pa
       test_spy::reset();
       test_spy::power_on_reset = true;
       MockBoard board;
+      board.settings.onboarding_done = true;
       board._bms.status.power_source = source;
       board._bms.status.charging_state = charge;
       test_spy::light_sleep_callback = [&] {
@@ -1806,6 +1807,7 @@ TEST_CASE("fast path: gas finishes before other sampling and PM stops before sto
   test_spy::measures_to_return.co2.co2 = 650;
   test_spy::measures_to_return.pm_a.pm_25 = 12;
   MockBoard board;
+  board.settings.onboarding_done = true;
   board.settings.wifi_enabled = false;
   GoApp app(board);
   GoAppTestAccess access(app);
@@ -2664,10 +2666,43 @@ TEST_CASE("GoApp: pending tracking start selects silent interactive boot on USB"
   CHECK(store.tracking_start); // Consumed by the real orchestrator, stubbed in this suite.
 }
 
+TEST_CASE("Pre-onboarding boot paths do not send GPS sleep commands", "[GoApp][gps_onboarding]") {
+  test_spy::reset();
+  ScopedRetainedClock clock(200000);
+  MockBoard board;
+  REQUIRE_FALSE(board.settings.onboarding_done);
+  GoApp app(board);
+  RtcAppState state{};
+  SECTION("timer wake with no deadline") {
+    test_spy::sleep_decision_to_return = {PowerService::SleepType::Deep, 120000};
+    GoAppTestAccess(app).run_fast_path(state);
+    CHECK(test_spy::enter_sleep_called);
+  }
+  SECTION("timer wake preserves an existing deadline") {
+    state.gps_wake_deadline_ms = clock.retained_ms + 60000;
+    test_spy::sleep_decision_to_return = {PowerService::SleepType::Deep, 120000};
+    GoAppTestAccess(app).run_fast_path(state);
+    CHECK(test_spy::last_saved_state.gps_wake_deadline_ms == state.gps_wake_deadline_ms);
+  }
+  SECTION("charging-only cold boot") {
+    test_spy::power_on_reset = true;
+    board._bms.status.power_source = BmsPowerSource::UsbDcp;
+    test_spy::light_sleep_callback = [&] {
+      board._bms.status.power_source = BmsPowerSource::None;
+      return false;
+    };
+    app.run();
+    CHECK(test_spy::light_sleep_count > 0);
+  }
+  CHECK_FALSE(test_spy::gps_sleep_requested);
+  CHECK(test_spy::gps_sleep_request_count == 0);
+}
+
 TEST_CASE("run_fast_path: inactive GPS uses the idle interval without shortening MCU sleep") {
   test_spy::reset();
   ScopedRetainedClock clock(200999);
   MockBoard board;
+  board.settings.onboarding_done = true;
   board.settings.wifi_enabled = false;
   board.settings.gps_mode = GpsMode::OnWhenTracking;
   board.settings.tracking_interval_seconds = 10;
@@ -2737,6 +2772,7 @@ TEST_CASE("fast path includes the final GPS retry in its sleep calculation", "[G
   test_spy::reset();
   ScopedRetainedClock clock(200000);
   MockBoard board;
+  board.settings.onboarding_done = true;
   board.settings.wifi_enabled = false;
   board.settings.idle_interval_seconds = 300;
   RtcAppState state{};
@@ -2784,6 +2820,7 @@ TEST_CASE("fast path promotes when the GPS retry leaves insufficient sleep time"
   test_spy::reset();
   ScopedRetainedClock clock(200000);
   MockBoard board;
+  board.settings.onboarding_done = true;
   board.settings.wifi_enabled = false;
   RtcAppState state{};
 
@@ -2869,6 +2906,7 @@ TEST_CASE("inactive GPS sleeps before warmup and preserves its deadline on promo
   test_spy::reset();
   ScopedRetainedClock clock(200000);
   MockBoard board;
+  board.settings.onboarding_done = true;
   board.settings.wifi_enabled = false;
   board.settings.gps_mode = GpsMode::AlwaysOff;
   board.settings.tracking_interval_seconds = 10;
@@ -2901,6 +2939,7 @@ TEST_CASE("fast path final GPS attempt maintains an expired receiver deadline", 
   test_spy::reset();
   ScopedRetainedClock clock(200000);
   MockBoard board;
+  board.settings.onboarding_done = true;
   board.settings.wifi_enabled = false;
   board.settings.gps_mode = GpsMode::AlwaysOff;
   board.settings.tracking_interval_seconds = 10;
@@ -3289,6 +3328,7 @@ TEST_CASE("Sleep-cycle scan completion shares warmup and its ten-second budget",
   test_spy::reset();
   ScopedRetainedClock clock(1000);
   MockBoard board;
+  board.settings.onboarding_done = true;
   board.settings.wifi_enabled = true;
   test_spy::wifi_has_saved_networks = true;
   test_spy::gas_begin_ok = true;
@@ -3331,6 +3371,7 @@ TEST_CASE("Sleep-cycle scan adds no wait when sensors need no warmup", "[GoApp][
   test_spy::reset();
   ScopedRetainedClock clock(1000);
   MockBoard board;
+  board.settings.onboarding_done = true;
   board.settings.wifi_enabled = true;
   test_spy::wifi_has_saved_networks = true;
   test_spy::gas_begin_ok = false;

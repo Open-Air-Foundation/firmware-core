@@ -3355,6 +3355,7 @@ TEST_CASE("start_tracking: generates session ID and starts route", "[Orchestrato
 TEST_CASE("start_tracking: storage open failure surfaces inline and returns false",
           "[Orchestrator][tracking][failure]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   auto orch = f.make_orchestrator();
 
   // Simulate create_route() failing (e.g. NAND unmounted).
@@ -3863,30 +3864,30 @@ TEST_CASE("manufacturing: idle GPS releases its worker and explicit tests restar
   auto orch = f.make_orchestrator();
   FORBID_CALL(f.mock_config, commit());
   orch.init(WakeCause::PowerOn);
-  REQUIRE(test_spy::gps_task_start_count == 1);
-  REQUIRE(test_spy::gps_sleeping_start_count == 1);
+  REQUIRE(test_spy::gps_task_start_count == 0);
+  REQUIRE(test_spy::gps_sleeping_start_count == 0);
 
   A::enter_manufacturing_mode(orch);
   CHECK(test_spy::gps_task_stop_count == 1);
-  CHECK(test_spy::gps_sleeping_start_count == 1);
+  CHECK(test_spy::gps_sleeping_start_count == 0);
   CHECK_FALSE(test_spy::gps_sleep_requested);
 
   A::trigger_gps_test(orch);
   CHECK(f.ui_manager.current_screen() == Screen::GpsTest);
-  CHECK(test_spy::gps_task_start_count == 2);
+  CHECK(test_spy::gps_task_start_count == 1);
   CHECK(test_spy::gps_started);
   CHECK(test_spy::gps_task_stop_count == 1);
 
   f.ui_manager.reset_to_home();
   A::finish_gps_test(orch);
   CHECK(test_spy::gps_task_stop_count == 2);
-  CHECK(test_spy::gps_sleeping_start_count == 1);
+  CHECK(test_spy::gps_sleeping_start_count == 0);
   CHECK_FALSE(test_spy::gps_sleep_requested);
 
   A::pause_sensitive_services(orch);
   A::resume_sensitive_services(orch);
-  CHECK(test_spy::gps_task_start_count == 2);
-  CHECK(test_spy::gps_sleeping_start_count == 1);
+  CHECK(test_spy::gps_task_start_count == 1);
+  CHECK(test_spy::gps_sleeping_start_count == 0);
 }
 
 TEST_CASE("manufacturing: Always On GPS stays active and can restart after idle",
@@ -7239,6 +7240,7 @@ static void enter_gps_test(TestFixture &f, Orchestrator &orch) {
 TEST_CASE("GPS Test: entry starts receiver + fast posting, first fix freezes TTFF",
           "[Orchestrator][hwtest][gps]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   auto orch = f.make_orchestrator();
 
   A::unlock(orch);
@@ -7611,6 +7613,7 @@ TEST_CASE("prepare_for_sleep: reconciles tracking navigation before its final re
 TEST_CASE("prepare_for_sleep: stops all services, saves state, and deep sleeps display",
           "[Orchestrator][sleep]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   auto orch = f.make_orchestrator();
 
   ALLOW_CALL(f.mock_config, get_int(trompeloeil::_, trompeloeil::_))
@@ -8896,6 +8899,7 @@ TEST_CASE("apply_settings_change: AlwaysOff to AlwaysOn starts GPS service",
 
 TEST_CASE("apply_settings_change: AlwaysOn to AlwaysOff sleeps GPS", "[Orchestrator][gps_sync]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   f.settings.gps_mode = GpsMode::AlwaysOn;
   auto orch = f.make_orchestrator();
 
@@ -8920,6 +8924,7 @@ TEST_CASE("apply_settings_change: AlwaysOn to AlwaysOff sleeps GPS", "[Orchestra
 TEST_CASE("AlwaysOff clears an existing fix and keeps GPS inactive when tracking starts",
           "[Orchestrator][gps_sync][tracking]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   f.settings.wifi_enabled = false;
   f.settings.gps_mode = GpsMode::AlwaysOn;
   auto orch = f.make_orchestrator();
@@ -8975,6 +8980,7 @@ TEST_CASE("AlwaysOff clears an existing fix and keeps GPS inactive when tracking
 TEST_CASE("OnWhenTracking clears an existing fix and stays inactive while idle",
           "[Orchestrator][gps_sync][tracking]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   f.settings.wifi_enabled = false;
   f.settings.gps_mode = GpsMode::AlwaysOn;
   auto orch = f.make_orchestrator();
@@ -9034,6 +9040,7 @@ TEST_CASE("start_tracking: OnWhenTracking mode starts GPS service", "[Orchestrat
 
 TEST_CASE("stop_tracking: OnWhenTracking mode sleeps GPS", "[Orchestrator][gps_sync]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
 
@@ -9107,6 +9114,7 @@ TEST_CASE("prepare_for_sleep: active GPS calls stop (no GNSS stop)",
 TEST_CASE("prepare_for_sleep: inactive GPS calls request_sleep",
           "[Orchestrator][gps_sync][sleep]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   f.settings.gps_mode = GpsMode::AlwaysOff;
   auto orch = f.make_orchestrator();
 
@@ -9157,6 +9165,7 @@ TEST_CASE("BLE config set: AlwaysOff to AlwaysOn starts GPS", "[Orchestrator][gp
 
 TEST_CASE("BLE config set: AlwaysOn to AlwaysOff sleeps GPS", "[Orchestrator][gps_sync][ble]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   f.settings.gps_mode = GpsMode::AlwaysOn;
   auto orch = f.make_orchestrator();
 
@@ -12190,9 +12199,93 @@ TEST_CASE("Idle boot clears retained tracking and honors Always On GPS",
   CHECK(test_spy::gps_sleep_interval_ms == 0);
 }
 
+TEST_CASE("GPS stays out of sleep maintenance before and during manufacturing",
+          "[Orchestrator][gps_onboarding]") {
+  TestFixture f;
+  SECTION("tracking-only GPS") { f.settings.gps_mode = GpsMode::OnWhenTracking; }
+  SECTION("always-off GPS") { f.settings.gps_mode = GpsMode::AlwaysOff; }
+  const auto saved_mode = f.settings.gps_mode;
+  auto orch = f.make_orchestrator();
+  orch.init(WakeCause::PowerOn);
+  CHECK(test_spy::gps_task_start_count == 0);
+  CHECK(test_spy::gps_sleeping_start_count == 0);
+
+  A::enter_manufacturing_mode(orch);
+  A::pause_sensitive_services(orch);
+  A::resume_sensitive_services(orch);
+  CHECK(test_spy::gps_task_start_count == 0);
+
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    A::trigger_gps_test(orch);
+    CHECK(test_spy::gps_started);
+    A::pause_sensitive_services(orch);
+    const auto starts = test_spy::gps_start_count;
+    A::resume_sensitive_services(orch);
+    CHECK(test_spy::gps_start_count > starts);
+    f.ui_manager.reset_to_home();
+    A::finish_gps_test(orch);
+    CHECK(test_spy::gps_sleeping_start_count == 0);
+  }
+  A::prepare_for_sleep(orch, 60000);
+  CHECK_FALSE(test_spy::gps_sleep_requested);
+  CHECK(A::settings(orch).gps_mode == saved_mode);
+  CHECK_FALSE(A::settings(orch).onboarding_done);
+}
+
+TEST_CASE("Failed tracking start before onboarding leaves GPS awake",
+          "[Orchestrator][gps_onboarding]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  test_spy::create_route_result = false;
+  CHECK_FALSE(A::start_tracking(orch));
+  CHECK(test_spy::gps_sleeping_start_count == 0);
+  CHECK(test_spy::gps_task_start_count == 0);
+}
+
+TEST_CASE("Completing onboarding resumes GPS sleep policy", "[Orchestrator][gps_onboarding]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  orch.init(WakeCause::PowerOn);
+  REQUIRE(test_spy::gps_task_start_count == 0);
+  CP2_ALLOW_CONFIG_WRITES(f);
+  SECTION("inactive GPS starts maintenance") {
+    REQUIRE(A::mark_onboarding_done(orch));
+    CHECK(test_spy::gps_task_start_count == 1);
+    CHECK(test_spy::gps_sleeping_start_count == 1);
+  }
+  SECTION("active GPS test is preserved until exit") {
+    A::trigger_gps_test(orch);
+    REQUIRE(A::mark_onboarding_done(orch));
+    CHECK(test_spy::gps_task_start_count == 1);
+    CHECK(test_spy::gps_sleeping_start_count == 0);
+    f.ui_manager.reset_to_home();
+    A::finish_gps_test(orch);
+    CHECK(test_spy::gps_sleeping_started);
+  }
+  CHECK(A::settings(orch).gps_mode == GpsMode::OnWhenTracking);
+}
+
+TEST_CASE("Onboarding GPS reconciliation preserves existing workers",
+          "[Orchestrator][gps_onboarding]") {
+  TestFixture f;
+  f.settings.gps_mode = GpsMode::AlwaysOn;
+  auto orch = f.make_orchestrator();
+  orch.init(WakeCause::PowerOn);
+  REQUIRE(test_spy::gps_task_start_count == 1);
+  GoSettings candidate = A::settings(orch);
+  candidate.onboarding_done = true;
+  SECTION("acquisition remains active") {}
+  SECTION("new settings select sleep") { candidate.gps_mode = GpsMode::AlwaysOff; }
+  REQUIRE(A::activate_settings_candidate(orch, candidate, false));
+  CHECK(test_spy::gps_task_start_count == 1);
+  CHECK(test_spy::gps_start_count == 1);
+  CHECK(test_spy::gps_sleeping_start_count == (candidate.gps_mode == GpsMode::AlwaysOff ? 1 : 0));
+}
+
 TEST_CASE("GPS sleep: initialization selects GPS mode without restoring tracking",
           "[Orchestrator][gps_sleep]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   WakeCause cause = WakeCause::Button;
   bool expected_active = true;
   test_spy::state_to_load.tracking_state = TrackingState::Recording;
@@ -12223,6 +12316,7 @@ TEST_CASE("GPS sleep: initialization selects GPS mode without restoring tracking
 TEST_CASE("Tracking checks GPS sleep once and provisioning resumes the selected job",
           "[Orchestrator][gps_sleep][provisioning]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   f.settings.wifi_enabled = false;
   auto orch = f.make_orchestrator();
   CP2_ALLOW_CONFIG_WRITES(f);
@@ -12266,6 +12360,7 @@ TEST_CASE("Tracking checks GPS sleep once and provisioning resumes the selected 
 TEST_CASE("GPS sleep: initialization configures maintenance once and timers leave it alone",
           "[Orchestrator][gps_sleep]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   uint32_t expected = 300000u;
   SECTION("long idle interval is not capped") {
     f.settings.idle_interval_seconds = 900;
@@ -14457,6 +14552,7 @@ TEST_CASE("Automatic setup is limited to cold boot and an explicit Wi-Fi enable"
 TEST_CASE("Sleeping fallback uses the configured GPS interval regardless of elapsed time",
           "[Orchestrator][fallback][gps]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   f.settings.wifi_enabled = true;
   f.settings.idle_interval_seconds = 900;
   auto orch = f.make_orchestrator();
@@ -14611,6 +14707,7 @@ TEST_CASE("Failed tracking reset clears intent and starts recording while GPS sl
 TEST_CASE("Tracking restart persistence failures do not issue an unsafe reset",
           "[Orchestrator][gps_restart]") {
   TestFixture f;
+  f.settings.onboarding_done = true;
   f.stub_bms.status.power_source = BmsPowerSource::None;
   auto orch = f.make_orchestrator();
   test_spy::gps_remaining_ms = 300000;

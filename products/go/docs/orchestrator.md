@@ -1167,8 +1167,10 @@ after `stop()` to ensure the worker task is no longer using the SPI bus.
 
 This method gates cached GPS updates and the start/stop decisions for the
 receiver. Pause and Resume leave the receiver and cached fix intact. Inactive
-GPS normally maintains timed sleep. Manufacturing instead stops the idle worker
-and closes UART; Always On and explicit GPS tests can restart it. An existing
+GPS maintains timed sleep after onboarding. Before onboarding and during
+manufacturing, inactive GPS leaves the worker stopped and UART closed; Always On
+and explicit GPS tests can start it. Completing onboarding restores the normal
+sleep policy. An existing
 receiver sleep deadline remains in force. See [GPS Service](gps_service.md#sleep-policy).
 
 ## Sensor Scheduling
