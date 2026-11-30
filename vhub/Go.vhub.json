@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "8222cb7",
+  "rev": "34a9795",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -2504,7 +2504,7 @@
     {
       "id": "go.ble.wifi-handoff",
       "title": "Unlocking retains Wi-Fi while Bluetooth owns the connection",
-      "objective": "Verify real BLE/Wi-Fi coexistence and readable status icons, followed by local-service recovery when BLE ownership ends.",
+      "objective": "Verify real BLE/Wi-Fi coexistence and readable status icons, followed by local-service recovery after an idle Bluetooth disconnect and successful reconnection after unlocking.",
       "category": "Network",
       "sub_category": "Bluetooth Handoff",
       "applicability": [
@@ -2531,12 +2531,23 @@
           "expected_result": "The serial matches. The connected BLE icon appears beside Wi-Fi without overlap. The local API is unavailable while BLE owns connectivity; the Wi-Fi station remains associated."
         },
         {
-          "action": "Disconnect in nRF Connect. Set Auto Lock to 30 Seconds and return Home and allow 35 seconds for the locked icon. After it appears, wait 10 seconds, then reconnect in nRF Connect and read the serial again within 30 seconds. Leave the connection open for 70 seconds.",
-          "expected_result": "The connection succeeds during the post-lock window. It remains connected after that window would have expired, with readable locked, Wi-Fi and BLE icons."
+          "action": "Disconnect in nRF Connect. Set Auto Lock to 30 Seconds, return Home and allow 35 seconds for the locked icon. After it appears, wait 10 seconds, then reconnect in nRF Connect. Note when the connection opens and read the serial again within 30 seconds.",
+          "expected_result": "The connection succeeds during the post-lock window and the serial matches. Home shows readable locked, Wi-Fi and connected BLE icons without overlap."
         },
         {
-          "action": "Disconnect in nRF Connect while Home remains locked. Wait 30 seconds, then repeat the GET request and inspect the router association list.",
+          "action": "Keep Home locked and nRF Connect open. Send no further requests and do not reconnect. Observe the phone and Home until 70 seconds after the connection opened.",
+          "expected_result": "The phone disconnects automatically at about 60 seconds. Home updates cleanly: the connected BLE icon clears, and the locked and Wi-Fi icons remain readable without overlapping or leftover graphics.",
+          "evidence": [
+            "Record the observed time to disconnect and save a photo of Home afterward. Record any failure before retrying."
+          ]
+        },
+        {
+          "action": "Leave Home locked. Wait 30 seconds after the automatic disconnect, then repeat the GET request and refresh the router association list.",
           "expected_result": "Local access returns with HTTP 200 and the matching serial. Go remains associated with Wi-Fi; there is no startup screen or new credential request."
+        },
+        {
+          "action": "Unlock Go with Power. In nRF Connect, scan for up to 30 seconds and reconnect to the same Go. Read Serial Number String (0x2A25) in Device Information (0x180A) within 30 seconds of connecting and inspect Home.",
+          "expected_result": "The same serial is read without another passkey. The connected BLE icon reappears beside Wi-Fi, with readable icons and no overlap."
         }
       ],
       "cleanup": [
@@ -2545,7 +2556,7 @@
       "references": [
         "products/go/docs/orchestrator.md#connectivity-ownership",
         "products/go/docs/ble_service.md",
-        "products/go/go_ble_client.md"
+        "products/go/go_ble_client.md#idle-connection-timeout"
       ]
     },
     {
