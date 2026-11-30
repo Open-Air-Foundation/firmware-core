@@ -73,3 +73,6 @@ CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
 
 # Allows the BLE controller to turn off its PHY between radio events
 CONFIG_BT_LE_SLEEP_ENABLE=y
+
+# HW v3.x test build: force board V3 (main board 3.0) without programming the eFuse.
+CONFIG_GO_BOARD_ID_OVERRIDE=3
