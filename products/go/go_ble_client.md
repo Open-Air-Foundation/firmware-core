@@ -5,6 +5,10 @@ AirGradient Go (AGo) BLE peripheral. Covers discovery, pairing, GATT
 operations, payload decoding, sleep-cycle measurement broadcasts, history
 downloads, Wi-Fi provisioning, and firmware updates.
 
+Describe requests, responses, timing, errors, and behavior the app must handle.
+Explain firmware internals only when they affect client behavior; link to
+service documentation for implementation details.
+
 ---
 
 ## Table of Contents
