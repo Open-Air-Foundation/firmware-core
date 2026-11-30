@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "357c695",
+  "rev": "628bf0c",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -614,52 +614,6 @@
       "references": [
         "products/go/docs/settings.md",
         "products/go/docs/display_service.md"
-      ]
-    },
-    {
-      "id": "go.settings.log-measurement",
-      "title": "Log Measurement selection is readable and survives a power cycle",
-      "objective": "Verify the Operations row, On/Off choices and saved selection render cleanly on the device.",
-      "category": "Display & Controls",
-      "sub_category": "Settings",
-      "applicability": [
-        "V1",
-        "V2"
-      ],
-      "setup": [
-        "Onboarding has already been completed.",
-        "Tracking is idle.",
-        "Stored measurement logs on this unit are expendable; enabling logging can automatically delete old logs when storage is low."
-      ],
-      "steps": [
-        {
-          "action": "Open Settings > Operations > Log Measurement and record the current choice.",
-          "expected_result": "The current On or Off choice is visible and recorded."
-        },
-        {
-          "action": "Select Off. Inspect the Operations menu, then reopen Log Measurement, allowing up to 10 seconds for each screen refresh.",
-          "expected_result": "Log Measurement Off is readable below Buzzer without clipping, overlap or leftover text. Off is selected when reopened, and only the selected row is highlighted."
-        },
-        {
-          "action": "Select On. Inspect the Operations menu, then reopen Log Measurement, allowing up to 10 seconds for each screen refresh.",
-          "expected_result": "Log Measurement On replaces Off cleanly. On is selected when reopened, and the choices and highlight remain readable."
-        },
-        {
-          "action": "Return Home and disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home. Unlock if needed and reopen Settings > Operations > Log Measurement.",
-          "expected_result": "Home returns and On remains selected after the power cycle. The Operations row and choice screen are readable without leftover text.",
-          "evidence": [
-            "Save a post-restart photo of the Log Measurement choice screen."
-          ]
-        }
-      ],
-      "cleanup": [
-        "Restore the recorded Log Measurement choice, including after interruption. Confirm the selection and return Home; record any restoration failure.",
-        "Leave generated measurement logs in place. Do not use Clear Data for cleanup; any automatically deleted logs cannot be restored."
-      ],
-      "references": [
-        "products/go/docs/ui_manager.md",
-        "products/go/docs/settings.md#measurement-logging",
-        "products/go/feature_overview.md#measurement-logging"
       ]
     },
     {
