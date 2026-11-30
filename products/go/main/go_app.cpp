@@ -381,6 +381,9 @@ void GoApp::run_factory_learning_path(const RtcAppState & /*state*/) {
 
 bool GoApp::prepare_gps_for_sleep(RtcAppState &state, bool probe_receiver) {
   const auto settings = _board.load_settings();
+  if (!settings.onboarding_done) {
+    return false; // Leave the receiver available for manufacturing diagnostics.
+  }
   if (is_gps_active_at_boot(settings, state)) {
     state.gps_wake_deadline_ms = 0;
     return false;

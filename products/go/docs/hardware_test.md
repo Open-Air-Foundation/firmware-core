@@ -164,8 +164,10 @@ scheduled measurement.
 
 ### GPS Test
 
-GPS Test is available independently of the Wi-Fi preference. Acquisition waits
-for an existing receiver sleep deadline; see [GPS Service](gps_service.md#sleep-policy).
+GPS Test is available independently of the Wi-Fi preference. Before onboarding,
+GPS sleep is suppressed so a fresh receiver can be tested without restarting or
+selecting Always On. Acquisition still waits for any pre-existing receiver sleep
+deadline; see [GPS Service](gps_service.md#sleep-policy).
 
 `start_gps_test()` starts a TTFF timer from screen entry, ungates the receiver
 if settings leave GPS inactive, and speeds posting to 1 Hz. Refresh is
@@ -175,7 +177,7 @@ LED marks the fix. The screen shows TTFF (`mm:ss`), fix type, satellites, HDOP,
 latitude/longitude, and UTC. On exit the posting cadence and back LED are
 restored. If settings no longer require acquisition, the orchestrator applies
 the inactive-GPS policy: sleep maintenance normally, or worker shutdown during
-manufacturing. Existing receiver sleep can delay the first fix; TTFF includes
+manufacturing or before onboarding. Existing receiver sleep can delay the first fix; TTFF includes
 that wait.
 
 A cloud Fetch response can set `gpsTestRequested: true`, or a Local API client

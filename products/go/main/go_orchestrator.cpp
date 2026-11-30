@@ -353,9 +353,11 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
   publish_local_snapshots();
   publish_local_wifi_snapshot();
 
-  const uint32_t initial_gps_sleep_ms = is_gps_active() ? 0 : gps_sleep_interval_ms();
-  if (!_svc.gps_service.start(initial_gps_sleep_ms)) {
-    AG_LOGE(TAG, "Failed to start GPS task");
+  if (is_gps_active() || _settings.onboarding_done) {
+    const uint32_t initial_gps_sleep_ms = is_gps_active() ? 0 : gps_sleep_interval_ms();
+    if (!_svc.gps_service.start(initial_gps_sleep_ms)) {
+      AG_LOGE(TAG, "Failed to start GPS task");
+    }
   }
 
   // The first-use guide needs no readings. Open it once initialization is
@@ -1875,13 +1877,15 @@ bool Orchestrator::start_tracking(uint16_t duration_minutes) {
     // Finish any in-flight sleep command before inspecting its deadline.
     _svc.gps_service.stop();
     if (!restart_for_tracking_if_needed(duration_minutes)) {
-      (void)_svc.gps_service.start(gps_sleep_interval_ms());
+      if (_settings.onboarding_done && !_manufacturing_mode) {
+        (void)_svc.gps_service.start(gps_sleep_interval_ms());
+      }
       return false;
     }
   }
 
   if (!begin_tracking_session(duration_minutes)) {
-    if (gps_stopped) {
+    if (gps_stopped && _settings.onboarding_done && !_manufacturing_mode) {
       (void)_svc.gps_service.start(gps_sleep_interval_ms());
     }
     return false;
@@ -2406,7 +2410,14 @@ void Orchestrator::apply_settings_runtime_delta(const GoSettings &previous_setti
   reschedule_sensor_timer(previous_settings);
 
   const bool is_gps_active_now = is_gps_active();
-  if (!was_gps_active && is_gps_active_now) {
+  if (!previous_settings.onboarding_done && _settings.onboarding_done && !_manufacturing_mode &&
+      !was_gps_active && _svc.ui_manager.current_screen() != Screen::GpsTest) {
+    // Inactive GPS had no worker before onboarding. Its initial job is enough;
+    // existing workers use the normal job-change path below.
+    if (!_svc.gps_service.start(is_gps_active_now ? 0 : gps_sleep_interval_ms())) {
+      AG_LOGE(TAG, "Failed to start GPS task after onboarding");
+    }
+  } else if (!was_gps_active && is_gps_active_now) {
     activate_gps();
   } else if (!is_gps_active_now && _svc.ui_manager.current_screen() != Screen::GpsTest) {
     deactivate_gps();
@@ -3904,7 +3915,7 @@ void Orchestrator::prepare_for_sleep(uint32_t sleep_duration_ms) {
 
   _svc.storage_service.backup_cache();
 
-  if (!is_gps_active()) {
+  if (_settings.onboarding_done && !is_gps_active()) {
     (void)_svc.gps_service.request_sleep(gps_sleep_interval_ms());
   }
 
@@ -3929,9 +3940,9 @@ void Orchestrator::activate_gps() {
   if (_shutting_down || _provisioning_sensitive_services_paused) {
     return; // Resume explicitly creates the task with the current GPS policy.
   }
-  // Manufacturing releases the idle worker instead of maintaining timed sleep.
-  if (_manufacturing_mode && !_svc.gps_service.start()) {
-    AG_LOGE(TAG, "Failed to start GPS task during manufacturing");
+  // Before onboarding and in manufacturing, inactive GPS has no worker.
+  if ((!_settings.onboarding_done || _manufacturing_mode) && !_svc.gps_service.start()) {
+    AG_LOGE(TAG, "Failed to start GPS acquisition task");
     return;
   }
   if (!_svc.gps_service.acquire()) {
@@ -3940,7 +3951,7 @@ void Orchestrator::activate_gps() {
 }
 
 void Orchestrator::deactivate_gps() {
-  if (_shutting_down || _manufacturing_mode) {
+  if (_shutting_down || !_settings.onboarding_done || _manufacturing_mode) {
     _svc.gps_service.stop();
     _latest_gps = GpsData{};
     return;
