@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "96ef5a6",
+  "rev": "689b359",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -2411,12 +2411,12 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Record Home Assistant under Main Menu > Wi-Fi and the serial from Settings > About Device. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
-          "expected_result": "The original setting and serial are recorded."
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Record Home Assistant under Main Menu > Wi-Fi and the serial from Settings > About Device.",
+          "expected_result": "The original Wi-Fi and Home Assistant choices and the serial are recorded."
         },
         {
-          "action": "Set Home Assistant to On. Return Home and allow up to 30 seconds for connection.",
-          "expected_result": "Home shows the connected Wi-Fi icon."
+          "action": "Set Main Menu > Wi-Fi > Home Assistant to On. Disconnect all BLE clients, return Home and manually lock Home with Power. Allow 30 seconds from the manual lock for network services to become available. Keep Go locked and BLE clients disconnected through the following requests.",
+          "expected_result": "Home shows the locked icon and the connected Wi-Fi icon."
         },
         {
           "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout.",
@@ -2436,7 +2436,8 @@
         "After API and Home Assistant restoration, restore the recorded Wi-Fi choice, including after interruption; record any failure."
       ],
       "references": [
-        "products/go/docs/wifi_service.md"
+        "products/go/docs/wifi_service.md",
+        "products/go/docs/orchestrator.md#connectivity-ownership"
       ]
     },
     {
