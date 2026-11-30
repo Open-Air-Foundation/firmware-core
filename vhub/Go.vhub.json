@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "96230a1",
+  "rev": "5fc7602",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -57,7 +57,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings and bonds on this unit are expendable."
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable."
       ],
       "steps": [
         {
@@ -98,7 +98,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings and bonds on this unit are expendable.",
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable.",
         "A USB data cable.",
         "A computer with access to the AirGradient logging tool."
       ],
@@ -139,7 +139,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings and bonds on this unit are expendable.",
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable.",
         "A phone with a camera capable of scanning QR codes.",
         "Internet access on the phone."
       ],
@@ -181,7 +181,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings and bonds on this unit are expendable."
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable."
       ],
       "steps": [
         {
@@ -1807,7 +1807,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings, and bonds on this unit are expendable.",
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable.",
         "A Linux computer with Bluetooth enabled and a Bluetooth settings GUI.",
         "The unit’s serial label is readable."
       ],
@@ -1853,7 +1853,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings, and bonds on this unit are expendable.",
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable.",
         "A Linux computer with Bluetooth enabled and a Bluetooth settings GUI.",
         "The unit’s serial label is readable."
       ],
@@ -2240,7 +2240,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings and bonds on this unit are expendable.",
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable.",
         "A 2.4 GHz WPA2 network with DHCP enabled and known credentials.",
         "The test network allows multicast between clients.",
         "A computer with Wi-Fi, a browser, and Postman or an equivalent GUI API client supporting .local addresses.",
@@ -2305,7 +2305,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings and bonds on this unit are expendable.",
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable.",
         "A 2.4 GHz WPA2 network with known credentials.",
         "An available static IP excluded from DHCP allocation.",
         "The test network’s subnet mask, gateway and DNS addresses.",
@@ -2544,7 +2544,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings and bonds on this unit are expendable.",
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable.",
         "Two independently controllable 2.4 GHz WPA2 access points, A and B, with distinct SSIDs, DHCP enabled and known credentials.",
         "A computer with a browser and Wi-Fi settings.",
         "Access to both routers’ connected-device lists."
@@ -2957,7 +2957,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings and bonds on this unit are expendable.",
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable.",
         "A 2.4 GHz WPA2 network with SSID airgradient, password cleanair and DHCP enabled."
       ],
       "steps": [
@@ -2989,7 +2989,7 @@
         "V2"
       ],
       "setup": [
-        "All routes, charts, settings and bonds on this unit are expendable.",
+        "All routes, measurement logs, charts, settings and bonds on this unit are expendable.",
         "A factory access point with SSID airgradient that can be switched off."
       ],
       "steps": [
