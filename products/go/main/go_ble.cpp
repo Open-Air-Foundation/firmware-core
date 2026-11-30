@@ -822,6 +822,16 @@ void BleService::on_passkey_request(uint32_t passkey) {
 // Pending write retrieval (called by orchestrator task)
 // ---------------------------------------------------------------------------
 
+bool BleService::has_pending_writes() {
+  _config_write_mutex.lock();
+  const bool config_pending = _config_write_pending;
+  _config_write_mutex.unlock();
+  _history_write_mutex.lock();
+  const bool history_pending = _history_write_pending;
+  _history_write_mutex.unlock();
+  return config_pending || history_pending;
+}
+
 size_t BleService::take_pending_config_write(uint8_t *buf, size_t buf_size) {
   _config_write_mutex.lock();
   if (!_config_write_pending) {

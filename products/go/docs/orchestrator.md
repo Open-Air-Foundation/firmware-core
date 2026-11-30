@@ -250,6 +250,7 @@ the nearest deadline.
 | Wi-Fi initial-connect / fallback | `WifiService::next_deadline_ms()` | While the service has armed a deadline (connection or recovery) |
 | Connectivity handoff | 3 s debounce, 200 ms explicit-release drain, or cleanup retry | The connectivity state has a deadline |
 | BLE connection window | 60 s | Auto-locked, no connected client, and BLE ready |
+| BLE idle connection | `BLE_IDLE_TIMEOUT_MS` (60000 ms) | Locked, Idle, connected, and no blocking operation; see [Idle BLE Release](#idle-ble-release) |
 | Local endpoint activation retry | `LOCAL_API_ACTIVATION_RETRY_MS` (5000 ms) | Wi-Fi service ownership + online after local HTTP or mDNS activation fails |
 | BLE OTA poll | `OTA_BLE_POLL_INTERVAL_MS` (2000 ms) | BLE initialized + (authenticated client or latched `is_ble_active()`). See [Firmware Update (OTA)](#firmware-update-ota) |
 
@@ -371,7 +372,8 @@ Sets Locked, returns Home, and calls `update_display(true)` so a busy worker
 cannot drop the frame. This waits for the previous operation, not completion of
 the new frame. Manual locking bypasses auto-lock eligibility; sleep eligibility
 is checked on the next loop iteration. Auto-lock opens a pending 60-second BLE
-connection window; manual lock does not. A connected client keeps BLE available.
+connection window; manual lock does not. A connected client keeps BLE available
+until disconnect or [idle release](#idle-ble-release).
 
 ### unlock()
 
@@ -594,8 +596,9 @@ Wi-Fi enabled selects service-only suspension.
 Auto-lock opens a 60-second connection window once BLE is ready. It does not run
 while unlocked, connected, or tracking. Unlock, client connection, and Tracking
 close the window. Manual lock does not create one. After the window expires or
-a client disconnects while locked, the three-second return delay allows
-reconnection before Wi-Fi services resume or the device becomes sleep-eligible.
+a client disconnects while locked, advertising is suppressed during the
+three-second return delay before Wi-Fi services resume or the device becomes
+sleep-eligible.
 
 An accepted `release_ble` locks the device, closes the window, disables advertising,
 and allows 200 ms for the result notification before teardown. It skips the normal
@@ -606,6 +609,27 @@ Full BLE teardown detaches provisioning, clears the OTA disconnect observer,
 tears down OTA GATT, and deinitializes the data server. Service-only Wi-Fi
 suspension retains the existing station and reconnect deadlines, so returning
 ownership can restart services without reconnecting to the AP.
+
+#### Idle BLE Release
+
+`check_timers()` evaluates the connected-client idle timeout before reconciling
+connectivity. The existing 50 ms connectivity poll services it. Eligibility
+requires BLE ownership, an initialized connection, Locked controls, and Idle
+tracking. Active History export, pending CO2 calibration, setup/provisioning,
+OTA, shutdown, manufacturing, or paused sensitive services disable the timer.
+
+Accepted Config and History handlers record activity after processing returns;
+provisioning and OTA completion also restart the interval. Ineligible periods
+clear the baseline. Pending Config, History, or attached-provisioning writes
+defer expiry until their events are dispatched; timer checks never consume them.
+
+At expiry the orchestrator closes the connection window, calls `stop_ble()`,
+and sets ownership to Off. Normal connectivity reconciliation then selects the
+next owner. There is no release acknowledgement, Status disconnect notice, or
+notification-drain delay. Sleep eligibility remains governed by
+[Sleep Cycle](#sleep-cycle). The
+[client reference](../go_ble_client.md#idle-connection-timeout) owns client-visible
+activity and download rules.
 
 ### apply_settings_change()
 

@@ -1807,14 +1807,15 @@ TEST_CASE("attached scan is admitted by policy and finishes without dropping the
   scan->simulate_write("1");
   CHECK(f.hal.init_calls == 0); // NimBLE only queues the request.
   REQUIRE(f.rtos.first_event(EventType::BleProvisioningRequest) != nullptr);
+  CHECK(f.svc.has_pending_ble_provisioning_request());
   SECTION("rejected while disabled or busy") {
-    f.svc.handle_ble_provisioning_request(false);
+    CHECK_FALSE(f.svc.handle_ble_provisioning_request(false));
     CHECK(f.hal.scan_calls == 0);
     CHECK(f.hal.init_calls == 0);
     CHECK_FALSE(f.svc.is_provisioning());
   }
   SECTION("scan completes") {
-    f.svc.handle_ble_provisioning_request(true);
+    CHECK(f.svc.handle_ble_provisioning_request(true));
     REQUIRE(f.hal.scan_calls == 1);
     REQUIRE(f.svc.is_provisioning());
     REQUIRE(f.hal.scan_cb);
@@ -1827,10 +1828,12 @@ TEST_CASE("attached scan is admitted by policy and finishes without dropping the
   }
   SECTION("driver rejects scan") {
     f.hal.scan_status = WifiStatus::Failed;
-    f.svc.handle_ble_provisioning_request(true);
+    CHECK(f.svc.handle_ble_provisioning_request(true));
     CHECK_FALSE(f.svc.is_provisioning());
   }
   CHECK(f.svc.ble_provisioning_attached());
+  CHECK_FALSE(f.svc.has_pending_ble_provisioning_request());
+  CHECK_FALSE(f.svc.handle_ble_provisioning_request(true));
   CHECK(ble.deinit_count == 0);
 }
 

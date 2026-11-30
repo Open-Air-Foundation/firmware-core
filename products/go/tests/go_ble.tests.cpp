@@ -655,9 +655,11 @@ TEST_CASE("BLE: on_config_write stores data and take retrieves it") {
 
   uint8_t write_data[] = {0xA1, 0x62, 0x6F, 0x70};
   BleServiceTestAccess::on_config_write(svc, write_data, sizeof(write_data));
+  CHECK(svc.has_pending_writes());
 
   uint8_t buf[256];
   size_t len = svc.take_pending_config_write(buf, sizeof(buf));
+  CHECK_FALSE(svc.has_pending_writes());
   REQUIRE(len == sizeof(write_data));
   CHECK(memcmp(buf, write_data, len) == 0);
 
@@ -718,9 +720,11 @@ TEST_CASE("BLE: on_history_write stores data and take retrieves it") {
 
   uint8_t write_data[] = {0xB1, 0x22, 0x33};
   BleServiceTestAccess::on_history_write(svc, write_data, sizeof(write_data));
+  CHECK(svc.has_pending_writes());
 
   uint8_t buf[256];
   size_t len = svc.take_pending_history_write(buf, sizeof(buf));
+  CHECK_FALSE(svc.has_pending_writes());
   REQUIRE(len == sizeof(write_data));
   CHECK(memcmp(buf, write_data, len) == 0);
 

@@ -127,6 +127,8 @@ private:
   enum class BleWindow : uint8_t { Closed, Pending, Open };
   BleWindow _ble_window = BleWindow::Closed;
   uint32_t _ble_window_deadline_ms = 0;
+  uint32_t _ble_idle_since_ms = 0; // Zero means the idle timer is inactive.
+  bool _co2_calibration_pending = false;
   bool _wifi_fallback = false;
   bool _wifi_setup_pending = false;
 
@@ -357,6 +359,9 @@ private:
   void refresh_tracking_status();
   uint32_t compute_queue_timeout_ms() const;
   void check_timers();
+  bool ble_idle_timeout_allowed() const;
+  void reset_ble_idle_timer();
+  void check_ble_idle_timeout();
   void on_bms_timer();
   void on_bms_status_timer();
   void on_inactivity_timeout();

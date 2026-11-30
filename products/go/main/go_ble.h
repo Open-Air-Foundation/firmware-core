@@ -251,6 +251,9 @@ public:
   /// Clears the pending flag after retrieval.
   size_t take_pending_history_write(uint8_t *buf, size_t buf_size);
 
+  /// Whether a Config or History write is waiting for dispatch. Uses the buffer locks.
+  bool has_pending_writes();
+
   // --- History download (called by orchestrator after decoding history command) ---
 
   /// Send session list as CBOR notification.

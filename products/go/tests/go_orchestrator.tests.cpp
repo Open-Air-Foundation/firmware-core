@@ -572,6 +572,7 @@ public:
 
 class WifiServiceTestAccess {
 public:
+  static void pending_request(WifiService &s) { s._provisioning_request_pending = true; }
   static Event finish_suspend() {
     Event event{};
     event.type = EventType::WifiSuspendComplete;
@@ -637,6 +638,7 @@ public:
   static bool wifi_allowed(const Orchestrator &o) { return o.wifi_services_allowed(); }
   static void dispatch(Orchestrator &o, const Event &evt) { o.dispatch(evt); }
   static void check_timers(Orchestrator &o) { o.check_timers(); }
+  static void check_ble_idle_timeout(Orchestrator &o) { o.check_ble_idle_timeout(); }
   static bool auto_lock_allowed(const Orchestrator &o) { return o.auto_lock_allowed(); }
   static uint32_t compute_queue_timeout_ms(const Orchestrator &o) {
     return o.compute_queue_timeout_ms();
@@ -15176,14 +15178,17 @@ TEST_CASE("Measurement History commands dispatch independently of tracking ident
   Event event{};
   event.type = EventType::BleHistoryWrite;
   test_spy::ble_history_decode_result.op = BleHistoryOp::List;
+  test_spy::ble_pending_history_len = 1;
   A::dispatch(orch, event);
   CHECK(test_spy::ble_measurement_list_after == 7);
   CHECK_FALSE(test_spy::ble_history_list_called);
   test_spy::ble_history_decode_result.op = BleHistoryOp::Start;
+  test_spy::ble_pending_history_len = 1;
   A::dispatch(orch, event);
   CHECK(test_spy::ble_measurement_start == session);
   CHECK_FALSE(test_spy::ble_history_start_called);
   test_spy::ble_history_decode_result.op = BleHistoryOp::Delete;
+  test_spy::ble_pending_history_len = 1;
   A::dispatch(orch, event);
   CHECK(test_spy::ble_measurement_delete == session);
   CHECK_FALSE(test_spy::ble_history_delete_called);
@@ -15316,21 +15321,25 @@ TEST_CASE("Tracking duration BLE commands reject invalid requests without changi
   request.duration_minutes = 30;
   Event event{};
   event.type = EventType::BleConfigWrite;
+  test_spy::ble_pending_config_len = 1;
   A::dispatch(orch, event);
   CHECK_FALSE(test_spy::ble_last_command_success);
   CHECK(std::string(test_spy::ble_last_command_error) == "not_tracking");
   request.cmd = BleCommand::StartTracking;
+  test_spy::ble_pending_config_len = 1;
   A::dispatch(orch, event);
   REQUIRE(test_spy::ble_last_command_success);
   CHECK(A::tracking_deadline(orch) == 30 * TRACKING_MINUTE_MS);
   request.cmd = BleCommand::SetTrackingDuration;
   request.duration_minutes = 0;
   request.has_invalid_config_values = true;
+  test_spy::ble_pending_config_len = 1;
   A::dispatch(orch, event);
   CHECK_FALSE(test_spy::ble_last_command_success);
   CHECK(std::string(test_spy::ble_last_command_error) == "invalid_config_value");
   CHECK(A::tracking_deadline(orch) == 30 * TRACKING_MINUTE_MS);
   request.has_invalid_config_values = false;
+  test_spy::ble_pending_config_len = 1;
   A::dispatch(orch, event);
   CHECK(test_spy::ble_last_command_success);
   CHECK(A::tracking_deadline(orch) == 0);
@@ -15460,4 +15469,345 @@ TEST_CASE("OTA is ignored in Recording and Paused without interrupting the sessi
     A::dispatch(orch, event);
     CHECK(test_spy::ota_run_wifi_count == 0);
   }
+}
+
+static void check_ble_idle(Orchestrator &orch) {
+  A::check_ble_idle_timeout(orch);
+  A::connectivity(orch);
+}
+
+static void connect_idle_ble(Orchestrator &orch) {
+  A::unlock(orch);
+  REQUIRE(test_spy::ble_initialized);
+  test_spy::ble_connected = true;
+  test_spy::ble_authenticated = true;
+  Event event{};
+  event.type = EventType::BleConnected;
+  A::dispatch(orch, event);
+  A::lock(orch);
+  check_ble_idle(orch);
+}
+
+TEST_CASE("BLE idle: Locked Idle releases after 60 seconds across clock wrap",
+          "[Orchestrator][ble_idle]") {
+  for (uint32_t start : {0u, 100u, UINT32_MAX - 30000u}) {
+    TestFixture f;
+    f.settings.wifi_enabled = false;
+    auto orch = f.make_orchestrator();
+    uint32_t now = start;
+    ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+    connect_idle_ble(orch);
+    check_ble_idle(orch);
+    CHECK(test_spy::ble_connected);
+    // Zero is reserved for an inactive timer; a start at zero uses tick one.
+    now = (start == 0 ? 1u : start) + 59999;
+    // Periodic publication must not extend the lifetime of a subscribed client.
+    f.ble_service.notify_measures({}, {}, 0);
+    f.ble_service.update_config(A::settings(orch));
+    check_ble_idle(orch);
+    CHECK(test_spy::ble_connected);
+    ++now;
+    check_ble_idle(orch);
+    CHECK_FALSE(test_spy::ble_connected);
+    CHECK_FALSE(test_spy::ble_connectable);
+    CHECK_FALSE(test_spy::ble_notify_command_result_called);
+    CHECK_FALSE(test_spy::ble_initialized);
+    CHECK_FALSE(A::window_active(orch));
+    CHECK_FALSE(A::settings(orch).wifi_enabled);
+  }
+}
+
+TEST_CASE("BLE idle: unlocked and either tracking state defer the full idle interval",
+          "[Orchestrator][ble_idle]") {
+  TestFixture f;
+  f.settings.wifi_enabled = false;
+  f.settings.auto_lock_seconds = 0;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  connect_idle_ble(orch);
+  SECTION("unlocked") { A::unlock(orch); }
+  SECTION("recording") { REQUIRE(A::start_tracking(orch)); }
+  SECTION("paused") {
+    REQUIRE(A::start_tracking(orch));
+    REQUIRE(A::pause_tracking(orch));
+  }
+  now += 120000;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  if (A::tracking_active(orch)) {
+    A::stop_tracking(orch);
+  }
+  A::lock(orch);
+  check_ble_idle(orch);
+  now += 59999;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  ++now;
+  check_ble_idle(orch);
+  CHECK_FALSE(test_spy::ble_connected);
+}
+
+TEST_CASE("BLE idle: accepted writes renew the timer and invalid writes do not",
+          "[Orchestrator][ble_idle]") {
+  TestFixture f;
+  f.settings.wifi_enabled = false;
+  auto orch = f.make_orchestrator();
+  CP2_ALLOW_CONFIG_WRITES(f);
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  connect_idle_ble(orch);
+  now += 50000;
+  Event event{};
+  bool accepted = true;
+  SECTION("Config set") {
+    test_spy::ble_pending_config_len = 1;
+    test_spy::ble_config_decode_result.op = BleConfigOp::Set;
+    event.type = EventType::BleConfigWrite;
+  }
+  SECTION("History list") {
+    test_spy::ble_pending_history_len = 1;
+    test_spy::ble_history_decode_result.op = BleHistoryOp::List;
+    event.type = EventType::BleHistoryWrite;
+  }
+  SECTION("malformed Config") {
+    accepted = false;
+    test_spy::ble_pending_config_len = 1;
+    test_spy::ble_config_decode_result.op = BleConfigOp::Invalid;
+    event.type = EventType::BleConfigWrite;
+  }
+  SECTION("malformed History") {
+    accepted = false;
+    test_spy::ble_pending_history_len = 1;
+    test_spy::ble_history_decode_result.op = BleHistoryOp::Invalid;
+    event.type = EventType::BleHistoryWrite;
+  }
+  SECTION("rejected command") {
+    accepted = false;
+    test_spy::ble_pending_config_len = 1;
+    test_spy::ble_config_decode_result.op = BleConfigOp::Command;
+    test_spy::ble_config_decode_result.cmd = BleCommand::SetTrackingDuration;
+    event.type = EventType::BleConfigWrite;
+  }
+  A::dispatch(orch, event);
+  now += 10000;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected == accepted);
+  if (accepted) {
+    now += 49999;
+    check_ble_idle(orch);
+    CHECK(test_spy::ble_connected);
+    ++now;
+    check_ble_idle(orch);
+    CHECK_FALSE(test_spy::ble_connected);
+  }
+}
+
+TEST_CASE("BLE idle: History stays owned after done until the client sends end",
+          "[Orchestrator][ble_idle]") {
+  TestFixture f;
+  f.settings.wifi_enabled = false;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  connect_idle_ble(orch);
+  // Both route and measurement streams retain this flag after their done notification.
+  BleServiceTestAccess::exporting(f.ble_service, true);
+  now += 600000;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  CHECK_FALSE(test_spy::ble_history_end_called);
+  test_spy::ble_pending_history_len = 1;
+  test_spy::ble_history_decode_result.op = BleHistoryOp::End;
+  Event event{};
+  event.type = EventType::BleHistoryWrite;
+  A::dispatch(orch, event);
+  REQUIRE(test_spy::ble_history_end_called);
+  now += 59999;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  ++now;
+  check_ble_idle(orch);
+  CHECK_FALSE(test_spy::ble_connected);
+}
+
+TEST_CASE("BLE idle: calibration keeps the connection until its result then restarts idle",
+          "[Orchestrator][ble_idle]") {
+  TestFixture f;
+  f.settings.wifi_enabled = false;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  connect_idle_ble(orch);
+  test_spy::ble_pending_config_len = 1;
+  test_spy::ble_config_decode_result.op = BleConfigOp::Command;
+  test_spy::ble_config_decode_result.cmd = BleCommand::Co2Calibration;
+  Event event{};
+  event.type = EventType::BleConfigWrite;
+  A::dispatch(orch, event);
+  REQUIRE(test_spy::co2_calibration_requested);
+  now += 120000;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  event.type = EventType::Co2CalibrationDone;
+  event.co2_cal_result = static_cast<uint8_t>(Co2CalibrationResult::Failed);
+  A::dispatch(orch, event);
+  now += 59999;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  ++now;
+  check_ble_idle(orch);
+  CHECK_FALSE(test_spy::ble_connected);
+}
+
+TEST_CASE("BLE idle: pending writes wait for event dispatch before expiry",
+          "[Orchestrator][ble_idle]") {
+  TestFixture f;
+  f.settings.wifi_enabled = false;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  connect_idle_ble(orch);
+  now += 60000;
+  test_spy::ble_pending_history_len = 1;
+  test_spy::ble_history_decode_result.op = BleHistoryOp::List;
+  A::check_timers(orch);
+  CHECK(test_spy::ble_connected);
+  CHECK_FALSE(test_spy::ble_history_list_called);
+  REQUIRE(f.ble_service.has_pending_writes());
+  Event event{};
+  event.type = EventType::BleHistoryWrite;
+  A::dispatch(orch, event);
+  REQUIRE(test_spy::ble_history_list_called);
+  CHECK_FALSE(f.ble_service.has_pending_writes());
+  now += 59999;
+  A::check_timers(orch);
+  CHECK(test_spy::ble_connected);
+  ++now;
+  A::check_timers(orch);
+  CHECK_FALSE(test_spy::ble_connected);
+}
+
+TEST_CASE("BLE idle: setup provisioning and OTA block release at expiry",
+          "[Orchestrator][ble_idle]") {
+  TestFixture f;
+  f.settings.wifi_enabled = false;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  connect_idle_ble(orch);
+  now += 60000;
+  SECTION("setup") { A::set_setup_session_active(orch, true); }
+  SECTION("provisioning") { test_spy::wifi_provisioning_active = true; }
+  SECTION("OTA START before the OTA poll") { test_spy::ota_is_ble_active = true; }
+  SECTION("queued provisioning") { WifiServiceTestAccess::pending_request(f.wifi_service); }
+  SECTION("physical unlock") { A::unlock(orch); }
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+}
+
+TEST_CASE("BLE idle: reconnect starts a fresh interval", "[Orchestrator][ble_idle]") {
+  TestFixture f;
+  f.settings.wifi_enabled = false;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  connect_idle_ble(orch);
+  now += 59000;
+  test_spy::ble_connected = false;
+  Event event{};
+  event.type = EventType::BleDisconnected;
+  A::dispatch(orch, event);
+  connect_idle_ble(orch);
+  now += 59999;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  ++now;
+  check_ble_idle(orch);
+  CHECK_FALSE(test_spy::ble_connected);
+}
+
+TEST_CASE("BLE idle: release resumes retained Wi-Fi through the existing handoff",
+          "[Orchestrator][ble_idle]") {
+  TestFixture f;
+  f.settings.wifi_enabled = true;
+  f.settings.local_server_enabled = true;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  test_spy::wifi_has_saved_networks = true;
+  test_spy::wifi_is_online = true;
+  test_spy::wifi_has_been_online = true;
+  A::unlock(orch);
+  now += 3000;
+  check_ble_idle(orch);
+  connect_idle_ble(orch);
+  now += 60000;
+  check_ble_idle(orch);
+  CHECK_FALSE(test_spy::ble_initialized);
+  CHECK(A::wifi_active(orch));
+  CHECK(A::settings(orch).wifi_enabled);
+  CHECK(test_spy::wifi_resume_count == 1);
+  CHECK(test_spy::cloud_start_count == 1);
+  CHECK(f.local_api.access() == ConfigAccess::ReadWrite);
+  CHECK(f.stub_bms.reset_requests == 0);
+}
+
+TEST_CASE("BLE idle: provisioning dispatch and scan completion restart idle",
+          "[Orchestrator][ble_idle]") {
+  TestFixture f;
+  f.settings.wifi_enabled = true;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  A::unlock(orch);
+  now += 3000;
+  check_ble_idle(orch);
+  connect_idle_ble(orch);
+  now += 60000;
+  WifiServiceTestAccess::pending_request(f.wifi_service);
+  A::check_timers(orch);
+  CHECK_FALSE(test_spy::wifi_provisioning_active);
+  REQUIRE(f.wifi_service.has_pending_ble_provisioning_request());
+  Event request{};
+  request.type = EventType::BleProvisioningRequest;
+  A::dispatch(orch, request);
+  REQUIRE(test_spy::wifi_provisioning_active);
+  CHECK_FALSE(f.wifi_service.has_pending_ble_provisioning_request());
+  now += 120000;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  Event event{};
+  event.type = EventType::BleProvisioningScanComplete;
+  A::dispatch(orch, event);
+  now += 59999;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  ++now;
+  check_ble_idle(orch);
+  CHECK_FALSE(test_spy::ble_connected);
+}
+
+TEST_CASE("BLE idle: an accepted write at clock rollover restarts the zero-sentinel timer",
+          "[Orchestrator][ble_idle]") {
+  TestFixture f;
+  f.settings.wifi_enabled = false;
+  auto orch = f.make_orchestrator();
+  uint32_t now = UINT32_MAX - 50000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  connect_idle_ble(orch);
+  now = 0;
+  test_spy::ble_pending_history_len = 1;
+  test_spy::ble_history_decode_result.op = BleHistoryOp::List;
+  Event event{};
+  event.type = EventType::BleHistoryWrite;
+  A::dispatch(orch, event);
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  now = 60000;
+  check_ble_idle(orch);
+  CHECK(test_spy::ble_connected);
+  now = 60001;
+  check_ble_idle(orch);
+  CHECK_FALSE(test_spy::ble_connected);
 }

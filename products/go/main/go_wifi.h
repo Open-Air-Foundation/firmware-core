@@ -118,7 +118,9 @@ public:
   bool attach_ble_provisioning();
   void detach_ble_provisioning();
   bool ble_provisioning_attached() const;
-  void handle_ble_provisioning_request(bool allowed);
+  bool has_pending_ble_provisioning_request();
+  /// Returns true when a request was admitted, including an operation that fails to start.
+  bool handle_ble_provisioning_request(bool allowed);
   /// Finish an attached operation while retaining GATT and the Wi-Fi connection.
   void finish_ble_provisioning();
 

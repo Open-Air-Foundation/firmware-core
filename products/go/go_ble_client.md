@@ -5,6 +5,10 @@ AirGradient Go (AGo) BLE peripheral. Covers discovery, pairing, GATT
 operations, payload decoding, sleep-cycle measurement broadcasts, history
 downloads, Wi-Fi provisioning, and firmware updates.
 
+Describe requests, responses, timing, errors, and behavior the app must handle.
+Explain firmware internals only when they affect client behavior; link to
+service documentation for implementation details.
+
 ---
 
 ## Table of Contents
@@ -103,10 +107,31 @@ connection and GATT sections below describe connecting to Go over BLE.
   Advertising may take a few seconds to appear after unlocking.
 - Auto-lock without a client allows another **60 seconds** to connect, starting
   once BLE is ready. Manual lock does not grant this window.
-- Locking preserves an existing connection; there is no idle-client timeout.
+- Locking preserves an existing connection initially; the
+  [idle timeout](#idle-connection-timeout) applies while Locked and not tracking.
 - Disconnecting does not open another window. To reconnect to an idle, locked
   Go, unlock it again.
 - Use [`release_ble`](#release-ble) when finished to lock Go and release the link.
+
+### Idle Connection Timeout
+
+When Go is Locked and tracking is Idle (neither Recording nor Paused), expect
+BLE to disconnect after **60 seconds of inactivity**. The app receives no
+command result or Status `disc` notice before this disconnect. Ask the user to
+unlock Go before reconnecting.
+
+For app integration:
+
+- Accepted writes restart the idle interval. Reads, subscriptions, received
+  notifications, and malformed or rejected requests do not. An app displaying
+  live measurements must still handle an idle disconnect.
+- CO2 calibration, Wi-Fi setup, and firmware updates prevent idle disconnection
+  while in progress. After completion, a fresh 60-second interval begins.
+- History downloads remain open after `done` so the app can request missing
+  data with `fill`. Send `end` when finished; idle disconnection will not close
+  a download waiting for `end`.
+- Use [`release_ble`](#release-ble) when the app is finished to request an
+  earlier disconnect, subject to that command's restrictions.
 
 ### Advertised Name
 
@@ -450,9 +475,9 @@ sending the relevant state fields. The **Read** value remains the full 11-key sn
 
 Before shutdown, Go pushes a single-key `{"disc": <text>}` notice so the client
 can treat the imminent disconnect as expected. This is not a notification for
-every disconnect: accepted `release_ble`, setup transport changes, firmware updates
-and a silent tracking-start restart can drop the connection without a Status
-`disc` notice. Use the relevant command result and re-read state after reconnecting.
+every disconnect: idle timeout, accepted `release_ble`, setup transport changes,
+firmware updates and a silent tracking-start restart can drop the connection
+without a Status `disc` notice. Use the relevant command result and re-read state after reconnecting.
 
 `disc` is **NOTIFY-only** — it never appears in the Status Read snapshot.
 Delivery is best-effort; if the device disconnects without a `disc` (lost

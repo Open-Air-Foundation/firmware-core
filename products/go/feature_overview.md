@@ -1,8 +1,9 @@
 # AirGradient Go Feature Overview
 
-This overview explains current Go behavior for product, support, and other
-non-engineering team members, without requiring firmware or hardware
-implementation knowledge.
+This overview is for Go users, product and support teams, and other
+non-engineering readers. Describe available features, what users observe, and
+how they use the device in plain language. Keep firmware internals, protocol
+details, and developer terminology in the linked technical documentation.
 
 AirGradient Go is a portable air quality monitor for measuring personal air
 quality while moving or while placed in one location. It combines environmental
@@ -193,8 +194,9 @@ Main BLE features:
 - Wi-Fi scanning and network setup through the connected app.
 - BLE firmware update.
 
-Only one phone can be connected at a time. When a phone is connected, the device
-stops advertising. Unlock Go again if it is no longer available after disconnecting.
+Only one phone can be connected at a time. When Go is locked and not tracking,
+it disconnects an idle phone connection after 60 seconds. Downloads and other
+ongoing operations keep the connection open. Unlock Go to connect again.
 
 ## Wi-Fi, Local Server, and Cloud Features
 
