@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "689b359",
+  "rev": "fe02f2b",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -1718,7 +1718,11 @@
           "expected_result": "All three original settings are recorded."
         },
         {
-          "action": "Set GPS to On When Tracking. Open Settings > Hardware Test > GPS Test outdoors and observe for up to five minutes.",
+          "action": "Set GPS to Always On and disconnect USB. Hold Power through Powered off until Getting Ready appears, allowing up to 30 seconds, then release Power. Allow up to five minutes for Home.",
+          "expected_result": "Go restarts and Home appears."
+        },
+        {
+          "action": "Open Settings > Hardware Test > GPS Test outdoors and observe for up to five minutes.",
           "expected_result": "A 2D or 3D fix appears. Position, UTC, satellite count and HDOP are readable, and the rear LEDs begin breathing green."
         },
         {
@@ -1738,7 +1742,9 @@
         "Confirm the restored choices and return Home. Record any restoration failure."
       ],
       "references": [
-        "products/go/docs/hardware_test.md"
+        "products/go/docs/hardware_test.md",
+        "products/go/docs/gps_service.md#sleep-policy",
+        "products/go/docs/power_management.md#qon-re-wake-hold-to-restart"
       ]
     },
     {
