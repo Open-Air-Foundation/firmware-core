@@ -278,6 +278,13 @@ the display refreshes. Initialization is idempotent:
 | 12 | UIManager, OTA, Cloud | Construct `OtaService` before `CloudService`, which borrows `_board.ag_client()`, `WifiService`, and `OtaService` |
 | 13 | Start tasks + Orchestrator | `orchestrator->init()` + `run()` |
 
+On an onboarded `PowerOn` boot with Buzzer enabled or back LED brightness above
+Off, startup delays 500 ms after queuing the boot melody and LED animation,
+before starting producer tasks and the orchestrator. This gives the 340 ms melody
+and the LED chase time to progress before radio initialization; the final white
+hold can overlap startup. With both outputs disabled, there is no delay. Silent
+tracking restarts skip the boot feedback and its delay.
+
 ## Fast-Path Boot (GoApp::execute_fast_path)
 
 Timer wake while locked. Minimal initialization — no event loop, no producer
