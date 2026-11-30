@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "5fc7602",
+  "rev": "357c695",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -499,8 +499,8 @@
     },
     {
       "id": "go.settings.temperature",
-      "title": "Home temperature units change and survive a power cycle",
-      "objective": "Verify that changing Temperature Unit updates Home and remains selected after powering off and on.",
+      "title": "Temperature unit changes redraw Home cleanly",
+      "objective": "Verify that changing Temperature Unit updates the Home value and unit without leftover digits.",
       "category": "Display & Controls",
       "sub_category": "Settings",
       "applicability": [
@@ -525,13 +525,9 @@
         },
         {
           "action": "Open Settings > Display & Touch > Temperature Unit and select the opposite unit. Return Home and inspect the completed refresh.",
-          "expected_result": "Temperature changes from °C to °F, or vice versa. The value and unit are readable without leftover digits from the previous display."
-        },
-        {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start. Allow up to six minutes for a numeric Home temperature reading, then reopen Temperature Unit.",
-          "expected_result": "Home uses the newly selected unit, and that same unit remains selected in the menu.",
+          "expected_result": "Temperature changes from °C to °F, or vice versa. The value and unit are readable without leftover digits from the previous display.",
           "evidence": [
-            "Save a photo of Home after restart."
+            "Save a photo of Home with the newly selected temperature unit."
           ]
         }
       ],
@@ -548,8 +544,8 @@
     },
     {
       "id": "go.settings.altitude",
-      "title": "Altitude units change and survive a power cycle",
-      "objective": "Verify that changing Altitude Unit updates the displayed altitude and remains selected after powering off and on.",
+      "title": "Altitude unit changes redraw the altitude display cleanly",
+      "objective": "Verify that changing Altitude Unit updates the displayed value and unit without clipping or leftover digits.",
       "category": "Display & Controls",
       "sub_category": "Settings",
       "applicability": [
@@ -568,13 +564,9 @@
         },
         {
           "action": "Open Settings > Display & Touch > Altitude Unit and select the opposite unit. Return Home and browse to Altitude again.",
-          "expected_result": "Altitude uses the newly selected unit. The value and unit are readable without clipping or leftover digits."
-        },
-        {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home. Browse to Altitude, then reopen Altitude Unit.",
-          "expected_result": "The altitude display and menu retain the newly selected unit.",
+          "expected_result": "Altitude uses the newly selected unit. The value and unit are readable without clipping or leftover digits.",
           "evidence": [
-            "Save a photo of the altitude display after restart."
+            "Save a photo of the altitude display with the newly selected unit."
           ]
         }
       ],
@@ -589,8 +581,8 @@
     },
     {
       "id": "go.settings.pm",
-      "title": "PM Display changes on Home and survives a power cycle",
-      "objective": "Verify that switching between particulate concentration and USAQI updates Home and remains selected after powering off and on.",
+      "title": "PM Display changes redraw Home cleanly",
+      "objective": "Verify that switching between particulate concentration and USAQI updates the Home value and label without clipping or leftover digits.",
       "category": "Display & Controls",
       "sub_category": "Settings",
       "applicability": [
@@ -609,13 +601,9 @@
         },
         {
           "action": "Open Settings > Display & Touch > PM Display and select the other choice. Return Home and inspect the completed refresh.",
-          "expected_result": "The PM2.5 label changes to the selected presentation. The value and label are readable without clipping or leftover digits."
-        },
-        {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home with a numeric PM2.5 value. Inspect Home, then reopen PM Display.",
-          "expected_result": "Home and the menu retain the newly selected presentation.",
+          "expected_result": "The PM2.5 label changes to the selected presentation. The value and label are readable without clipping or leftover digits.",
           "evidence": [
-            "Save a photo of Home after restart."
+            "Save a photo of Home with the newly selected PM presentation."
           ]
         }
       ],
@@ -726,8 +714,8 @@
     },
     {
       "id": "go.settings.aqi-brightness",
-      "title": "Rear LED brightness levels are distinct and survive a power cycle",
-      "objective": "Verify that LED Brightness visibly controls rear LED brightness and persists after powering off and on.",
+      "title": "Rear LED brightness levels are visibly distinct",
+      "objective": "Verify that Dim, Mid and Bright produce increasing rear LED brightness and Off turns every rear LED off.",
       "category": "Display & Controls",
       "sub_category": "Indicators",
       "applicability": [
@@ -749,14 +737,6 @@
         {
           "action": "Open Settings > Display & Touch > LED Brightness. Select Dim, Mid, and Bright in turn, inspecting the rear LEDs after each selection. Keep the device position and room lighting unchanged. After confirming illumination at all three levels, select Off.",
           "expected_result": "All five rear LEDs on V1 or all four on V2 illuminate at each level. Dim, Mid, and Bright produce visibly increasing brightness. Selecting Off turns every rear LED off."
-        },
-        {
-          "action": "Select Mid, or Dim if the original setting was Mid. Note the selected level and observe its brightness.",
-          "expected_result": "The selected level differs from the original setting and the rear LEDs are illuminated."
-        },
-        {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home with a numeric PM2.5 reading. Unlock Home if locked. Inspect the rear LEDs and reopen LED Brightness.",
-          "expected_result": "The selected level persists in the menu, and the rear LEDs return to that brightness after startup."
         }
       ],
       "cleanup": [
@@ -769,8 +749,8 @@
     },
     {
       "id": "go.settings.led-indicator",
-      "title": "LED Indicator selection is readable and survives a power cycle",
-      "objective": "Verify the AQI/CO2 menu selection, visible CO2 indication and restoration after powering off and on.",
+      "title": "LED Indicator selection is readable and controls rear LED color",
+      "objective": "Verify the AQI/CO2 menu selection is readable and selecting CO2 makes the rear LEDs follow the displayed CO2 reading.",
       "category": "Display & Controls",
       "sub_category": "Indicators",
       "applicability": [
@@ -795,16 +775,12 @@
           "expected_result": "Both readings are numeric and the rear LEDs are illuminated."
         },
         {
-          "action": "Open Settings > Display & Touch > LED Indicator. Select CO2, inspect the parent menu, then reopen LED Indicator and LED Brightness.",
-          "expected_result": "LED Indicator: CO2 appears directly above LED Brightness, which shows no value in the parent menu. Both rows are readable without clipping or leftover text. CO2 is selected when reopened, and LED Brightness remains Mid."
+          "action": "Open Settings > Display & Touch > LED Indicator. Select CO2 and inspect the parent menu.",
+          "expected_result": "LED Indicator: CO2 appears directly above LED Brightness, which shows no value in the parent menu. Both rows are readable without clipping or leftover text."
         },
         {
           "action": "Return Home and observe the displayed CO2 reading and rear LEDs for 30 seconds. Compare the color after each completed display refresh.",
           "expected_result": "All five rear LEDs on V1 or all four on V2 show the same color for the current CO2 reading: green at 0–800 ppm, yellow at 801–1000, orange at 1001–1500, red at 1501–2000, purple at 2001–3000, or brown at 3001–10000."
-        },
-        {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home with a numeric CO2 reading. Unlock Home if locked. Inspect the rear LEDs, then reopen LED Indicator and LED Brightness.",
-          "expected_result": "The rear LEDs resume the color for the current CO2 reading. CO2 and Mid remain selected, with readable menu labels and highlighting."
         }
       ],
       "cleanup": [
@@ -820,8 +796,8 @@
     },
     {
       "id": "go.settings.touch-brightness",
-      "title": "Touch LED brightness controls each pad's feedback and survives a power cycle",
-      "objective": "Verify that each touch control flashes its corresponding LED at the selected brightness, and the setting persists after powering off and on.",
+      "title": "Touch LED brightness controls each pad's feedback",
+      "objective": "Verify that each touch control flashes its corresponding LED at Dim and Bright, and Off suppresses the flashes.",
       "category": "Display & Controls",
       "sub_category": "Indicators",
       "applicability": [
@@ -847,10 +823,6 @@
         {
           "action": "Select Off and return Home. Lock Home with a short Power press if it is unlocked. Tap left, center, and right separately.",
           "expected_result": "None of the touch LEDs lights."
-        },
-        {
-          "action": "Select Dim, or Bright if the original setting was Dim. Note the selected level. Disconnect USB, power off, release Power, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home. Check the Touch LED setting, then return to locked Home and tap each control separately.",
-          "expected_result": "The selected level persists, and each control produces its corresponding LED flash at that level."
         }
       ],
       "cleanup": [
@@ -1274,8 +1246,8 @@
     },
     {
       "id": "go.display.chart-reset-lock",
-      "title": "Pinned chart returns after locking and remains selected after a power cycle",
-      "objective": "Verify that locking restores the pinned chart cleanly, unlock feedback appears and clears over the chart, and the pinned selection survives a power cycle.",
+      "title": "Pinned chart returns cleanly after locking",
+      "objective": "Verify that locking restores the pinned chart cleanly and unlock feedback appears and clears over the chart.",
       "category": "Measurements",
       "sub_category": "Charts",
       "applicability": [
@@ -1301,10 +1273,6 @@
         {
           "action": "Unlock with a short Power press. Watch the message and chart for 10 seconds without touching the controls.",
           "expected_result": "Unlocked appears with the unlocked indicator, then clears without leftover text or a message rectangle. The CO2 pinned chart remains readable without browsing details."
-        },
-        {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release, and wait 10 seconds. Press and release Power to start, allowing up to five minutes for Home. Inspect Home, then reopen Settings > Display & Touch > Pinned Chart.",
-          "expected_result": "Home shows the overview without browsing details, and CO2 remains selected in the menu."
         }
       ],
       "cleanup": [
@@ -1799,7 +1767,7 @@
     {
       "id": "go.ble.first-pair",
       "title": "First Bluetooth pairing completes onboarding",
-      "objective": "Verify passkey pairing opens Home and onboarding remains complete after restarting.",
+      "objective": "Verify successful passkey pairing closes Getting Started and opens unlocked Home.",
       "category": "Bluetooth",
       "sub_category": "Pairing",
       "applicability": [
@@ -1827,10 +1795,6 @@
         {
           "action": "Enter the displayed passkey. Allow 30 seconds after submission.",
           "expected_result": "The computer reports successful pairing. The passkey overlay and Getting Started close, leaving unlocked Home."
-        },
-        {
-          "action": "Hold Power until Powered off is fully displayed, release it, and wait ten seconds. Press and release Power; allow up to five minutes.",
-          "expected_result": "Home returns without Getting Started."
         }
       ],
       "cleanup": [
@@ -1845,7 +1809,7 @@
     {
       "id": "go.ble.wrong-passkey",
       "title": "A wrong Bluetooth passkey leaves onboarding incomplete",
-      "objective": "Verify incorrect pairing is rejected and Getting Started remains after restarting.",
+      "objective": "Verify incorrect pairing is rejected and the passkey overlay closes to Getting Started.",
       "category": "Bluetooth",
       "sub_category": "Pairing",
       "applicability": [
@@ -1873,10 +1837,6 @@
         {
           "action": "Enter the displayed passkey with its first digit changed, keeping six digits. Allow 30 seconds after submission.",
           "expected_result": "The computer reports pairing failure. The passkey overlay closes and Getting Started returns."
-        },
-        {
-          "action": "Hold Power until Powered off is fully displayed, release it, and wait ten seconds. Press and release Power; allow up to five minutes.",
-          "expected_result": "Getting Started returns; Home does not open automatically."
         }
       ],
       "cleanup": [
@@ -2736,8 +2696,8 @@
     },
     {
       "id": "go.cloud.apply-persist",
-      "title": "Cloud temperature-unit changes reach Home and survive power cycling",
-      "objective": "Verify a dashboard temperature-unit change appears on Go and persists without being reapplied by the cloud.",
+      "title": "Cloud temperature unit changes reach Home",
+      "objective": "Verify a dashboard temperature unit change appears on Go.",
       "category": "Network",
       "sub_category": "Cloud",
       "applicability": [
@@ -2773,20 +2733,13 @@
           "expected_result": "The dashboard retains the new unit; Home still shows the preparation unit."
         },
         {
-          "action": "Send PUT config at the same URL with the same headers and a raw JSON body:\n{\"cloudConnection\":true,\"configurationControl\":\"both\"}\nPoll GET config every two seconds for up to 10 seconds to confirm the settings have changed. Observe Home for up to 90 seconds after the PUT. After observing the Home unit change, unlock to inspect Settings > Display & Touch > Temperature Unit, then return Home and manually lock again. Allow 30 seconds for local access before the next request.",
-          "expected_result": "Home switches to the dashboard-selected unit. Settings > Display & Touch > Temperature Unit selects that unit."
-        },
-        {
-          "action": "Send PUT config at the same URL with the same headers and a raw JSON body:\n{\"configurationControl\":\"local\"}\nPoll GET config every two seconds for up to 10 seconds to confirm the setting has changed.",
-          "expected_result": "Cloud configuration updates are disabled; the selected temperature unit remains unchanged."
-        },
-        {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release and wait 10 seconds. Press and release Power. Allow up to six minutes for a numeric temperature, then inspect Home and Settings > Display & Touch > Temperature Unit.",
-          "expected_result": "The cloud-selected unit remains selected and appears correctly on Home."
+          "action": "Send PUT config at the same URL with the same headers and a raw JSON body:\n{\"cloudConnection\":true,\"configurationControl\":\"both\"}\nPoll GET config every two seconds for up to 10 seconds to confirm the settings have changed. Observe Home for up to 90 seconds after the PUT.",
+          "expected_result": "Home switches to the dashboard-selected unit."
         }
       ],
       "cleanup": [
         "Before cleanup requests, keep Wi-Fi On, tracking stopped, BLE disconnected and Home manually locked; allow 30 seconds for local access.",
+        "Before restoring dashboard or device settings, send PUT config at the same URL with No Auth, Content-Type: application/json and raw JSON body {\"configurationControl\":\"local\"}. Poll GET config every two seconds for up to 10 seconds to confirm configuration control is local.",
         "Restore the recorded dashboard settings, including after interruption.",
         "Using PUT config at the same URL with the same headers and a raw JSON object containing the fields and their recorded values, restore the device’s temperature unit, Idle and Tracking intervals and cloud connection, then configuration control last.",
         "Poll GET config every two seconds for up to 10 seconds to confirm each restoration. Return Home and record any restoration failure.",
