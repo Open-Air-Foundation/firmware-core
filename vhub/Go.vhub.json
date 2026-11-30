@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "cf8a984",
+  "rev": "96ef5a6",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -216,11 +216,11 @@
       ],
       "steps": [
         {
-          "action": "Record Main Menu > Wi-Fi. Stop tracking if active and select Wi-Fi On. Allow 30 seconds for connection.",
+          "action": "Record Main Menu > Wi-Fi > Wi-Fi. Stop tracking if active and select Wi-Fi On. Allow 30 seconds for connection.",
           "expected_result": "The original Wi-Fi choice is recorded and connected Wi-Fi is visible, keeping Go awake when locked."
         },
         {
-          "action": "Stop tracking if active. Record Settings > Display & Touch > Auto Lock, then set it to Off.",
+          "action": "Stop tracking if active. Record Settings > Operations > Auto Lock, then set it to Off.",
           "expected_result": "The original Auto Lock setting is recorded."
         },
         {
@@ -261,7 +261,7 @@
       "setup": [],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Display & Touch > Auto Lock, set it to Off, and return Home unlocked.",
+          "action": "Stop tracking if active. Record Settings > Operations > Auto Lock, set it to Off, and return Home unlocked.",
           "expected_result": "The original Auto Lock setting is recorded and Home is unlocked."
         },
         {
@@ -304,7 +304,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Display & Touch > Auto Lock and set it to Off. Connect USB, return Home unlocked and watch for the charging bolt for up to 20 seconds.",
+          "action": "Stop tracking if active. Record Settings > Operations > Auto Lock and set it to Off. Connect USB, return Home unlocked and watch for the charging bolt for up to 20 seconds.",
           "expected_result": "The original Auto Lock setting is recorded. Home is unlocked with the charging bolt visible."
         },
         {
@@ -512,7 +512,7 @@
       ],
       "steps": [
         {
-          "action": "Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "action": "Record Settings > Operations > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
           "expected_result": "The original Auto Lock choice is recorded."
         },
         {
@@ -689,7 +689,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Open Settings > Display & Touch > Auto Lock and record the current choice.",
+          "action": "Stop tracking if active. Open Settings > Operations > Auto Lock and record the current choice.",
           "expected_result": "The original Auto Lock setting is recorded."
         },
         {
@@ -782,7 +782,7 @@
       ],
       "steps": [
         {
-          "action": "Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "action": "Record Settings > Operations > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
           "expected_result": "The original Auto Lock choice is recorded."
         },
         {
@@ -832,7 +832,7 @@
       ],
       "steps": [
         {
-          "action": "Record Main Menu > Wi-Fi. Stop tracking if active and select Wi-Fi On. Allow 30 seconds for connection.",
+          "action": "Record Main Menu > Wi-Fi > Wi-Fi. Stop tracking if active and select Wi-Fi On. Allow 30 seconds for connection.",
           "expected_result": "The original Wi-Fi choice is recorded and connected Wi-Fi is visible, keeping Go awake when locked."
         },
         {
@@ -961,7 +961,7 @@
       ],
       "steps": [
         {
-          "action": "Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "action": "Record Settings > Operations > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
           "expected_result": "The original Auto Lock choice is recorded."
         },
         {
@@ -1003,7 +1003,7 @@
       ],
       "steps": [
         {
-          "action": "Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "action": "Record Settings > Operations > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
           "expected_result": "The original Auto Lock choice is recorded."
         },
         {
@@ -1246,7 +1246,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations.",
           "expected_result": "Both original settings are recorded."
         },
         {
@@ -1286,7 +1286,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock and Pinned Chart under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations and Pinned Chart under Settings > Display & Touch.",
           "expected_result": "All three original settings are recorded."
         },
         {
@@ -1364,7 +1364,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock and Temperature Unit under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations and Temperature Unit under Settings > Display & Touch.",
           "expected_result": "All three original settings are recorded."
         },
         {
@@ -1404,7 +1404,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock and Pinned Chart under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations and Pinned Chart under Settings > Display & Touch.",
           "expected_result": "All three original settings are recorded."
         },
         {
@@ -1454,7 +1454,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Read the serial from Settings > About Device. Record Home Assistant under Settings > Operations, then select On. Return Home and allow up to 30 seconds for connection. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Read the serial from Settings > About Device. Record Home Assistant under Main Menu > Wi-Fi, then select On. Return Home and allow up to 30 seconds for connection. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
           "expected_result": "Home shows the connected Wi-Fi icon and the serial is recorded. Home Assistant is enabled."
         },
         {
@@ -1488,7 +1488,7 @@
         "Before cleanup requests, keep Wi-Fi On, tracking stopped, BLE disconnected and Home manually locked; allow 30 seconds for local access.",
         "Including after interruption, use PUT at the same URL with No Auth and Content-Type: application/json to restore the saved temperature and humidity correction entries and idleInterval. Include only temperature and humidity inside corrections; leave pm25 out of the request.",
         "Restore configurationControl last using its saved value. Poll GET config every two seconds for up to 10 seconds to confirm each restoration. Restore only values captured before mutation; record any missing baseline or restoration failure. Return Home.",
-        "After API cleanup, restore the recorded Home Assistant setting under Settings > Operations, including after interruption; record any restoration failure.",
+        "After API cleanup, restore the recorded Home Assistant setting under Main Menu > Wi-Fi, including after interruption; record any restoration failure.",
         "After API and Home Assistant restoration, restore the recorded Wi-Fi choice, including after interruption; record any failure."
       ],
       "references": [
@@ -1516,7 +1516,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Record Settings > Operations > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
           "expected_result": "The original Auto Lock choice is recorded. The original Wi-Fi choice is recorded and Home shows connected Wi-Fi."
         },
         {
@@ -1566,7 +1566,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Buzzer under Settings > Operations, and Auto Lock under Settings > Display & Touch. Connect USB and open the AirGradient logging tool.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Buzzer under Settings > Operations, and Auto Lock under Settings > Operations. Connect USB and open the AirGradient logging tool.",
           "expected_result": "All three original settings are recorded and device logs are visible. The original Wi-Fi choice is recorded and Home shows connected Wi-Fi."
         },
         {
@@ -1616,7 +1616,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Display & Touch. Connect USB and open the AirGradient logging tool.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations. Connect USB and open the AirGradient logging tool.",
           "expected_result": "Both original settings are recorded and device logs are visible. The original Wi-Fi choice is recorded and Home shows connected Wi-Fi."
         },
         {
@@ -1896,7 +1896,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Auto Lock under Settings > Display & Touch and set it to Off. Read the serial from About Device, then return Home unlocked.",
+          "action": "Stop tracking if active. Record Auto Lock under Settings > Operations and set it to Off. Read the serial from About Device, then return Home unlocked.",
           "expected_result": "The serial and original Auto Lock choice are recorded."
         },
         {
@@ -2013,7 +2013,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations.",
           "expected_result": "The original settings are recorded."
         },
         {
@@ -2149,7 +2149,7 @@
       ],
       "steps": [
         {
-          "action": "Record Main Menu > Wi-Fi; Idle int., Tracking int., GPS, Buzzer and Auto Lock under Settings > Operations; and LED Brightness under Settings > Display & Touch. Set Wi-Fi Off, Idle Interval to 5 minutes, Tracking Interval to 10 seconds, GPS On When Tracking, Buzzer On, Auto Lock Off and LED Brightness Mid. Disconnect USB and all BLE clients.",
+          "action": "Record Main Menu > Wi-Fi > Wi-Fi; Idle int., Tracking int., GPS, Buzzer and Auto Lock under Settings > Operations; and LED Brightness under Settings > Display & Touch. Set Wi-Fi Off, Idle Interval to 5 minutes, Tracking Interval to 10 seconds, GPS On When Tracking, Buzzer On, Auto Lock Off and LED Brightness Mid. Disconnect USB and all BLE clients.",
           "expected_result": "The original settings are recorded and tracking is stopped."
         },
         {
@@ -2198,15 +2198,15 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select On. Read the serial from About Device and identify Go in the router client list. Return Home and allow 30 seconds for connection.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select On. Read the serial from About Device and identify Go in the router client list. Return Home and allow 30 seconds for connection.",
           "expected_result": "The original preference is recorded. Go appears associated with the router and Home shows connected Wi-Fi."
         },
         {
-          "action": "Select Main Menu > Wi-Fi > Off. Return Home and inspect the display and router association list for up to 30 seconds.",
+          "action": "Select Main Menu > Wi-Fi > Wi-Fi > Off. Return Home and inspect the display and router association list for up to 30 seconds.",
           "expected_result": "The Wi-Fi icon disappears cleanly and Go disconnects from the router without restarting. Main Menu still offers Start Tracking."
         },
         {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release and wait ten seconds. Press and release Power. Allow five minutes for Home, then inspect Main Menu > Wi-Fi.",
+          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release and wait ten seconds. Press and release Power. Allow five minutes for Home, then inspect Main Menu > Wi-Fi > Wi-Fi.",
           "expected_result": "Wi-Fi remains Off; no connection or setup is started."
         },
         {
@@ -2245,7 +2245,7 @@
           "expected_result": "Getting Started appears."
         },
         {
-          "action": "Hold Menu for one second to complete onboarding. Read and record the serial from Settings > About Device. Select Main Menu > Wi-Fi > On, then select Use portal and confirm Yes.",
+          "action": "Hold Menu for one second to complete onboarding. Read and record the serial from Settings > About Device. Select Main Menu > Wi-Fi > Wi-Fi > On, then select Use portal and confirm Yes.",
           "expected_result": "The serial is recorded, and Go displays the setup network name and password."
         },
         {
@@ -2257,7 +2257,7 @@
           "expected_result": "Connected! shows an IP address, then Home returns unlocked without Getting Ready or a restart. Setup closes cleanly."
         },
         {
-          "action": "Set Settings > Operations > Home Assistant to On. Disconnect all BLE clients and manually lock Home with Power. Allow 30 seconds for local access.",
+          "action": "Set Main Menu > Wi-Fi > Home Assistant to On. Disconnect all BLE clients and manually lock Home with Power. Allow 30 seconds for local access.",
           "expected_result": "The locked Home screen is readable with connected Wi-Fi."
         },
         {
@@ -2269,7 +2269,7 @@
           "expected_result": "HTTP 200 is returned, and serialNumber matches Go."
         },
         {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release and wait ten seconds. Press and release Power. Allow up to five minutes for Home. Check Main Menu > Wi-Fi, then disconnect BLE clients and manually lock Home; allow 30 seconds for local access. Refresh the router client list.",
+          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release and wait ten seconds. Press and release Power. Allow up to five minutes for Home. Check Main Menu > Wi-Fi > Wi-Fi, then disconnect BLE clients and manually lock Home; allow 30 seconds for local access. Refresh the router client list.",
           "expected_result": "Wi-Fi remains On. Go reconnects without requesting credentials and appears on the router; its DHCP address may change."
         },
         {
@@ -2278,7 +2278,7 @@
         }
       ],
       "cleanup": [
-        "After completion or interruption, cancel any open setup, then set Main Menu > Wi-Fi to Off and return Home. Factory-reset data is intentionally not restored."
+        "After completion or interruption, cancel any open setup, then set Main Menu > Wi-Fi > Wi-Fi to Off and return Home. Factory-reset data is intentionally not restored."
       ],
       "references": [
         "products/go/docs/wifi_service.md",
@@ -2310,7 +2310,7 @@
           "expected_result": "Getting Started appears."
         },
         {
-          "action": "Hold Menu for one second to complete onboarding. Select Main Menu > Wi-Fi > On. Select Use portal and confirm Yes.",
+          "action": "Hold Menu for one second to complete onboarding. Select Main Menu > Wi-Fi > Wi-Fi > On. Select Use portal and confirm Yes.",
           "expected_result": "Go displays the setup network name and password."
         },
         {
@@ -2322,7 +2322,7 @@
           "expected_result": "Connected! shows the configured static IP, then Home returns unlocked without Getting Ready or a restart. Setup closes cleanly."
         },
         {
-          "action": "Set Settings > Operations > Home Assistant to On. Disconnect all BLE clients and manually lock Home with Power. Allow 30 seconds for local access.",
+          "action": "Set Main Menu > Wi-Fi > Home Assistant to On. Disconnect all BLE clients and manually lock Home with Power. Allow 30 seconds for local access.",
           "expected_result": "The locked Home screen is readable with connected Wi-Fi."
         },
         {
@@ -2335,7 +2335,7 @@
         }
       ],
       "cleanup": [
-        "After completion or interruption, cancel any open setup, then set Main Menu > Wi-Fi to Off and return Home. Factory-reset data is intentionally not restored."
+        "After completion or interruption, cancel any open setup, then set Main Menu > Wi-Fi > Wi-Fi to Off and return Home. Factory-reset data is intentionally not restored."
       ],
       "references": [
         "products/go/docs/wifi_service.md",
@@ -2369,7 +2369,7 @@
           "expected_result": "The authenticated link is open and the provisioning characteristics are available on the same connection."
         },
         {
-          "action": "Keep nRF Connect connected. Set Main Menu > Wi-Fi to Off, then On. Observe Go for up to 30 seconds, then read Serial Number String again without reconnecting.",
+          "action": "Keep nRF Connect connected. Set Main Menu > Wi-Fi > Wi-Fi to Off, then On. Observe Go for up to 30 seconds, then read Serial Number String again without reconnecting.",
           "expected_result": "Go attempts the saved network immediately and returns Home connected to A. BLE remains connected and the serial read succeeds; no second pairing is required."
         },
         {
@@ -2411,7 +2411,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Record Home Assistant under Settings > Operations and the serial from Settings > About Device. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Record Home Assistant under Main Menu > Wi-Fi and the serial from Settings > About Device. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
           "expected_result": "The original setting and serial are recorded."
         },
         {
@@ -2432,7 +2432,7 @@
       ],
       "cleanup": [
         "Before cleanup requests, keep Wi-Fi On, tracking stopped, BLE disconnected and Home manually locked; allow 30 seconds for local access.",
-        "Restore the recorded Home Assistant setting under Settings > Operations, including after interruption. Return Home and record any restoration failure.",
+        "Restore the recorded Home Assistant setting under Main Menu > Wi-Fi, including after interruption. Return Home and record any restoration failure.",
         "After API and Home Assistant restoration, restore the recorded Wi-Fi choice, including after interruption; record any failure."
       ],
       "references": [
@@ -2458,7 +2458,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, Settings > Operations > Idle int. and Home Assistant. Set Wi-Fi Off followed by On, Idle Interval to 5 minutes and Home Assistant On. Read the serial from About Device. Disconnect BLE clients, return Home and manually lock with Power. Allow 30 seconds for connection and local access.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, Main Menu > Wi-Fi > Home Assistant and Idle int. under Settings > Operations. Set Wi-Fi Off followed by On, Idle Interval to 5 minutes and Home Assistant On. Read the serial from About Device. Disconnect BLE clients, return Home and manually lock with Power. Allow 30 seconds for connection and local access.",
           "expected_result": "Original settings and serial are recorded. Home shows connected Wi-Fi."
         },
         {
@@ -2500,7 +2500,7 @@
       ],
       "steps": [
         {
-          "action": "Record Main Menu > Wi-Fi and Settings > Operations > Idle int. Stop tracking if active, set Wi-Fi Off followed by On and Idle Interval to 5 minutes. Return Home and allow 30 seconds for connection.",
+          "action": "Record Main Menu > Wi-Fi > Wi-Fi and Settings > Operations > Idle int. Stop tracking if active, set Wi-Fi Off followed by On and Idle Interval to 5 minutes. Return Home and allow 30 seconds for connection.",
           "expected_result": "The original choices are recorded and Home shows connected Wi-Fi."
         },
         {
@@ -2545,7 +2545,7 @@
           "expected_result": "Getting Started appears."
         },
         {
-          "action": "Hold Menu for one second to complete onboarding. Read the serial from Settings > About Device to identify Go in the routers’ connected-device lists. Select Main Menu > Wi-Fi > On, then Use portal and confirm Yes.",
+          "action": "Hold Menu for one second to complete onboarding. Read the serial from Settings > About Device to identify Go in the routers’ connected-device lists. Select Main Menu > Wi-Fi > Wi-Fi > On, then Use portal and confirm Yes.",
           "expected_result": "Go displays the setup network name and password."
         },
         {
@@ -2553,7 +2553,7 @@
           "expected_result": "Connected! shows an IP address, then Home returns unlocked with connected Wi-Fi, without a startup screen or restart."
         },
         {
-          "action": "Set Main Menu > Wi-Fi to Off. Switch A off and B on. Once B is available, set Wi-Fi to On and observe for up to 90 seconds. Do not factory-reset Go.",
+          "action": "Set Main Menu > Wi-Fi > Wi-Fi to Off. Switch A off and B on. Once B is available, set Wi-Fi to On and observe for up to 90 seconds. Do not factory-reset Go.",
           "expected_result": "The saved connection to A fails and app setup opens with readable instructions."
         },
         {
@@ -2561,7 +2561,7 @@
           "expected_result": "Connected! shows an IP address, then Home returns unlocked with connected Wi-Fi, without a startup screen or restart."
         },
         {
-          "action": "Set Main Menu > Wi-Fi to Off. Switch A on and B off. Once A is available, set Wi-Fi to On and allow 30 seconds for connection. Connect the computer to A and inspect router A’s connected-device list. Disconnect BLE clients and manually lock Home.",
+          "action": "Set Main Menu > Wi-Fi > Wi-Fi to Off. Switch A on and B off. Once A is available, set Wi-Fi to On and allow 30 seconds for connection. Connect the computer to A and inspect router A’s connected-device list. Disconnect BLE clients and manually lock Home.",
           "expected_result": "Go reconnects to A without entering credentials. Router A lists Go as connected and Home shows connected Wi-Fi."
         },
         {
@@ -2571,7 +2571,7 @@
       ],
       "cleanup": [
         "Switch both access points back on, including after interruption.",
-        "Set Main Menu > Wi-Fi to Off and return Home, including after interruption. Record any recovery failure. Factory-reset data is intentionally not restored."
+        "Set Main Menu > Wi-Fi > Wi-Fi to Off and return Home, including after interruption. Record any recovery failure. Factory-reset data is intentionally not restored."
       ],
       "references": [
         "products/go/docs/wifi_service.md"
@@ -2595,7 +2595,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, Home Assistant under Settings > Operations (after enabling Wi-Fi if hidden), and Auto Lock under Display & Touch. Set Wi-Fi and Home Assistant On and Auto Lock Off. Record the serial from About Device. Disconnect BLE clients and manually lock Home. Allow 30 seconds for network services. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout, replacing <serial> with the recorded serial.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, Home Assistant under Main Menu > Wi-Fi, and Auto Lock under Settings > Operations. Set Wi-Fi and Home Assistant On and Auto Lock Off. Record the serial from About Device. Disconnect BLE clients and manually lock Home. Allow 30 seconds for network services. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout, replacing <serial> with the recorded serial.",
           "expected_result": "HTTP 200 identifies this Go; the router shows it connected."
         },
         {
@@ -2642,7 +2642,7 @@
       ],
       "steps": [
         {
-          "action": "Record Main Menu > Wi-Fi, plus GPS and Auto Lock under Settings > Operations. Set Wi-Fi Off followed by On, GPS Always Off and Auto Lock Off. Read the serial from About Device. Return Home and allow 30 seconds for connection.",
+          "action": "Record Main Menu > Wi-Fi > Wi-Fi, plus GPS and Auto Lock under Settings > Operations. Set Wi-Fi Off followed by On, GPS Always Off and Auto Lock Off. Read the serial from About Device. Return Home and allow 30 seconds for connection.",
           "expected_result": "The original settings are recorded and the router shows Go associated."
         },
         {
@@ -2689,7 +2689,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Read the full serial from Settings > About Device and open the matching unit in AirGradient Dashboard. Record Home Assistant under Settings > Operations, then select On and return Home. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Read the full serial from Settings > About Device and open the matching unit in AirGradient Dashboard. Record Home Assistant under Main Menu > Wi-Fi, then select On and return Home. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
           "expected_result": "Go connects to Wi-Fi, and the device and dashboard serials match. Home Assistant is enabled."
         },
         {
@@ -2716,7 +2716,7 @@
         "Before cleanup requests, keep Wi-Fi On, tracking stopped, BLE disconnected and Home manually locked; allow 30 seconds for local access.",
         "Using PUT at the same URL with No Auth, Content-Type: application/json and a raw JSON object containing the fields and their recorded values, restore idleInterval and cloudConnection, then restore configurationControl last.",
         "Poll GET config every two seconds for up to 10 seconds to confirm each restoration, including after interruption. Return Home and record any restoration failure.",
-        "After API cleanup, restore the recorded Home Assistant setting under Settings > Operations, including after interruption; record any restoration failure.",
+        "After API cleanup, restore the recorded Home Assistant setting under Main Menu > Wi-Fi, including after interruption; record any restoration failure.",
         "After API and Home Assistant restoration, restore the recorded Wi-Fi choice, including after interruption; record any failure."
       ],
       "references": [
@@ -2743,7 +2743,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi, then select Off followed by On. Read the serial from Settings > About Device and open the matching dashboard unit. Record its temperature unit and measurement interval. Record Home Assistant under Settings > Operations, then select On and return Home. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi, then select Off followed by On. Read the serial from Settings > About Device and open the matching dashboard unit. Record its temperature unit and measurement interval. Record Home Assistant under Main Menu > Wi-Fi, then select On and return Home. Disconnect BLE clients and manually lock Home with Power. Allow 30 seconds for network services to become available.",
           "expected_result": "Go connects to Wi-Fi, the serials match, and both dashboard settings are recorded. Home Assistant is enabled."
         },
         {
@@ -2780,7 +2780,7 @@
         "Restore the recorded dashboard settings, including after interruption.",
         "Using PUT config at the same URL with the same headers and a raw JSON object containing the fields and their recorded values, restore the device’s temperature unit, Idle and Tracking intervals and cloud connection, then configuration control last.",
         "Poll GET config every two seconds for up to 10 seconds to confirm each restoration. Return Home and record any restoration failure.",
-        "After API cleanup, restore the recorded Home Assistant setting under Settings > Operations, including after interruption; record any restoration failure.",
+        "After API cleanup, restore the recorded Home Assistant setting under Main Menu > Wi-Fi, including after interruption; record any restoration failure.",
         "After API and Home Assistant restoration, restore the recorded Wi-Fi choice, including after interruption; record any failure."
       ],
       "references": [
@@ -2859,7 +2859,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi and select Off. Disconnect every BLE client.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi and select Off. Disconnect every BLE client.",
           "expected_result": "Wi-Fi is Off, tracking is stopped and no Bluetooth client is connected."
         },
         {
@@ -2899,11 +2899,11 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi and select Off. Disconnect every BLE client.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi and select Off. Disconnect every BLE client.",
           "expected_result": "Wi-Fi is Off, tracking is stopped and no Bluetooth client is connected."
         },
         {
-          "action": "Disconnect USB. Record Settings > Operations > Idle int. and Settings > Display & Touch > Auto Lock. Set the interval to 5 minutes and Auto Lock to Off. Return Home and allow up to six minutes for numeric PM2.5 and CO2 readings. Save a Home photo.",
+          "action": "Disconnect USB. Record Settings > Operations > Idle int. and Settings > Operations > Auto Lock. Set the interval to 5 minutes and Auto Lock to Off. Return Home and allow up to six minutes for numeric PM2.5 and CO2 readings. Save a Home photo.",
           "expected_result": "Home shows readings to compare after waking."
         },
         {
@@ -3057,7 +3057,7 @@
       ],
       "steps": [
         {
-          "action": "Record Settings > Display & Touch > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
+          "action": "Record Settings > Operations > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
           "expected_result": "The original Auto Lock choice is recorded."
         },
         {
@@ -3158,11 +3158,11 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi. Record the serial and installed version from Settings > About Device, and Temperature Unit from Settings > Display & Touch. Open the matching device in AirGradient Dashboard and record its firmware assignment.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi. Record the serial and installed version from Settings > About Device, and Temperature Unit from Settings > Display & Touch. Open the matching device in AirGradient Dashboard and record its firmware assignment.",
           "expected_result": "The device and dashboard serials match."
         },
         {
-          "action": "Assign the installed version in the dashboard during preparation. Connect USB and keep it connected through the update. Select Main Menu > Wi-Fi > On and allow up to 30 seconds for connection. If Home Assistant appears under Settings > Operations, record its selection and select On. Return Home. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access.",
+          "action": "Assign the installed version in the dashboard during preparation. Connect USB and keep it connected through the update. Select Main Menu > Wi-Fi > Wi-Fi > On and allow up to 30 seconds for connection. Record Main Menu > Wi-Fi > Home Assistant, then select On. Return Home. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access.",
           "expected_result": "Home shows connected Wi-Fi and a charging bolt or external-power plug icon."
         },
         {
@@ -3178,7 +3178,7 @@
           "expected_result": "Cloud connection is enabled, the interval is 10 seconds and configuration control remains local."
         },
         {
-          "action": "Set Main Menu > Wi-Fi to Off. Assign the approved newer version to Go in the dashboard, then select Main Menu > Wi-Fi > On, disconnect BLE clients and manually lock Home. Observe the update and restart, allowing up to 65 minutes.",
+          "action": "Set Main Menu > Wi-Fi > Wi-Fi to Off. Assign the approved newer version to Go in the dashboard, then select Main Menu > Wi-Fi > Wi-Fi > On, disconnect BLE clients and manually lock Home. Observe the update and restart, allowing up to 65 minutes.",
           "expected_result": "Updating firmware appears, followed by Restarting and Home. No Update failed message or repeated restart occurs."
         },
         {
@@ -3192,8 +3192,8 @@
       "cleanup": [
         "After the update finishes or fails, keep the installed version assigned during restoration. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access before API restoration.",
         "Restore the recorded Idle Interval, then cloud connection, then configuration control using PUT config. Poll GET config every two seconds for up to 10 seconds to confirm each restoration.",
-        "After API cleanup, restore Home Assistant if its selection was recorded and the option is available. Otherwise record any unrestored selection, including after interruption.",
-        "Set Main Menu > Wi-Fi to Off, restore the original dashboard assignment, then restore the recorded Wi-Fi preference and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware."
+        "After API cleanup, restore the recorded Home Assistant setting under Main Menu > Wi-Fi, including after interruption; record any restoration failure.",
+        "Set Main Menu > Wi-Fi > Wi-Fi to Off, restore the original dashboard assignment, then restore the recorded Wi-Fi preference and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware."
       ],
       "references": [
         "products/go/docs/ota_service.md",
@@ -3225,11 +3225,11 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Main Menu > Wi-Fi. Record the serial and installed version from Settings > About Device, and Temperature Unit from Settings > Display & Touch. Open the matching device in AirGradient Dashboard and record its firmware assignment.",
+          "action": "Stop tracking if active. Record Main Menu > Wi-Fi > Wi-Fi. Record the serial and installed version from Settings > About Device, and Temperature Unit from Settings > Display & Touch. Open the matching device in AirGradient Dashboard and record its firmware assignment.",
           "expected_result": "The device and dashboard serials match."
         },
         {
-          "action": "Assign the installed version in the dashboard during preparation. Connect USB and keep it connected through the update. Select Main Menu > Wi-Fi > On and allow up to 30 seconds for connection. If Home Assistant appears under Settings > Operations, record its selection and select On. Return Home. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access.",
+          "action": "Assign the installed version in the dashboard during preparation. Connect USB and keep it connected through the update. Select Main Menu > Wi-Fi > Wi-Fi > On and allow up to 30 seconds for connection. Record Main Menu > Wi-Fi > Home Assistant, then select On. Return Home. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access.",
           "expected_result": "Home shows connected Wi-Fi and a charging bolt or external-power plug icon."
         },
         {
@@ -3245,7 +3245,7 @@
           "expected_result": "Cloud connection is enabled, the interval is 10 seconds and configuration control remains local."
         },
         {
-          "action": "Set Main Menu > Wi-Fi to Off. Assign the approved older version to Go in the dashboard, then select Main Menu > Wi-Fi > On, disconnect BLE clients and manually lock Home. Observe the update and restart, allowing up to 65 minutes.",
+          "action": "Set Main Menu > Wi-Fi > Wi-Fi to Off. Assign the approved older version to Go in the dashboard, then select Main Menu > Wi-Fi > Wi-Fi > On, disconnect BLE clients and manually lock Home. Observe the update and restart, allowing up to 65 minutes.",
           "expected_result": "Updating firmware appears, followed by Restarting and Home. No Update failed message or repeated restart occurs."
         },
         {
@@ -3259,8 +3259,8 @@
       "cleanup": [
         "After the update finishes or fails, keep the installed version assigned during restoration. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access before API restoration.",
         "Restore the recorded Idle Interval, then cloud connection, then configuration control using PUT config. Poll GET config every two seconds for up to 10 seconds to confirm each restoration.",
-        "After API cleanup, restore Home Assistant if its selection was recorded and the option is available. Otherwise record any unrestored selection, including after interruption.",
-        "Set Main Menu > Wi-Fi to Off, restore the original dashboard assignment, then restore the recorded Wi-Fi preference and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware."
+        "After API cleanup, restore the recorded Home Assistant setting under Main Menu > Wi-Fi, including after interruption; record any restoration failure.",
+        "Set Main Menu > Wi-Fi > Wi-Fi to Off, restore the original dashboard assignment, then restore the recorded Wi-Fi preference and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware."
       ],
       "references": [
         "products/go/docs/ota_service.md",
