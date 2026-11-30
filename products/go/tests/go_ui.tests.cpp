@@ -123,14 +123,16 @@ static void check_rows(UIManager &ui, std::initializer_list<const char *> expect
 TEST_CASE("UIManager: agreed menu hierarchy", "[UIManager][nav][redesign]") {
   UIManager ui(DEFAULT_UI_CONFIG);
   press(ui, InputSource::TouchEnter);
-  check_rows(ui, {"Exit Menu", "Start Tracking", "Wi-Fi", "Settings"});
+  check_rows(ui, {"Exit Menu", "Start Tracking", "Settings"});
+  open_row(ui, "Settings");
+  check_rows(ui, {"Exit", "Back", "Operations", "Wi-Fi", "Display & Touch", "Setup Guide",
+                  "About Device", "Hardware Test", "Clear Data"});
+  CHECK(ui.build_values(make_default_ctx()).list.selected_row == 2);
   open_row(ui, "Wi-Fi");
   check_rows(ui, {"Exit", "Back", "Wi-Fi: Off", "Home Assistant: Off"});
   double_press(ui);
-  CHECK(ui.build_values(make_default_ctx()).list.selected_row == 2);
-  open_row(ui, "Settings");
-  check_rows(ui, {"Exit", "Back", "Operations", "Display & Touch", "Hardware Test", "Clear Data",
-                  "Setup Guide", "About Device"});
+  REQUIRE(ui.current_screen() == Screen::Settings);
+  CHECK(ui.build_values(make_default_ctx()).list.selected_row == 3);
   open_row(ui, "Operations");
   auto values = ui.build_values(make_default_ctx());
   check_rows(ui, {"Exit", "Back", "Idle int. 5m", "Tracking int. 10s", "GPS: When tracking",
@@ -433,8 +435,9 @@ TEST_CASE("UIManager: grouped menus wrap and return to their parent",
     uint8_t count;
   };
   const MenuCase cases[] = {
-      {nullptr, Screen::Settings, "Operations", "About Device", 8},
+      {nullptr, Screen::Settings, "Operations", "Clear Data", 9},
       {"Operations", Screen::Operations, "Idle int.", "Log Measurement Off", 9},
+      {"Wi-Fi", Screen::WifiSettings, "Wi-Fi: Off", "Home Assistant: Off", 4},
       {"Display & Touch", Screen::DisplayTouch, "Pinned Chart", "Touch LED: Off", 9},
       {"Hardware Test", Screen::HardwareTest, "Peripheral Test", "Play Melody", 7},
   };
@@ -600,7 +603,7 @@ TEST_CASE("UIManager: tracking start/stop", "[UIManager][tracking]") {
   }
 }
 
-TEST_CASE("UIManager: tracking submenu preserves four main rows and pause navigation",
+TEST_CASE("UIManager: tracking submenu preserves three main rows and pause navigation",
           "[UIManager][tracking][pause]") {
   UIManager ui(DEFAULT_UI_CONFIG);
   auto ctx = make_default_ctx();
@@ -609,7 +612,7 @@ TEST_CASE("UIManager: tracking submenu preserves four main rows and pause naviga
   press(ui, InputSource::TouchEnter);
   press(ui, InputSource::TouchDown);
   auto main = ui.build_values(ctx);
-  CHECK(main.list.row_count == 4);
+  CHECK(main.list.row_count == 3);
   CHECK(std::string(main.list.rows[1].text) == "Tracking");
   press(ui, InputSource::TouchEnter);
   REQUIRE(ui.current_screen() == Screen::TrackingMenu);
@@ -1096,15 +1099,20 @@ TEST_CASE("UIManager: settings choice apply", "[UIManager][settings]") {
     CHECK(v.preferences.use_feet);
   }
 
-  SECTION("Wi-Fi is an independent saved preference") {
-    press(ui, InputSource::TouchEnter);
-    open_row(ui, "Wi-Fi");
-    open_row(ui, "Wi-Fi:");
+  SECTION("Wi-Fi submenu choices preserve independent saved preferences") {
+    const bool enable_wifi = GENERATE(false, true);
+    go_to_group(ui, "Wi-Fi");
+    open_row(ui, enable_wifi ? "Wi-Fi:" : "Home Assistant:");
     const auto result = open_row(ui, "On");
     CHECK(result.action == UIAction::SettingsChanged);
+    REQUIRE(ui.current_screen() == Screen::WifiSettings);
+    const auto values = ui.build_values(make_default_ctx());
+    CHECK(std::string(values.list.rows[values.list.selected_row].text) ==
+          (enable_wifi ? "Wi-Fi: On" : "Home Assistant: On"));
     GoSettings settings;
     ui.apply_to_settings(settings);
-    CHECK(settings.wifi_enabled);
+    CHECK(settings.wifi_enabled == enable_wifi);
+    CHECK(settings.local_server_enabled == !enable_wifi);
   }
 }
 
@@ -2343,7 +2351,7 @@ TEST_CASE("UIManager: TouchEnter gestures (back / exit to home)", "[UIManager][i
     CHECK(ui.current_screen() == Screen::MainMenu);
     auto ctx = make_default_ctx();
     DisplayValues v = ui.build_values(ctx);
-    CHECK(v.list.selected_row == 3); // cursor restored to "Settings"
+    CHECK(v.list.selected_row == 2); // cursor restored to "Settings"
   }
 
   SECTION("Double-press from SettingsChoice goes back to its group") {

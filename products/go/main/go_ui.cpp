@@ -90,17 +90,17 @@ static constexpr uint32_t SECONDS_PER_MINUTE = 60;
 static constexpr uint32_t SECONDS_PER_HOUR = 60 * SECONDS_PER_MINUTE;
 static constexpr uint32_t SECONDS_PER_DAY = 24 * SECONDS_PER_HOUR;
 static constexpr float HDOP_SCIENTIFIC_THRESHOLD = 10000.0f;
-static constexpr uint8_t MENU_WIFI = 2;
-static constexpr uint8_t MENU_SETTINGS = 3;
+static constexpr uint8_t MENU_SETTINGS = 2;
 static constexpr uint8_t SETTINGS_OPERATIONS = 2;
-static constexpr uint8_t SETTINGS_DISPLAY_TOUCH = 3;
-static constexpr uint8_t SETTINGS_HARDWARE_TEST = 4;
-static constexpr uint8_t SETTINGS_CLEAR_DATA = 5;
-static constexpr uint8_t SETTINGS_SETUP_GUIDE = 6;
-static constexpr uint8_t SETTINGS_ABOUT = 7;
-static constexpr uint8_t SETTINGS_TOTAL = 8;        // indices 0..7
+static constexpr uint8_t SETTINGS_WIFI = 3;
+static constexpr uint8_t SETTINGS_DISPLAY_TOUCH = 4;
+static constexpr uint8_t SETTINGS_SETUP_GUIDE = 5;
+static constexpr uint8_t SETTINGS_ABOUT = 6;
+static constexpr uint8_t SETTINGS_HARDWARE_TEST = 7;
+static constexpr uint8_t SETTINGS_CLEAR_DATA = 8;
+static constexpr uint8_t SETTINGS_TOTAL = 9;        // indices 0..8
 static constexpr uint8_t TAG_LIST_TOTAL = 12;       // indices 0..11
-static constexpr uint8_t MAIN_MENU_TOTAL = 4;       // indices 0..3
+static constexpr uint8_t MAIN_MENU_TOTAL = 3;       // indices 0..2
 static constexpr uint8_t CONFIRM_TOTAL = 5;         // indices 0..4
 static constexpr uint8_t ABOUT_SELECTABLE_ROWS = 2; // indices 0..1
 
@@ -793,8 +793,8 @@ void UIManager::navigate_back() {
     _menu_index = MENU_SETTINGS;
     break;
   case Screen::WifiSettings:
-    _screen = Screen::MainMenu;
-    _menu_index = MENU_WIFI;
+    _screen = Screen::Settings;
+    _settings_index = SETTINGS_WIFI;
     break;
   case Screen::Operations:
     _screen = Screen::Settings;
@@ -1255,9 +1255,6 @@ UIActionResult UIManager::dispatch_menu(InputSource source, InputType type) {
         open_settings_choice(SettingId::TrackingDuration);
       }
       break;
-    case MENU_WIFI:
-      open_settings_group(Screen::WifiSettings);
-      break;
     case MENU_SETTINGS:
       open_settings();
       break;
@@ -1291,20 +1288,23 @@ UIActionResult UIManager::dispatch_settings(InputSource source, InputType type) 
     case SETTINGS_OPERATIONS:
       open_settings_group(Screen::Operations);
       break;
+    case SETTINGS_WIFI:
+      open_settings_group(Screen::WifiSettings);
+      break;
     case SETTINGS_DISPLAY_TOUCH:
       open_settings_group(Screen::DisplayTouch);
-      break;
-    case SETTINGS_HARDWARE_TEST:
-      open_hardware_test();
-      break;
-    case SETTINGS_CLEAR_DATA:
-      open_confirm(SettingId::ClearData);
       break;
     case SETTINGS_SETUP_GUIDE:
       show_getting_started(/*from_boot=*/false);
       break;
     case SETTINGS_ABOUT:
       open_about();
+      break;
+    case SETTINGS_HARDWARE_TEST:
+      open_hardware_test();
+      break;
+    case SETTINGS_CLEAR_DATA:
+      open_confirm(SettingId::ClearData);
       break;
     default:
       break;
@@ -1869,7 +1869,6 @@ void UIManager::populate_menu_rows(DisplayValues &v) const {
   copy_row(v, 0, "Exit Menu", false);
   copy_row(v, MENU_TRACKING,
            tracking_session_active(_tracking_state) ? "Tracking" : "Start Tracking", false);
-  copy_row(v, MENU_WIFI, "Wi-Fi", false);
   copy_row(v, MENU_SETTINGS, "Settings", false);
   v.list.row_count = MAIN_MENU_TOTAL;
   v.list.selected_row = _menu_index;
@@ -1879,11 +1878,12 @@ void UIManager::populate_settings_rows(DisplayValues &v) const {
   copy_row(v, 0, "Exit", false);
   copy_row(v, 1, "Back", false);
   copy_row(v, SETTINGS_OPERATIONS, "Operations", false);
+  copy_row(v, SETTINGS_WIFI, "Wi-Fi", false);
   copy_row(v, SETTINGS_DISPLAY_TOUCH, "Display & Touch", false);
-  copy_row(v, SETTINGS_HARDWARE_TEST, "Hardware Test", false);
-  copy_row(v, SETTINGS_CLEAR_DATA, "Clear Data", false);
   copy_row(v, SETTINGS_SETUP_GUIDE, "Setup Guide", false);
   copy_row(v, SETTINGS_ABOUT, "About Device", false);
+  copy_row(v, SETTINGS_HARDWARE_TEST, "Hardware Test", false);
+  copy_row(v, SETTINGS_CLEAR_DATA, "Clear Data", false);
   v.list.row_count = SETTINGS_TOTAL;
   v.list.selected_row = _settings_index;
   v.list.show_separator_after_back = true;
