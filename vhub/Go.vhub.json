@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "34a9795",
+  "rev": "55bc526",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -1635,21 +1635,18 @@
         "V2"
       ],
       "setup": [
-        "No recording or paused tracking session is active.",
+        "A unit in factory state, showing Getting Started after a cold power-on, with all stored data expendable.",
+        "A 2.4 GHz WPA2 network with SSID airgradient, password cleanair and DHCP enabled.",
         "An outdoor location with an unobstructed view of the sky.",
         "A phone displaying current position and UTC."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record GPS under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch.",
-          "expected_result": "All three original settings are recorded."
+          "action": "On Getting Started, press and release BOOT once to enter manufacturing mode. Allow up to 30 seconds for the factory Wi-Fi connection. Keep BLE clients disconnected.",
+          "expected_result": "Connected! and then Home appear without completing onboarding."
         },
         {
-          "action": "Set GPS to Always On and disconnect USB. Hold Power through Powered off until Getting Ready appears, allowing up to 30 seconds, then release Power. Allow up to five minutes for Home.",
-          "expected_result": "Go restarts and Home appears."
-        },
-        {
-          "action": "Open Settings > Hardware Test > GPS Test outdoors and observe for up to five minutes.",
+          "action": "Record LED Indicator and LED Brightness under Settings > Display & Touch. Open Settings > Hardware Test > GPS Test outdoors. Observe for up to five minutes.",
           "expected_result": "A 2D or 3D fix appears. Position, UTC, satellite count and HDOP are readable, and the rear LEDs begin breathing green."
         },
         {
@@ -1661,17 +1658,16 @@
         },
         {
           "action": "Tap to exit the test and return Home.",
-          "expected_result": "The green breathing indication stops and the selected indicator resumes at its saved brightness (off if brightness is Off or the selected reading is unavailable)."
+          "expected_result": "The green breathing indication stops and the recorded indicator resumes at its saved brightness (off if brightness is Off or the selected reading is unavailable)."
         }
       ],
       "cleanup": [
-        "Exit the diagnostic and restore the recorded GPS, LED Indicator and LED Brightness settings, including after interruption.",
-        "Confirm the restored choices and return Home. Record any restoration failure."
+        "Exit GPS Test. Hold Power until Powered off is fully displayed, then release. Manufacturing shutdown resets the expendable unit for onboarding on its next start."
       ],
       "references": [
-        "products/go/docs/hardware_test.md",
+        "products/go/docs/hardware_test.md#gps-test",
         "products/go/docs/gps_service.md#sleep-policy",
-        "products/go/docs/power_management.md#qon-re-wake-hold-to-restart"
+        "products/go/docs/orchestrator.md#input-handling"
       ]
     },
     {
