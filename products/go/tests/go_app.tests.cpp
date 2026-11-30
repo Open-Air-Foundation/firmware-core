@@ -3275,12 +3275,19 @@ TEST_CASE("Ordinary power-on retains startup feedback", "[GoApp][gps_restart]") 
   ScopedRetainedClock clock(0);
   MockBoard board;
   board.settings.onboarding_done = true;
-  SECTION("buzzer enabled") { board.settings.buzzer_enabled = true; }
-  SECTION("buzzer disabled") { board.settings.buzzer_enabled = false; }
+  SECTION("buzzer only") { board.settings.buzzer_enabled = true; }
+  SECTION("back LEDs only") { board.settings.back_led_brightness = LedBrightness::Dim; }
+  SECTION("both enabled") {
+    board.settings.buzzer_enabled = true;
+    board.settings.back_led_brightness = LedBrightness::Bright;
+  }
+  SECTION("both disabled") {}
   clock.on_delay = [] { CHECK_FALSE(test_spy::orchestrator_init_called); };
   GoApp app(board);
   app.run();
-  CHECK(clock.now == (board.settings.buzzer_enabled ? 400 : 0));
+  const bool feedback_enabled =
+      board.settings.buzzer_enabled || board.settings.back_led_brightness != LedBrightness::Off;
+  CHECK(clock.now == (feedback_enabled ? 500 : 0));
   CHECK_FALSE(test_spy::orchestrator_handoff.tracking_restart);
   CHECK_FALSE(DisplayService::spy_last_init_skipped);
   CHECK(DisplayService::spy_last_screen == Screen::Info);
