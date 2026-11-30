@@ -286,9 +286,10 @@ public:
     int pin_dc;
     int pin_rst;
     int pin_busy;
-    // Optional borrowed HAL; the board configures pin_dc before init().
+    // Optional borrowed HALs; the board configures pin_dc / pin_rst before init().
     // nullptr uses native GPIO, configured by the display driver.
     const gpio::Hal *dc_gpio = nullptr;
+    const gpio::Hal *rst_gpio = nullptr;
     int clock_hz = 4000000;
 
     // Worker task

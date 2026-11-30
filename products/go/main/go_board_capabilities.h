@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <initializer_list>
 
-enum class BoardVariant : uint8_t { V1 = 1, V2 = 2 };
+enum class BoardVariant : uint8_t { V1 = 1, V2 = 2, V3 = 3 };
 
 enum class BoardFeature : uint32_t {
   TouchLed = 1U << 0,
@@ -35,6 +35,7 @@ constexpr BoardCapabilities board_capabilities(BoardVariant variant) {
   case BoardVariant::V1:
     return {BoardFeature::TouchLed, BoardFeature::BatteryCalibration};
   case BoardVariant::V2:
+  case BoardVariant::V3:
     return {};
   }
   return {};

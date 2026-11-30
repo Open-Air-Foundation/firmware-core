@@ -10,8 +10,19 @@
 
 /// Blank, unknown, or unreadable eFuse IDs retain legacy V1 behavior.
 inline BoardVariant board_variant_from_efuse(uint8_t id, bool read_ok) {
-  return read_ok && id == static_cast<uint8_t>(BoardVariant::V2) ? BoardVariant::V2
-                                                                 : BoardVariant::V1;
+  if (read_ok && id == static_cast<uint8_t>(BoardVariant::V2)) {
+    return BoardVariant::V2;
+  }
+  if (read_ok && id == static_cast<uint8_t>(BoardVariant::V3)) {
+    return BoardVariant::V3;
+  }
+  return BoardVariant::V1;
+}
+
+/// V3 keeps the V2 parts (charger, gauge, pressure sensor, I/O expander, LED and touch
+/// layout) and moves pins, so part selection is shared and only pin choices differ.
+inline bool board_has_v2_parts(BoardVariant variant) {
+  return variant == BoardVariant::V2 || variant == BoardVariant::V3;
 }
 
 // ---------------------------------------------------------------------------

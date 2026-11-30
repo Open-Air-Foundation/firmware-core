@@ -1,5 +1,15 @@
 menu "AirGradient Go"
 
+    config GO_BOARD_ID_OVERRIDE
+        int "Board ID override (0 = read eFuse)"
+        range 0 3
+        default 0
+        help
+            0 selects the board from the eFuse board ID, as production does.
+            1 to 3 force V1, V2 or V3 and ignore the eFuse, for test builds
+            on boards whose one-time eFuse is not programmed. A wrong value
+            drives the wrong pins on the board it is flashed to.
+
     config GO_PORTABLE_PROV_RADIO_IDLE_MS
         int "Portable provisioning Wi-Fi radio idle timeout (ms)"
         range 10000 600000

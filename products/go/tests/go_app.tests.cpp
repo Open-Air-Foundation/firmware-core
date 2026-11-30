@@ -7,6 +7,7 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <functional>
 #include <string>
@@ -502,7 +503,7 @@ public:
   }
   DisplayService &display() override {
     REQUIRE(spi_init_called);
-    if (board_variant == BoardVariant::V2) {
+    if (board_has_v2_parts(board_variant)) {
       REQUIRE(buses_init_called);
     }
     call_log.push_back("display");
@@ -747,10 +748,12 @@ TEST_CASE("Charging-only detection: probes eligibility without running a boot pa
   CHECK_FALSE(board.isr_installed);
 }
 
-TEST_CASE("Board identity: only a successful V2 ID selects V2", "[board][efuse]") {
+TEST_CASE("Board identity: only a successful V2 or V3 ID selects that board", "[board][efuse]") {
   for (unsigned int id = 0; id <= UINT8_MAX; ++id) {
     CAPTURE(id);
-    const auto expected = id == 2 ? BoardVariant::V2 : BoardVariant::V1;
+    const auto expected = id == 2   ? BoardVariant::V2
+                          : id == 3 ? BoardVariant::V3
+                                    : BoardVariant::V1;
     CHECK(board_variant_from_efuse(static_cast<uint8_t>(id), true) == expected);
     CHECK(board_variant_from_efuse(static_cast<uint8_t>(id), false) == BoardVariant::V1);
   }
@@ -764,35 +767,47 @@ TEST_CASE("Board capabilities: V1 supports touch LEDs and battery calibration", 
   CHECK(capabilities.supports(BoardFeature::BatteryCalibration));
 }
 
-TEST_CASE("Board capabilities: V2 has neither optional feature", "[board]") {
-  MockBoard board;
-  board.board_variant = BoardVariant::V2;
-  const auto capabilities = board.capabilities();
-  CHECK_FALSE(capabilities.supports(BoardFeature::TouchLed));
-  CHECK_FALSE(capabilities.supports(BoardFeature::BatteryCalibration));
+TEST_CASE("Board capabilities: V2 and V3 have neither optional feature", "[board]") {
+  for (const auto variant : {BoardVariant::V2, BoardVariant::V3}) {
+    CAPTURE(variant);
+    MockBoard board;
+    board.board_variant = variant;
+    const auto capabilities = board.capabilities();
+    CHECK_FALSE(capabilities.supports(BoardFeature::TouchLed));
+    CHECK_FALSE(capabilities.supports(BoardFeature::BatteryCalibration));
+  }
 }
 
-TEST_CASE("GoApp::run: V2 starts the normal application", "[board][efuse]") {
-  test_spy::reset();
-  MockBoard board;
-  board.board_variant = BoardVariant::V2;
-  GoApp app(board);
+TEST_CASE("Board parts: V3 shares the V2 parts, V1 does not", "[board]") {
+  CHECK_FALSE(board_has_v2_parts(BoardVariant::V1));
+  CHECK(board_has_v2_parts(BoardVariant::V2));
+  CHECK(board_has_v2_parts(BoardVariant::V3));
+}
 
-  app.run();
+TEST_CASE("GoApp::run: V2 and V3 start the normal application", "[board][efuse]") {
+  for (const auto variant : {BoardVariant::V2, BoardVariant::V3}) {
+    CAPTURE(variant);
+    test_spy::reset();
+    MockBoard board;
+    board.board_variant = variant;
+    GoApp app(board);
 
-  REQUIRE_FALSE(board.call_log.empty());
-  CHECK(board.call_log.front() == "variant");
-  CHECK(board.buses_init_called);
-  CHECK(board.spi_init_called);
-  CHECK(board.bms_init_called);
-  CHECK(board.fuel_gauge_init_called);
-  CHECK(board.sensors_called);
-  CHECK(test_spy::orchestrator_run_called);
+    app.run();
+
+    REQUIRE_FALSE(board.call_log.empty());
+    CHECK(board.call_log.front() == "variant");
+    CHECK(board.buses_init_called);
+    CHECK(board.spi_init_called);
+    CHECK(board.bms_init_called);
+    CHECK(board.fuel_gauge_init_called);
+    CHECK(board.sensors_called);
+    CHECK(test_spy::orchestrator_run_called);
+  }
 }
 
 TEST_CASE("GoApp: early display respects board prerequisites after reset and button wake",
           "[GoApp][boot-order]") {
-  for (const auto variant : {BoardVariant::V1, BoardVariant::V2}) {
+  for (const auto variant : {BoardVariant::V1, BoardVariant::V2, BoardVariant::V3}) {
     for (const auto cause : {WakeCause::PowerOn, WakeCause::Button}) {
       CAPTURE(variant, cause);
       test_spy::reset(); // Non-power-on reset: charging detection cannot initialize buses first.
@@ -811,7 +826,7 @@ TEST_CASE("GoApp: early display respects board prerequisites after reset and but
       REQUIRE(board.call_index("init_buses") >= 0);
       CHECK(board.call_index("init_spi") < board.call_index("display"));
       CHECK(board.call_index("display") < board.call_index("storage"));
-      if (variant == BoardVariant::V2) {
+      if (board_has_v2_parts(variant)) {
         CHECK(board.call_index("init_buses") < board.call_index("display"));
       } else {
         CHECK(board.call_index("display") < board.call_index("init_buses"));
@@ -820,11 +835,13 @@ TEST_CASE("GoApp: early display respects board prerequisites after reset and but
   }
 }
 
-TEST_CASE("GoApp: V2 cold boot and timer paths initialize shared-SPI prerequisites",
+TEST_CASE("GoApp: V2 and V3 cold boot and timer paths initialize shared-SPI prerequisites",
           "[GoApp][boot-order]") {
+  const auto variant = GENERATE(BoardVariant::V2, BoardVariant::V3);
+  CAPTURE(variant);
   test_spy::reset();
   MockBoard board;
-  board.board_variant = BoardVariant::V2;
+  board.board_variant = variant;
   bool expect_sleep = false;
 
   SECTION("cold battery boot") { test_spy::power_on_reset = true; }

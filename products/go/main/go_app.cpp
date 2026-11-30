@@ -684,8 +684,8 @@ void GoApp::run_button_wake_path(const RtcAppState &state) {
   // Phase 1: Early paint
   // -----------------------------------------------------------------------
 
-  // V2 display D/C requires the I2C expander before any display access.
-  if (_board.variant() == BoardVariant::V2) {
+  // V2 display D/C and V3 display RST need the I2C expander before any display access.
+  if (board_has_v2_parts(_board.variant())) {
     _board.init_buses();
   }
   _board.init_spi();
@@ -901,11 +901,11 @@ void GoApp::run_interactive(WakeCause cause, RtcAppState boot_state, BootHandoff
   const char *splash_text = boot_message != nullptr ? boot_message : BOOT_SPLASH_TEXT;
   // --- Early display paint ---
   // Start the e-paper refresh before BMS, sensor, and NAND initialization.
-  // V2 needs I2C and the expander first; V1 can defer I2C initialization.
+  // V2 and V3 need I2C and the expander first; V1 can defer I2C initialization.
   // The display worker owns SPI while it refreshes.
   bool boot_splash_requested = false;
   if (!handoff.display_painted) {
-    if (_board.variant() == BoardVariant::V2) {
+    if (board_has_v2_parts(_board.variant())) {
       _board.init_buses();
     }
     _board.init_spi();

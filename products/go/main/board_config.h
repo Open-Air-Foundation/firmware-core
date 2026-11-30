@@ -38,6 +38,11 @@ inline constexpr gpio_num_t PIN_SPI_SCLK = GPIO_NUM_23;
 
 inline constexpr gpio_num_t PIN_I2C_SCL = GPIO_NUM_6;
 inline constexpr gpio_num_t PIN_I2C_SDA = GPIO_NUM_7;
+inline constexpr gpio_num_t V3_PIN_I2C_SCL = GPIO_NUM_3;
+inline constexpr gpio_num_t V3_PIN_I2C_SDA = GPIO_NUM_2;
+// V3 bus pull-ups (R26, R30) allow 100 kHz at 4.7K, not 400 kHz; the 3.0 prototype's
+// 100K needs about 10 kHz (pcb-go CHANGES-v3: R-V3-22, R-V3-51).
+inline constexpr uint32_t V3_I2C_MAX_SCL_HZ = 100000;
 inline constexpr i2c_port_num_t I2C_MASTER_PORT = I2C_NUM_0;
 inline constexpr int I2C_GLITCH_IGNORE_CNT = 7;
 inline constexpr bool I2C_INTERNAL_PULLUPS = true;
@@ -51,6 +56,10 @@ inline constexpr gpio_num_t PIN_DISPLAY_DC = GPIO_NUM_15;
 inline constexpr gpio_num_t PIN_DISPLAY_RST = GPIO_NUM_9;
 inline constexpr gpio_num_t PIN_DISPLAY_BUSY = GPIO_NUM_10;
 inline constexpr int V2_EXPANDER_DISPLAY_DC = 3;
+inline constexpr gpio_num_t V3_PIN_DISPLAY_CS = GPIO_NUM_6;
+inline constexpr gpio_num_t V3_PIN_DISPLAY_DC = GPIO_NUM_0;
+inline constexpr int V3_EXPANDER_DISPLAY_RST = 2;
+// V3 GPIO9 is the S12 EEPA output (EEPROM write in progress): never drive it.
 
 // ---------------------------------------------------------------------------
 // NAND flash (SPI, shared bus)
@@ -58,6 +67,7 @@ inline constexpr int V2_EXPANDER_DISPLAY_DC = 3;
 
 inline constexpr gpio_num_t PIN_NAND_CS = GPIO_NUM_4;
 inline constexpr int V2_EXPANDER_NAND_CS = 2;
+inline constexpr gpio_num_t V3_PIN_NAND_CS = GPIO_NUM_7;
 
 // ---------------------------------------------------------------------------
 // UART — GPS (NmeaGps)
@@ -84,6 +94,8 @@ inline constexpr uint8_t I2C_ADDR_CAP1203 = 0x28;   // Capacitive touch
 inline constexpr uint8_t I2C_ADDR_LIS2DH12 = 0x18;  // ST accelerometer (SA0 = GND)
 inline constexpr uint8_t I2C_ADDR_V2_EXPANDER =
     0x20; // TCA6408A (/INT unconnected, /RESET pulled high)
+// V3 expander P3 is the BQ25628 open-drain /INT (pull-up R62): input only.
+inline constexpr int V3_EXPANDER_CHG_INT = 3;
 // SPS30 PM sensor uses a fixed address (0x69) defined in the driver.
 
 // ---------------------------------------------------------------------------
@@ -132,5 +144,6 @@ inline constexpr gpio_num_t PIN_ACCEL_INT = GPIO_NUM_3;
 // ---------------------------------------------------------------------------
 
 inline constexpr gpio_num_t PIN_EXT_WDT = GPIO_NUM_2;
+inline constexpr gpio_num_t V3_PIN_EXT_WDT = GPIO_NUM_4; // LP GPIO for the LP-core feed
 
 #endif // BOARD_CONFIG_H

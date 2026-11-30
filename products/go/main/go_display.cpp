@@ -103,7 +103,8 @@ struct DriverState {
   gpio_num_t pin_cs = GPIO_NUM_NC;
   int pin_dc = gpio::INVALID_PIN;
   const gpio::Hal *dc_gpio = nullptr;
-  gpio_num_t pin_rst = GPIO_NUM_NC;
+  int pin_rst = gpio::INVALID_PIN;
+  const gpio::Hal *rst_gpio = nullptr;
   gpio_num_t pin_busy = GPIO_NUM_NC;
 
   spi_device_handle_t spi = nullptr;
@@ -124,7 +125,15 @@ inline esp_err_t set_dc(int level) {
   }
   return gpio_set_level(static_cast<gpio_num_t>(g_driver.pin_dc), level);
 }
-inline void set_rst(int level) { gpio_set_level(g_driver.pin_rst, level); }
+inline void set_rst(int level) {
+  if (g_driver.rst_gpio != nullptr) {
+    if (!g_driver.rst_gpio->set_level(g_driver.pin_rst, level)) {
+      ESP_LOGE(TAG, "RST level %d write failed", level);
+    }
+    return;
+  }
+  gpio_set_level(static_cast<gpio_num_t>(g_driver.pin_rst), level);
+}
 
 void delay_ms(uint32_t ms) {
   if (ms == 0)
@@ -204,14 +213,18 @@ esp_err_t driver_init(const DisplayService::Config &cfg) {
   g_driver.pin_cs = static_cast<gpio_num_t>(cfg.pin_cs);
   g_driver.pin_dc = cfg.pin_dc;
   g_driver.dc_gpio = cfg.dc_gpio;
-  g_driver.pin_rst = static_cast<gpio_num_t>(cfg.pin_rst);
+  g_driver.pin_rst = cfg.pin_rst;
+  g_driver.rst_gpio = cfg.rst_gpio;
   g_driver.pin_busy = static_cast<gpio_num_t>(cfg.pin_busy);
 
-  // Configure native outputs. Expanded D/C is already configured by the board.
+  // Configure native outputs. Expanded D/C and RST are already configured by the board.
   gpio_config_t out_cfg = {};
-  out_cfg.pin_bit_mask = (1ULL << cfg.pin_cs) | (1ULL << cfg.pin_rst);
+  out_cfg.pin_bit_mask = 1ULL << cfg.pin_cs;
   if (cfg.dc_gpio == nullptr) {
     out_cfg.pin_bit_mask |= 1ULL << cfg.pin_dc;
+  }
+  if (cfg.rst_gpio == nullptr) {
+    out_cfg.pin_bit_mask |= 1ULL << cfg.pin_rst;
   }
   out_cfg.mode = GPIO_MODE_OUTPUT;
   out_cfg.pull_up_en = GPIO_PULLUP_DISABLE;

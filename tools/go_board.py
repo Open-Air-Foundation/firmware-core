@@ -15,7 +15,7 @@ EFUSE_TABLE = (
 )
 BOARD_FIELD = "USER_DATA_GO_BOARD_ID"
 USER_BLOCK = "BLOCK_USR_DATA"
-BOARD_IDS = {"v1": 1, "v2": 2}
+BOARD_IDS = {"v1": 1, "v2": 2, "v3": 3}
 
 
 def read_summary(command):

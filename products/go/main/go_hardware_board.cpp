@@ -139,6 +139,10 @@ static CO2Sensor *init_co2_sensor(i2c_master_bus_handle_t i2c_bus, bool sensors_
   return nullptr;
 }
 
+static gpio_num_t ext_wdt_pin(BoardVariant variant) {
+  return variant == BoardVariant::V3 ? V3_PIN_EXT_WDT : PIN_EXT_WDT;
+}
+
 // ===========================================================================
 // Init methods (idempotent)
 // ===========================================================================
@@ -147,6 +151,11 @@ BoardVariant GoHardwareBoard::variant() {
   if (_variant_read)
     return _variant;
 
+#if CONFIG_GO_BOARD_ID_OVERRIDE != 0
+  _variant = board_variant_from_efuse(CONFIG_GO_BOARD_ID_OVERRIDE, true);
+  _variant_read = true;
+  AG_LOGW(TAG, "Board: V%u (build override, eFuse ignored)", static_cast<unsigned int>(_variant));
+#else
   uint8_t id = 0;
   const esp_err_t err =
       esp_efuse_read_field_blob(ESP_EFUSE_USER_DATA_GO_BOARD_ID, &id, sizeof(id) * 8);
@@ -158,11 +167,13 @@ BoardVariant GoHardwareBoard::variant() {
   } else if (id == 0) {
     AG_LOGI(TAG, "Board: V1 (unprogrammed eFuse)");
   } else if (id == static_cast<uint8_t>(BoardVariant::V1) ||
-             id == static_cast<uint8_t>(BoardVariant::V2)) {
+             id == static_cast<uint8_t>(BoardVariant::V2) ||
+             id == static_cast<uint8_t>(BoardVariant::V3)) {
     AG_LOGI(TAG, "Board: V%u (eFuse)", static_cast<unsigned int>(id));
   } else {
     AG_LOGW(TAG, "Unknown board ID 0x%02x; using V1", static_cast<unsigned int>(id));
   }
+#endif
   return _variant;
 }
 
@@ -184,8 +195,9 @@ void GoHardwareBoard::init_buses() {
 
   // Isolate the SPS30 bus until I2C initialization has settled.
   auto &hal = gpio::native::hal;
-  const bool v2 = variant() == BoardVariant::V2;
-  if (!v2) {
+  const bool v2_parts = board_has_v2_parts(variant());
+  const bool v3 = variant() == BoardVariant::V3;
+  if (!v2_parts) {
     hal.configure(PIN_PM_POWER, gpio::Mode::Output, gpio::PullMode::Floating,
                   gpio::InterruptType::Disabled);
     gpio_set_drive_capability(PIN_PM_POWER, GPIO_DRIVE_CAP_3);
@@ -197,8 +209,8 @@ void GoHardwareBoard::init_buses() {
   // I2C bus
   i2c_master_bus_config_t config = {
       .i2c_port = I2C_MASTER_PORT,
-      .sda_io_num = PIN_I2C_SDA,
-      .scl_io_num = PIN_I2C_SCL,
+      .sda_io_num = v3 ? V3_PIN_I2C_SDA : PIN_I2C_SDA,
+      .scl_io_num = v3 ? V3_PIN_I2C_SCL : PIN_I2C_SCL,
       .clk_source = I2C_CLK_SRC_DEFAULT,
       .glitch_ignore_cnt = I2C_GLITCH_IGNORE_CNT,
       .intr_priority = 0,
@@ -214,7 +226,7 @@ void GoHardwareBoard::init_buses() {
 
   RTOS::delay_ms(100);
 
-  if (v2) {
+  if (v2_parts) {
     if (!gpio::tca6408a::init(_expander, _i2c_bus, {.address = I2C_ADDR_V2_EXPANDER})) {
       ESP_ERROR_CHECK(ESP_FAIL);
     }
@@ -223,17 +235,29 @@ void GoHardwareBoard::init_buses() {
                                   PM_POWER_ON_LEVEL)) {
       ESP_ERROR_CHECK(ESP_FAIL);
     }
-    // Deselect NAND before display SPI traffic.
-    if (!_expander_gpio.configure(V2_EXPANDER_NAND_CS, gpio::Mode::Output, gpio::PullMode::Floating,
-                                  gpio::InterruptType::Disabled, 1)) {
-      ESP_ERROR_CHECK(ESP_FAIL);
+    if (v3) {
+      // Keep the display out of reset; V3 drives its D/C and the NAND CS natively.
+      if (!_expander_gpio.configure(V3_EXPANDER_DISPLAY_RST, gpio::Mode::Output,
+                                    gpio::PullMode::Floating, gpio::InterruptType::Disabled, 1)) {
+        ESP_ERROR_CHECK(ESP_FAIL);
+      }
+      if (!_expander_gpio.configure(V3_EXPANDER_CHG_INT, gpio::Mode::Input,
+                                    gpio::PullMode::Floating, gpio::InterruptType::Disabled)) {
+        ESP_ERROR_CHECK(ESP_FAIL);
+      }
+    } else {
+      // Deselect NAND before display SPI traffic.
+      if (!_expander_gpio.configure(V2_EXPANDER_NAND_CS, gpio::Mode::Output,
+                                    gpio::PullMode::Floating, gpio::InterruptType::Disabled, 1)) {
+        ESP_ERROR_CHECK(ESP_FAIL);
+      }
+      // Start display D/C at its idle level.
+      if (!_expander_gpio.configure(V2_EXPANDER_DISPLAY_DC, gpio::Mode::Output,
+                                    gpio::PullMode::Floating, gpio::InterruptType::Disabled, 1)) {
+        ESP_ERROR_CHECK(ESP_FAIL);
+      }
     }
-    // Start display D/C at its idle level.
-    if (!_expander_gpio.configure(V2_EXPANDER_DISPLAY_DC, gpio::Mode::Output,
-                                  gpio::PullMode::Floating, gpio::InterruptType::Disabled, 1)) {
-      ESP_ERROR_CHECK(ESP_FAIL);
-    }
-    AG_LOGI(TAG, "V2 GPIO expander ready");
+    AG_LOGI(TAG, "V%u GPIO expander ready", static_cast<unsigned int>(variant()));
   } else if (variant() == BoardVariant::V1) {
     hal.set_level(PIN_PM_POWER, PM_POWER_ON_LEVEL);
   }
@@ -272,7 +296,7 @@ bool GoHardwareBoard::init_bms() {
   config.precharge_current_ma = 30;
   config.enable_charging = true;
   config.enable_adc = true;
-  if (variant() == BoardVariant::V2) {
+  if (board_has_v2_parts(variant())) {
     config.charge_voltage_mv = 4200;
     config.charge_current_ma = 520;
     // 2600 mAh cell: 0.02C termination (52 mA), rounded to a 5 mA step.
@@ -316,7 +340,7 @@ void GoHardwareBoard::init_fuel_gauge() {
   }
   _fuel_gauge_init_attempted = true;
 
-  if (variant() == BoardVariant::V2) {
+  if (board_has_v2_parts(variant())) {
     auto *gauge = new BQ27742(_i2c_bus);
     if (!gauge->init()) {
       AG_LOGE(TAG, "BQ27742 init failed — using charger battery estimate");
@@ -559,7 +583,7 @@ SensorManager &GoHardwareBoard::sensors(bool warm) {
     auto *sgp41 = new SGP41(_i2c_bus, I2C_ADDR_SGP41);
     auto *sps30 = new SPS30(_i2c_bus);
     PressureSensor *pressure = nullptr;
-    if (variant() == BoardVariant::V2) {
+    if (board_has_v2_parts(variant())) {
       pressure = new SPL07_003(_i2c_bus, I2C_ADDR_SPL07_003);
     } else {
       pressure = new DPS368(_i2c_bus, I2C_ADDR_DPS368);
@@ -618,8 +642,14 @@ StorageService &GoHardwareBoard::storage() {
 
     SpiNandStorage::Config nand_config{};
     nand_config.spi_host = SPI_HOST;
-    nand_config.cs_pin = v2 ? V2_EXPANDER_NAND_CS : PIN_NAND_CS;
-    nand_config.cs_gpio = v2 ? &_expander_gpio : nullptr;
+    if (v2) {
+      nand_config.cs_pin = V2_EXPANDER_NAND_CS;
+      nand_config.cs_gpio = &_expander_gpio;
+    } else if (variant() == BoardVariant::V3) {
+      nand_config.cs_pin = V3_PIN_NAND_CS;
+    } else {
+      nand_config.cs_pin = PIN_NAND_CS;
+    }
     auto *nand = new SpiNandStorage(nand_config);
 
     _storage = new StorageService(*cache, *nand);
@@ -634,16 +664,24 @@ StorageService &GoHardwareBoard::storage() {
 DisplayService &GoHardwareBoard::display() {
   assert(_spi_ready && "display() requires init_spi()");
   const bool v2 = variant() == BoardVariant::V2;
-  assert((!v2 || _buses_ready) && "V2 display() requires init_buses()");
+  assert((!board_has_v2_parts(variant()) || _buses_ready) &&
+         "V2/V3 display() requires init_buses()");
   if (!_display) {
-    _display = new DisplayService({
+    DisplayService::Config cfg = {
         .spi_host = SPI_HOST,
         .pin_cs = PIN_DISPLAY_CS,
         .pin_dc = v2 ? V2_EXPANDER_DISPLAY_DC : PIN_DISPLAY_DC,
         .pin_rst = PIN_DISPLAY_RST,
         .pin_busy = PIN_DISPLAY_BUSY,
         .dc_gpio = v2 ? &_expander_gpio : nullptr,
-    });
+    };
+    if (variant() == BoardVariant::V3) {
+      cfg.pin_cs = V3_PIN_DISPLAY_CS;
+      cfg.pin_dc = V3_PIN_DISPLAY_DC;
+      cfg.pin_rst = V3_EXPANDER_DISPLAY_RST;
+      cfg.rst_gpio = &_expander_gpio;
+    }
+    _display = new DisplayService(cfg);
   }
   return *_display;
 }
@@ -652,9 +690,13 @@ LedService &GoHardwareBoard::led_service() {
   assert(_buses_ready && "led_service() requires init_buses()");
   if (!_led_service) {
     LedService::Config cfg{};
-    _lp5036 = new LP5036(_i2c_bus, {});
+    LP5036::Config lp5036_cfg{};
+    if (variant() == BoardVariant::V3) {
+      lp5036_cfg.scl_speed_hz = V3_I2C_MAX_SCL_HZ;
+    }
+    _lp5036 = new LP5036(_i2c_bus, lp5036_cfg);
     cfg.driver = _lp5036;
-    if (variant() == BoardVariant::V2) {
+    if (board_has_v2_parts(variant())) {
       cfg.back_channels = {0, 3, 6, 9};
       cfg.back_channel_count = 4;
       cfg.touch_channel_count = 0;
@@ -747,11 +789,13 @@ PowerService &GoHardwareBoard::power() {
     PowerService::Config config = {
         .pin_wake_button_power = PIN_BUTTON_POWER,
         .pin_wake_button_boot = -1,
-        .pin_ext_wdt = PIN_EXT_WDT,
+        .pin_ext_wdt = ext_wdt_pin(variant()),
         .deep_sleep_threshold_ms = 5000,
         .sensor_hold_max_sleep_ms = 20000,
     };
-    if (variant() == BoardVariant::V2) {
+    // The orchestrator starts the LP-core feed directly, not through ulp_start().
+    ulp_wdt_set_pin(config.pin_ext_wdt);
+    if (board_has_v2_parts(variant())) {
       config.pin_pm_power = V2_EXPANDER_PM_POWER;
       config.pm_gpio = &_expander_gpio;
     } else if (variant() == BoardVariant::V1) {
@@ -795,7 +839,7 @@ GoInputConfig GoHardwareBoard::input_config() {
   InputService::Config config{};
   config.pin_button_power = PIN_BUTTON_POWER;
   config.pin_button_boot = PIN_BUTTON_BOOT;
-  if (variant() == BoardVariant::V2) {
+  if (board_has_v2_parts(variant())) {
     config.pin_cap_int = V2_EXPANDER_CAP_INT;
     config.touch_gpio = &_expander_gpio;
     config.touch_poll_ms = V2_TOUCH_POLL_MS;
@@ -822,6 +866,9 @@ AccelSensor *GoHardwareBoard::new_accel_sensor() {
   assert(_buses_ready && "new_accel_sensor() requires init_buses()");
   LIS2DH12::Config cfg;
   cfg.address = I2C_ADDR_LIS2DH12;
+  if (variant() == BoardVariant::V3) {
+    cfg.scl_speed_hz = V3_I2C_MAX_SCL_HZ;
+  }
   auto *accel = new LIS2DH12(_i2c_bus, cfg);
   // Absent / wrong device / bus error: destroy and report nullptr so callers
   // treat it as "no accelerometer" (matches the GoBoard contract).
@@ -855,7 +902,10 @@ void GoHardwareBoard::release_gpio_holds() {
 
 void GoHardwareBoard::ulp_stop() { ulp_wdt_stop(); }
 
-void GoHardwareBoard::ulp_start() { ulp_wdt_start(); }
+void GoHardwareBoard::ulp_start() {
+  ulp_wdt_set_pin(ext_wdt_pin(variant()));
+  ulp_wdt_start();
+}
 
 void GoHardwareBoard::restart() { esp_restart(); }
 

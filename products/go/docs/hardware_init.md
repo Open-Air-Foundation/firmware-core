@@ -45,30 +45,40 @@ flowchart TD
 ## Board Variants
 
 `variant()` caches the eFuse board ID before peripheral initialization: `1`
-selects V1 and `2` selects V2. Blank (`0`), unknown, or unreadable IDs select V1.
-Peripheral detection does not override board identity.
+selects V1, `2` selects V2 and `3` selects V3. Blank (`0`), unknown, or unreadable
+IDs select V1. Peripheral detection does not override board identity.
+`CONFIG_GO_BOARD_ID_OVERRIDE` (1 to 3) forces a variant and ignores the eFuse, for
+test builds on boards whose eFuse is not programmed; production keeps it at `0`.
 
 `GoBoard::capabilities()` returns a `BoardCapabilities` bitmask. V1 supports
-`TouchLed` and `BatteryCalibration`; V2 supports neither. UI, configuration
+`TouchLed` and `BatteryCalibration`; V2 and V3 support neither. UI, configuration
 admission, and diagnostic flows query `supports(BoardFeature::...)` instead of
 checking board versions. These capabilities describe the board design, not
 runtime peripheral health. Define future feature combinations in
 [`go_board_capabilities.h`](../main/go_board_capabilities.h); hardware wiring
 remains in the BSP.
 
-| Signal / Device | V1 | V2 |
-|---|---|---|
-| PM bus enable (active-low) | GPIO26 | TCA6408A P1 |
-| NAND CS | GPIO4 | TCA6408A P2 |
-| Display D/C | GPIO15 | TCA6408A P3 |
-| Touch INT | GPIO1 interrupt | TCA6408A P4, 20 ms polling |
-| Motion | GPIO3 shake capture + diagnostics | Diagnostics only; P5 unused |
-| Pressure | DPS368 | SPL07-003 |
-| Fuel gauge | BQ27427 | BQ27742 |
-| LEDs | Five back, three touch | Four back, no touch |
+| Signal / Device | V1 | V2 | V3 (main board 3.0) |
+|---|---|---|---|
+| I2C SDA / SCL | GPIO7 / GPIO6 | GPIO7 / GPIO6 | GPIO2 / GPIO3, 100 kHz max |
+| External watchdog | GPIO2 | GPIO2 | GPIO4 |
+| PM bus enable (active-low) | GPIO26 | TCA6408A P1 | TCA6408A P1 |
+| NAND CS | GPIO4 | TCA6408A P2 | GPIO7 |
+| Display CS | GPIO0 | GPIO0 | GPIO6 |
+| Display D/C | GPIO15 | TCA6408A P3 | GPIO0 |
+| Display RST | GPIO9 | GPIO9 | TCA6408A P2 |
+| Charger INT | — | — | TCA6408A P3 (input, not used yet) |
+| Touch INT | GPIO1 interrupt | TCA6408A P4, 20 ms polling | as V2 |
+| Motion | GPIO3 shake capture + diagnostics | Diagnostics only; P5 unused | as V2 |
+| Pressure | DPS368 | SPL07-003 | SPL07-003 |
+| Fuel gauge | BQ27427 | BQ27742 | BQ27742 |
+| LEDs | Five back, three touch | Four back, no touch | as V2 |
 
-V2's expander is at I2C address `0x20`. Its context and HAL live on the board;
-`init_buses()` must precede V2 display or NAND access.
+V3 GPIO9 carries the S12 EEPA output and GPIO1 the expander's `/INT`; firmware
+never drives either.
+
+The V2 and V3 expander is at I2C address `0x20`. Its context and HAL live on the
+board; `init_buses()` must precede V2 display or NAND access and V3 display access.
 
 From the repository root, use the ESP-IDF Python environment:
 
@@ -77,12 +87,12 @@ python tools/go_board.py --port /dev/ttyACM0 check
 python tools/go_board.py --port /dev/ttyACM0 set v2
 ```
 
-`set v1` explicitly identifies V1. Programming is permanent; the script refuses
+`set v1` explicitly identifies V1; `set v3` identifies V3. Programming is permanent; the script refuses
 to modify an already-programmed user-data block and retains the burn confirmation.
 The field definition and generated table live in `main/efuse/`.
 
-Button-wake and interactive boots initialize V2 buses and the expander before
-early display access. V1 keeps its display-first sequence. Hardware verification
+Button-wake and interactive boots initialize V2 and V3 buses and the expander
+before early display access. V1 keeps its display-first sequence. Hardware verification
 of V2 wake and restart behavior remains pending.
 
 ## Boot Path Selection

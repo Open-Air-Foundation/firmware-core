@@ -10,7 +10,7 @@ extern "C" {
 
 #include "esp_efuse.h"
 
-// md5_digest_table 167bae548cc4ab06ec365ffb696fe95d
+// md5_digest_table 2d2e8da267b5e0d06d1466e3b83ad112
 // This file was generated from the file esp_efuse_custom_table.csv. DO NOT CHANGE THIS FILE MANUALLY.
 // If you want to change some fields, you need to change esp_efuse_custom_table.csv file
 // then run `efuse_common_table` or `efuse_custom_table` command it will generate this file.
