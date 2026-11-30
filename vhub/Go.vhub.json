@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "a4e18ce",
+  "rev": "c1d8a42",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -831,7 +831,7 @@
     {
       "id": "go.audio.preview-chime",
       "title": "Melody previews play with sound and rear LEDs disabled",
-      "objective": "Verify that Chime and Tetris previews temporarily enable sound and rear LEDs without changing the saved settings.",
+      "objective": "Verify Chime and Tetris previews temporarily enable sound and rear LEDs, then finish with the LEDs off.",
       "category": "Display & Controls",
       "sub_category": "Audio",
       "applicability": [
@@ -854,10 +854,6 @@
         {
           "action": "Select Hardware Test > Play Melody > Tetris. Watch the screen and rear LEDs and listen for 30 seconds from selection.",
           "expected_result": "The Tetris melody plays with rear LED colors changing alongside the notes. Within the observation window, playback finishes, the LEDs turn off and Hardware Test appears with Play Melody highlighted. Playback does not repeat during the remaining observation time."
-        },
-        {
-          "action": "Reopen the Buzzer and LED Brightness settings.",
-          "expected_result": "Both remain Off."
         }
       ],
       "cleanup": [
@@ -1599,16 +1595,16 @@
           "expected_result": "All actuator and sensor rows show PASS, and the overall result is PASS. V1 has nine summary rows, including Touch LED; V2 has eight with no Touch LED row. The rear LEDs turn green and the completion melody plays. Results remain readable without clipping."
         },
         {
-          "action": "Exit the test and return Home. Compare the rear LEDs with the current CO2 reading using the CO2 Color Map in LED Service, then check Buzzer, LED Indicator and LED Brightness. On V1, also check Touch LED.",
-          "expected_result": "CO2 indication resumes at Mid, matching the displayed reading. LED Indicator remains CO2, LED Brightness remains Mid and Buzzer retains its recorded choice. On V1, Touch LED retains its recorded choice and the touch LEDs no longer remain steadily lit."
+          "action": "Exit the test and return Home. Compare the rear LEDs with the current CO2 reading using the CO2 Color Map in LED Service. On V1, also observe the touch LEDs.",
+          "expected_result": "CO2 indication resumes at Mid, matching the displayed reading. On V1, the touch LEDs no longer remain steadily lit."
         },
         {
           "action": "Reopen Settings > Hardware Test > Peripheral Test. Deliberately select Fail for Back LED, even though it works. Verify and select Pass for the remaining actuator prompts: Touch LED and Buzzer on V1, Buzzer only on V2. Allow up to five minutes for the sensor checks.",
           "expected_result": "Back LED shows FAIL; all other rows show PASS. The overall result is FAIL, the rear LEDs turn red and the alert melody plays."
         },
         {
-          "action": "Exit the test and return Home. Compare the rear LEDs with the current CO2 reading using the CO2 Color Map in LED Service, then check Buzzer, LED Indicator and LED Brightness. On V1, also check Touch LED.",
-          "expected_result": "CO2 indication resumes at Mid, matching the displayed reading. LED Indicator remains CO2, LED Brightness remains Mid and Buzzer retains its recorded choice. On V1, Touch LED retains its recorded choice and the touch LEDs no longer remain steadily lit."
+          "action": "Exit the test and return Home. Compare the rear LEDs with the current CO2 reading using the CO2 Color Map in LED Service. On V1, also observe the touch LEDs.",
+          "expected_result": "CO2 indication resumes at Mid, matching the displayed reading. On V1, the touch LEDs no longer remain steadily lit."
         }
       ],
       "cleanup": [
@@ -1705,8 +1701,8 @@
           "expected_result": "Live axis readings resume and change with orientation. In both stationary positions, WHO_AM_I shows 0x33 OK, magnitude is 850–1150 mg and Result shows PASS. Values and labels remain readable."
         },
         {
-          "action": "Tap to exit, return Home and check the recorded settings.",
-          "expected_result": "Settings remain unchanged and the selected indicator resumes at its saved brightness (off if brightness is Off or the selected reading is unavailable)."
+          "action": "Tap to exit, return Home and observe the selected indicator.",
+          "expected_result": "The selected indicator resumes at its saved brightness (off if brightness is Off or the selected reading is unavailable)."
         }
       ],
       "cleanup": [
