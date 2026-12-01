@@ -230,9 +230,8 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
     }
   }
 
-  // Waking from the sleep cycle with Wi-Fi enabled implies prior fallback.
-  _wifi_fallback =
-      _settings.wifi_enabled && (cause == WakeCause::Timer || cause == WakeCause::Button);
+  // Interactive startup allows a fresh Wi-Fi window regardless of wake cause.
+  _wifi_fallback = false;
   _wifi_setup_pending = cause == WakeCause::PowerOn && !handoff.tracking_restart &&
                         _settings.wifi_enabled && !_svc.wifi.has_saved_networks();
 
@@ -3309,7 +3308,8 @@ void Orchestrator::on_wifi_disconnected(WifiDisconnectReason reason) {
                                                                 : ProvisioningTransport::BleOnly);
       return;
     }
-    if (_wifi_fallback || !_svc.wifi.has_been_online()) {
+    // Spend an armed connection window regardless of failure reason or wake cause.
+    if (!_svc.wifi.is_connecting() && (_wifi_fallback || !_svc.wifi.has_been_online())) {
       enter_wifi_fallback();
     } else {
       const WifiStaticIpConfig *ip = _settings.static_ip.ip != 0 ? &_settings.static_ip : nullptr;

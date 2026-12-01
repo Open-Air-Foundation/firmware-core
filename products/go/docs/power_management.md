@@ -521,7 +521,11 @@ not prevent sleep.
 A saved SSID found by the scan promotes to the orchestrator, which starts a fresh
 30-second connection attempt. The scan does not connect. The completed measurement
 is reused. A latched button also promotes unlocked and suppresses the wake press;
-insufficient remaining sleep promotes locked. No route points are written here.
+insufficient remaining sleep promotes locked. Either promotion allows a fresh
+Wi-Fi connection window when enabled with saved credentials, even without a
+scan-selected SSID, subject to BLE ownership. See
+[orchestrator startup](orchestrator.md#runtime-initialization). No route points
+are written here.
 
 When measurement logging is enabled, the fast path appends its raw sample and
 closes the log before returning. Sleep and promotion retain the current file
@@ -535,7 +539,10 @@ and teardown time count against the interval. See
 
 Button wake selects `run_button_wake_path(state)`. It paints from the retained
 display snapshot while peripherals initialize, then enters the unlocked
-orchestrator. It does not perform the timer-wake Wi-Fi scan. See
+orchestrator. It does not perform the timer-wake Wi-Fi scan. BLE owns initial
+interaction; enabled Wi-Fi with saved credentials gets a fresh connection
+window after BLE releases ownership. See
+[orchestrator startup](orchestrator.md#runtime-initialization) for connectivity and
 [button-wake initialization](hardware_init.md#button-wake-path-goapprun_button_wake_path)
 for the four-phase sequence.
 

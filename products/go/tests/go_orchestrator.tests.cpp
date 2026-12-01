@@ -754,6 +754,7 @@ public:
   static void prepare_for_sleep(Orchestrator &o, uint32_t sleep_ms = 60000) {
     o.prepare_for_sleep(sleep_ms);
   }
+  static void try_enter_sleep(Orchestrator &o) { o.try_enter_sleep(); }
   static void set_wifi(Orchestrator &o, bool mode) {
     o._connectivity =
         mode ? Orchestrator::ConnectivityState::Wifi : Orchestrator::ConnectivityState::Off;
@@ -9871,19 +9872,20 @@ TEST_CASE("reconnect activation is idempotent and refreshes RSSI",
   CHECK(f.local_api.access() == ConfigAccess::ReadWrite);
 }
 
-TEST_CASE("Disconnect-policy: auth_failed enters fallback at bring-up, reconnects at runtime",
+TEST_CASE("Disconnect-policy: auth_failed retries within the initial window and at runtime",
           "[Orchestrator][stationary][disconnect_policy]") {
   TestFixture f;
   auto orch = f.make_orchestrator();
   CP2_ALLOW_CONFIG_WRITES(f);
   A::set_wifi(orch, true);
 
-  SECTION("before first online -> fallback") {
+  SECTION("before first online with an armed window -> retry") {
     test_spy::wifi_has_been_online = false;
+    test_spy::wifi_is_connecting = true;
     A::dispatch(orch, make_wifi_disconnected(WifiDisconnectReason::auth_failed));
     CHECK_FALSE(test_spy::wifi_start_provisioning_called);
-    CHECK(A::handoff(orch));
-    CHECK_FALSE(test_spy::wifi_schedule_reconnect_called);
+    CHECK_FALSE(A::handoff(orch));
+    CHECK(test_spy::wifi_schedule_reconnect_called);
   }
 
   SECTION("after first online -> reconnect, never provisioning") {
@@ -9894,19 +9896,20 @@ TEST_CASE("Disconnect-policy: auth_failed enters fallback at bring-up, reconnect
   }
 }
 
-TEST_CASE("Disconnect-policy: no_ap_found enters fallback at bring-up, reconnects at runtime",
+TEST_CASE("Disconnect-policy: no_ap_found retries within the initial window and at runtime",
           "[Orchestrator][stationary][disconnect_policy]") {
   TestFixture f;
   auto orch = f.make_orchestrator();
   CP2_ALLOW_CONFIG_WRITES(f);
   A::set_wifi(orch, true);
 
-  SECTION("before first online -> fallback") {
+  SECTION("before first online with an armed window -> retry") {
     test_spy::wifi_has_been_online = false;
+    test_spy::wifi_is_connecting = true;
     A::dispatch(orch, make_wifi_disconnected(WifiDisconnectReason::no_ap_found));
     CHECK_FALSE(test_spy::wifi_start_provisioning_called);
-    CHECK(A::handoff(orch));
-    CHECK_FALSE(test_spy::wifi_schedule_reconnect_called);
+    CHECK_FALSE(A::handoff(orch));
+    CHECK(test_spy::wifi_schedule_reconnect_called);
   }
 
   SECTION("after first online -> reconnect, never provisioning") {
@@ -11380,12 +11383,13 @@ TEST_CASE("local snapshots publish initial settings and measurement handoff",
     CHECK_FALSE(f.local_api.get_system_info().wifi_rssi.has_value());
   }
 
-  SECTION("completed sleep-cycle handoff uses fallback corrections") {
+  SECTION("completed sleep-cycle handoff uses awake Wi-Fi corrections") {
     TestFixture f;
     f.settings.wifi_enabled = true;
     f.settings.corrections.temperature.algorithm = LinearCorrectionAlgorithm::Custom;
     f.settings.corrections.temperature.scaling_factor = 2.0f;
     f.settings.corrections.temperature.intercept = 1.0f;
+    test_spy::wifi_has_saved_networks = true;
     auto orch = f.make_orchestrator();
     MeasuresAGo raw{};
     raw.temp_hum_a.temperature = 10.0f;
@@ -11395,7 +11399,7 @@ TEST_CASE("local snapshots publish initial settings and measurement handoff",
 
     orch.init(WakeCause::Timer, handoff);
 
-    CHECK(f.local_api.get_measures().temp_hum_a.temperature == 10.0f);
+    CHECK(f.local_api.get_measures().temp_hum_a.temperature == 21.0f);
     CHECK(A::raw_measures(orch).temp_hum_a.temperature == 10.0f);
   }
 }
@@ -14841,8 +14845,10 @@ TEST_CASE("Runtime connection loss enters fallback only when its window expires"
   CHECK_FALSE(test_spy::wifi_start_provisioning_called);
 }
 
-TEST_CASE("Wake scan selection connects without restarting measurement or its cadence",
+TEST_CASE("Timer promotion connects without restarting measurement or its cadence",
           "[Orchestrator][fallback][init]") {
+  const bool network_found = GENERATE(false, true);
+  CAPTURE(network_found);
   TestFixture f;
   f.settings.wifi_enabled = true;
   f.settings.onboarding_done = true;
@@ -14853,8 +14859,10 @@ TEST_CASE("Wake scan selection connects without restarting measurement or its ca
   MeasuresAGo measures{};
   measures.co2.co2 = 500;
   BootHandoff handoff{};
-  handoff.wifi_state = BootWifiState::NetworkFound;
-  std::strcpy(handoff.wifi_ssid, "HomeNet");
+  if (network_found) {
+    handoff.wifi_state = BootWifiState::NetworkFound;
+    std::strcpy(handoff.wifi_ssid, "HomeNet");
+  }
   handoff.measurement_completed = true;
   handoff.measurement_started_ms = 5000;
   handoff.display_painted = true;
@@ -14863,25 +14871,28 @@ TEST_CASE("Wake scan selection connects without restarting measurement or its ca
   orch.init(WakeCause::Timer, handoff);
 
   CHECK(test_spy::wifi_resume_count == 1);
-  CHECK(test_spy::wifi_resume_ssid == "HomeNet");
+  CHECK(test_spy::wifi_resume_ssid == (network_found ? "HomeNet" : ""));
   CHECK_FALSE(test_spy::measurement_requested);
   CHECK_FALSE(test_spy::cache_measurement_called);
   CHECK(A::last_measurement_ms(orch) == 5000);
   CHECK(A::raw_measures(orch).co2.co2 == 500);
   CHECK(test_spy::cloud_last_snapshot.co2.co2 == 500);
-  CHECK(A::wifi_fallback(orch));
-  SECTION("IP success clears fallback and starts Cloud") {
+  CHECK_FALSE(A::wifi_fallback(orch));
+  SECTION("IP success starts Cloud") {
     test_spy::wifi_is_online = true;
     A::on_wifi_connected(orch, 0x0100A8C0);
     CHECK_FALSE(A::wifi_fallback(orch));
     CHECK(test_spy::cloud_start_count == 1);
     CHECK(test_spy::cloud_last_snapshot.co2.co2 == 500);
   }
-  SECTION("connection failure keeps fallback without another attempt") {
+  SECTION("connection failure retries within the wake connection window") {
+    test_spy::wifi_is_connecting = true;
     A::on_wifi_disconnected(orch, WifiDisconnectReason::auth_failed);
-    A::finish_wifi_suspend(orch);
+    CHECK(test_spy::wifi_schedule_reconnect_called);
+    CHECK_FALSE(A::handoff(orch));
+    CHECK(test_spy::wifi_suspend_count == 0);
     A::connectivity(orch);
-    CHECK(A::wifi_fallback(orch));
+    CHECK_FALSE(A::wifi_fallback(orch));
     CHECK(test_spy::wifi_resume_count == 1);
     CHECK_FALSE(test_spy::wifi_start_provisioning_called);
   }
@@ -14924,7 +14935,7 @@ TEST_CASE("Automatic setup is limited to cold boot and an explicit Wi-Fi enable"
     cause = WakeCause::Timer;
     expect_setup = false;
   }
-  SECTION("button wake infers fallback from the enabled preference") {
+  SECTION("button wake without credentials falls back after BLE interaction") {
     cause = WakeCause::Button;
     handoff.initial_lock_state = LockState::Unlocked;
     expect_setup = false;
@@ -14941,9 +14952,106 @@ TEST_CASE("Automatic setup is limited to cold boot and an explicit Wi-Fi enable"
   }
   orch.init(cause, handoff);
   CHECK(test_spy::wifi_start_provisioning_called == expect_setup);
+  if (cause == WakeCause::Button) {
+    CHECK_FALSE(A::wifi_fallback(orch));
+    A::lock(orch);
+    ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).RETURN(3000);
+    A::connectivity(orch);
+    CHECK_FALSE(test_spy::wifi_start_provisioning_called);
+  }
   CHECK(A::wifi_fallback(orch) == !expect_setup);
   CHECK(test_spy::wifi_resume_count == 0);
   CHECK(A::settings(orch).wifi_enabled);
+}
+
+TEST_CASE("User interaction after wake offers a fresh Wi-Fi window after BLE",
+          "[Orchestrator][button-wake][wifi]") {
+  const auto cause = GENERATE(WakeCause::Button, WakeCause::Timer);
+  const bool wifi_enabled = GENERATE(false, true);
+  CAPTURE(cause, wifi_enabled);
+  TestFixture f;
+  f.settings.wifi_enabled = wifi_enabled;
+  f.settings.onboarding_done = true;
+  f.settings.idle_interval_seconds = 300;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 1000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  test_spy::wifi_has_saved_networks = true;
+  test_spy::sleep_type_to_return = PowerService::SleepType::Deep;
+  BootHandoff handoff{};
+  handoff.initial_lock_state = LockState::Unlocked;
+  handoff.display_painted = true;
+  handoff.measurement_completed = cause == WakeCause::Timer;
+  orch.init(cause, handoff);
+  REQUIRE(test_spy::ble_initialized);
+  REQUIRE(test_spy::ble_connectable);
+  CHECK_FALSE(A::wifi_fallback(orch));
+  CHECK(test_spy::wifi_resume_count == 0);
+  CHECK_FALSE(test_spy::wifi_start_provisioning_called);
+  A::on_sensor_data(orch, MeasuresAGo{});
+
+  SECTION("manual lock releases BLE immediately") { A::lock(orch); }
+  SECTION("automatic lock retains the sixty-second BLE window") {
+    A::auto_lock(orch);
+    REQUIRE(A::window_active(orch));
+    now += 59999;
+    A::connectivity(orch);
+    A::try_enter_sleep(orch);
+    CHECK(test_spy::ble_connectable);
+    CHECK(test_spy::wifi_resume_count == 0);
+    CHECK_FALSE(test_spy::state_saved);
+    ++now;
+    A::connectivity(orch);
+  }
+  SECTION("an active BLE client defers Wi-Fi until disconnect") {
+    test_spy::ble_connected = true;
+    test_spy::ble_authenticated = true;
+    A::lock(orch);
+    now += 65000;
+    A::connectivity(orch);
+    A::try_enter_sleep(orch);
+    CHECK(test_spy::wifi_resume_count == 0);
+    CHECK_FALSE(test_spy::state_saved);
+    test_spy::ble_connected = false;
+    test_spy::ble_authenticated = false;
+    Event disconnected{};
+    disconnected.type = EventType::BleDisconnected;
+    A::dispatch(orch, disconnected);
+  }
+
+  REQUIRE(A::returning(orch));
+  CHECK_FALSE(test_spy::ble_connectable);
+  now += 2999;
+  A::connectivity(orch);
+  A::try_enter_sleep(orch);
+  CHECK(test_spy::wifi_resume_count == 0);
+  CHECK_FALSE(test_spy::state_saved);
+  ++now;
+  A::connectivity(orch);
+  CHECK_FALSE(test_spy::ble_initialized);
+  CHECK(test_spy::wifi_resume_count == (wifi_enabled ? 1 : 0));
+  CHECK_FALSE(test_spy::wifi_start_provisioning_called);
+
+  if (wifi_enabled) {
+    test_spy::wifi_is_connecting = true;
+    A::dispatch(orch, make_wifi_disconnected(WifiDisconnectReason::auth_failed));
+    CHECK(test_spy::wifi_schedule_reconnect_count == 1);
+    CHECK_FALSE(A::wifi_fallback(orch));
+    A::try_enter_sleep(orch);
+    CHECK_FALSE(test_spy::state_saved);
+    test_spy::wifi_is_connecting = false;
+    Event timeout{};
+    timeout.type = EventType::WifiConnectionTimeout;
+    A::dispatch(orch, timeout);
+    CHECK(A::wifi_fallback(orch));
+    A::finish_wifi_suspend(orch);
+    A::connectivity(orch);
+    CHECK(test_spy::wifi_resume_count == 1);
+  }
+  A::try_enter_sleep(orch);
+  CHECK(test_spy::state_saved);
+  CHECK(test_spy::sensor_stopped);
+  CHECK(A::settings(orch).wifi_enabled == wifi_enabled);
 }
 
 TEST_CASE("Sleeping fallback uses the configured GPS interval regardless of elapsed time",
@@ -14989,7 +15097,7 @@ TEST_CASE("A button during the scan handoff keeps BLE ownership",
   orch.init(WakeCause::Timer, handoff);
   CHECK(test_spy::wifi_resume_count == 0);
   CHECK(test_spy::ble_initialized);
-  CHECK(A::wifi_fallback(orch));
+  CHECK_FALSE(A::wifi_fallback(orch));
   CHECK_FALSE(test_spy::measurement_requested);
 }
 
@@ -15527,18 +15635,52 @@ TEST_CASE("BLE provisioning requests are silent and respect Wi-Fi and tracking p
   CHECK_FALSE(test_spy::ble_deinit_called);
 }
 
-TEST_CASE("Cold boot saved-network failure retains fallback-to-sleep behavior",
-          "[Orchestrator][attached][cold_boot]") {
+TEST_CASE("Automatic saved-network connections retry every failure until timeout",
+          "[Orchestrator][wifi][retry]") {
+  const auto cause = GENERATE(WakeCause::PowerOn, WakeCause::Timer);
+  const auto reason =
+      GENERATE(WifiDisconnectReason::auth_failed, WifiDisconnectReason::no_ap_found,
+               WifiDisconnectReason::assoc_failed, WifiDisconnectReason::dhcp_failed,
+               WifiDisconnectReason::connection_lost, WifiDisconnectReason::unknown,
+               WifiDisconnectReason::handshake_failed, WifiDisconnectReason::ap_disconnected);
+  CAPTURE(cause, reason);
   TestFixture f;
   f.settings.wifi_enabled = true;
   f.settings.onboarding_done = true;
   auto orch = f.make_orchestrator();
   test_spy::wifi_has_saved_networks = true;
-  orch.init(WakeCause::PowerOn);
+  BootHandoff handoff{};
+  if (cause == WakeCause::Timer) {
+    handoff.wifi_state = BootWifiState::NetworkFound;
+    std::strcpy(handoff.wifi_ssid, "HomeNet");
+  }
+  orch.init(cause, handoff);
+  test_spy::wifi_is_connecting = true;
   REQUIRE_FALSE(A::bring_up_pending(orch));
   REQUIRE(test_spy::wifi_resume_count == 1);
-  A::dispatch(orch, make_wifi_disconnected(WifiDisconnectReason::auth_failed));
+  for (int attempt = 1; attempt <= 3; ++attempt) {
+    A::dispatch(orch, make_wifi_disconnected(reason));
+    CHECK(test_spy::wifi_schedule_reconnect_count == attempt);
+    CHECK_FALSE(A::wifi_fallback(orch));
+    CHECK_FALSE(A::handoff(orch));
+    CHECK(test_spy::wifi_suspend_count == 0);
+  }
+  A::dispatch(orch, make_wifi_disconnected(WifiDisconnectReason::requested_by_user));
+  CHECK(test_spy::wifi_schedule_reconnect_count == 3);
+  CHECK_FALSE(A::wifi_fallback(orch));
+
+  Event timeout{};
+  timeout.type = EventType::WifiConnectionTimeout;
+  test_spy::wifi_is_connecting = false;
+  A::dispatch(orch, timeout);
   CHECK(A::wifi_fallback(orch));
+  CHECK(A::handoff(orch));
+  CHECK(test_spy::wifi_suspend_mode == WifiService::SuspendMode::StopWifi);
+  A::finish_wifi_suspend(orch);
+  A::dispatch(orch, make_wifi_disconnected(reason));
+  A::connectivity(orch);
+  CHECK(test_spy::wifi_schedule_reconnect_count == 3);
+  CHECK(test_spy::wifi_resume_count == 1);
   CHECK_FALSE(test_spy::wifi_start_provisioning_called);
   CHECK(f.ui_manager.current_screen() != Screen::Provisioning);
 }

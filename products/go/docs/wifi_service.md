@@ -75,7 +75,8 @@ clear IP to `0` and RSSI to `WIFI_RSSI_INVALID`.
 `has_been_online()` distinguishes startup from runtime recovery. It latches on
 the first IP and resets on shutdown, credential clearing, or a fresh connection
 attempt, while scheduled reconnects preserve it. `is_connecting()` covers only
-the armed startup/fallback window, not every internal retry. The provisioning
+an armed connection window while offline, including initial and runtime
+recovery attempts; it does not describe every internal retry. The provisioning
 transport query is meaningful only while provisioning is active.
 
 See [`go_wifi.h`](../main/go_wifi.h) for full signatures and routine state queries.
@@ -116,7 +117,7 @@ Defaults are listed where they exist; the rest come from `GoApp`.
 | `fallback_ssid` | `"airgradient"` | Manufacturing factory AP |
 | `fallback_password` | `"cleanair"` | Manufacturing factory AP password |
 | `fallback_connect_window_ms` | `15000` | Manufacturing initial connection window before failure display and reboot |
-| `reconnect_delay_ms` | `5000` | Delay between runtime reconnect cycles (after the first online) |
+| `reconnect_delay_ms` | `5000` | Delay before a scheduled retry, including before the first successful IP |
 | `serial_number` / `firmware_version` / `model` | — | Local mDNS TXT identity; strings are borrowed for the service lifetime |
 | `hostname` | — | Local mDNS hostname and provisioning hostname |
 | `http_port` | `80` | Shared provisioning and local API listener port |
@@ -182,13 +183,15 @@ Factory credentials are never selected automatically.
 
 ### Runtime Reconnect
 
-After the first IP, `schedule_reconnect()` spaces retry cycles by
-`reconnect_delay_ms` (5 seconds). It preserves `has_been_online()` and the
-explicitly selected saved-network or manufacturing credential source. Saved
-network retries share one 30-second recovery window; successful IP clears it.
-Expiry posts `WifiConnectionTimeout` so the orchestrator can give up and enter
-power-saving fallback. Manufacturing retries retain their
-factory-specific behavior.
+`schedule_reconnect()` delays each retry by `reconnect_delay_ms` (5 seconds),
+including retries before the first successful IP. It preserves
+`has_been_online()` and the saved-network or manufacturing credential source.
+An already-armed connection deadline is retained, so initial failures spend the
+original 30-second window rather than starting a new window for each retry.
+After an online session drops, the first scheduled retry arms a fresh recovery
+window; subsequent retries share it. Successful IP clears the window. Expiry
+posts `WifiConnectionTimeout` so the orchestrator can enter power-saving
+fallback. Manufacturing retries retain their factory-specific behavior.
 
 Go disables manager-level retries (`max_retry_count=0`) and schedules product
 retries itself. A link loss is delivered immediately rather than keeping the
@@ -410,8 +413,10 @@ retained credential source. Both timers are mutated on the orchestrator task.
 
 ## Edge Cases / Errors
 
-- No saved networks opens explicit setup when Wi-Fi entry is requested. A failed
-  cold-boot saved-network connection instead enters power-saving fallback.
+- No saved networks opens explicit setup on cold boot or explicit Wi-Fi enable.
+  Timer and button wakes without credentials fall back when Wi-Fi entry is
+  reached. Automatic saved-network failures retry within the armed connection
+  window, then enter power-saving fallback on expiry; they do not open setup.
 - Setup started by enabling Wi-Fi falls back to the setup page if saved credentials
   fail. App scans and credential changes while Wi-Fi is already enabled do not
   open that page themselves.
@@ -448,6 +453,8 @@ in [`go_wifi.tests.cpp`](../tests/go_wifi.tests.cpp) and cover:
   intermediate `Stopped`, synthesizes one on start failure).
 - Online latches around `ProvisioningEvent::Connected` so
   `has_been_online()` reads true on the subsequent `Stopped`.
+- Initial and runtime retries preserve the original connection deadline, including
+  expiry taking precedence over a due retry and cancellation after successful IP.
 - Runtime reconnect: `schedule_reconnect()` arms the reconnect timer,
   `tick()` retains the explicitly selected saved or factory credentials without
   resetting `has_been_online()`. An empty store never enables factory Wi-Fi in
@@ -461,8 +468,11 @@ in [`go_wifi.tests.cpp`](../tests/go_wifi.tests.cpp) and cover:
 
 The orchestrator tests in [`go_orchestrator.tests.cpp`](../tests/go_orchestrator.tests.cpp)
 drive the higher-level connectivity policy against a stubbed `WifiService`, including
-setup entry, bounded fallback, retained-station BLE handoff, attached provisioning, manufacturing failure display and post-paint
-hold before reboot, and manufacturing reconnection after first IP.
+setup entry, retries across disconnect reasons before the first IP, bounded
+fallback, and fresh connection windows after button wake or timer promotion.
+They also cover BLE ownership and return delays, retained-station handoff,
+attached provisioning, manufacturing failure display and post-paint hold before
+reboot, and manufacturing reconnection after first IP.
 
 See the [host-test workflow](../../../tests/README.md) for running these tests.
 The stubs do not exercise ESP-IDF radio behavior, real AP failover, or BLE/portal
