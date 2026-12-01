@@ -4941,6 +4941,105 @@ TEST_CASE("check_timers: does not auto-lock on Hardware Test screens",
   }
 }
 
+TEST_CASE("display feedback: rejected Wi-Fi disconnect retries current state without a snackbar",
+          "[Orchestrator][display][feedback][display_retry]") {
+  const bool reconnected = GENERATE(false, true);
+  TestFixture f;
+  f.settings.wifi_enabled = true;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  test_spy::wifi_is_online = true;
+  test_spy::wifi_has_been_online = true;
+  REQUIRE(A::update_display(orch));
+  REQUIRE(DisplayService::spy_last_update_connectivity.wifi_connected);
+  REQUIRE_FALSE(DisplayService::spy_last_update_has_snackbar);
+
+  test_spy::wifi_is_online = false;
+  DisplayService::spy_worker_busy = true;
+  A::on_wifi_disconnected(orch, WifiDisconnectReason::connection_lost);
+  REQUIRE(test_spy::wifi_schedule_reconnect_called);
+  const auto attempts = DisplayService::spy_update_count;
+  CHECK(A::compute_queue_timeout_ms(orch) <= 100);
+  now += 99;
+  A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == attempts);
+  ++now;
+  A::check_timers(orch); // Still busy: retain the request for another attempt.
+  CHECK(DisplayService::spy_update_count == attempts + 1);
+  CHECK(DisplayService::spy_last_update_connectivity.wifi_connected);
+
+  test_spy::wifi_is_online = reconnected;
+  DisplayService::spy_worker_busy = false;
+  now += 100;
+  A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == attempts + 2);
+  CHECK(DisplayService::spy_last_update_connectivity.wifi_connected == reconnected);
+  CHECK_FALSE(DisplayService::spy_last_update_has_snackbar);
+  now += 100;
+  A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == attempts + 2);
+}
+
+TEST_CASE("display feedback: rejected measurement updates are retried or satisfied by newer data",
+          "[Orchestrator][display][feedback][display_retry]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  MeasuresAGo data{};
+  data.co2.co2 = 420;
+  A::on_sensor_data(orch, data);
+  REQUIRE(DisplayService::spy_last_update_readings.co2_ppm == 420);
+  DisplayService::spy_worker_busy = true;
+  data.co2.co2 = 600;
+  A::on_sensor_data(orch, data);
+  REQUIRE(DisplayService::spy_last_update_readings.co2_ppm == 420);
+  REQUIRE_FALSE(DisplayService::spy_last_update_has_snackbar);
+  DisplayService::spy_worker_busy = false;
+  SECTION("retry paints the updated readings") {
+    now += 100;
+    A::check_timers(orch);
+    CHECK(DisplayService::spy_last_update_readings.co2_ppm == 600);
+  }
+  SECTION("a newer accepted measurement satisfies the pending retry") {
+    now += 50;
+    data.co2.co2 = 800;
+    A::on_sensor_data(orch, data);
+    CHECK(DisplayService::spy_last_update_readings.co2_ppm == 800);
+  }
+  const auto attempts = DisplayService::spy_update_count;
+  now += 100;
+  A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == attempts);
+}
+
+TEST_CASE("display feedback: ordinary rejection waits for Home without bypassing suppression",
+          "[Orchestrator][display][feedback][display_retry]") {
+  const auto screen = GENERATE(Screen::Settings, Screen::PairingPasskey, Screen::Info);
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  DisplayService::spy_worker_busy = true;
+  REQUIRE_FALSE(A::update_display(orch));
+  REQUIRE_FALSE(DisplayService::spy_last_update_has_snackbar);
+  f.ui_manager.set_screen(screen);
+  A::set_setup_session_active(orch, screen == Screen::Info);
+  const auto attempts = DisplayService::spy_update_count;
+  DisplayService::spy_worker_busy = false;
+  now += 100;
+  CHECK(A::compute_queue_timeout_ms(orch) > 100);
+  A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == attempts);
+  CHECK(f.ui_manager.current_screen() == screen);
+  A::set_setup_session_active(orch, false);
+  f.ui_manager.reset_to_home();
+  A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == attempts + 1);
+  CHECK(DisplayService::spy_last_screen == Screen::Home);
+}
+
 TEST_CASE("display feedback: busy unlock is retried without consuming its lifetime",
           "[Orchestrator][display][feedback]") {
   for (const auto metric : {Metric::None, Metric::Pm25}) {

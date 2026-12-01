@@ -245,7 +245,7 @@ the nearest deadline.
 | Tracking auto-stop | Selected session deadline on the retained monotonic clock | Countdown enabled, Recording or Paused; included in the queue timeout |
 | Tracking Status | `TRACKING_STATUS_REFRESH_INTERVAL_MS` (5000 ms); rejected submissions retry after `TRACKING_STATUS_REFRESH_RETRY_MS` (100 ms) | Status visible, unlocked, and Recording or Paused |
 | Snackbar refresh | `SNACKBAR_DURATION_MS + SNACKBAR_CLEAR_GRACE_MS` (3200 ms, one-shot) | Transient snackbar submitted, sensitive services not paused |
-| Home feedback retry | `DISPLAY_FEEDBACK_RETRY_MS` (100 ms) | Rejected feedback pending on Home, background updates allowed |
+| Home feedback retry | `DISPLAY_FEEDBACK_RETRY_MS` (100 ms) | Rejected submission or BLE availability update pending on Home, background updates allowed |
 | Accelerometer Test | `ACCEL_TEST_POLL_INTERVAL_MS` (500 ms) | Live Accelerometer Test screen open |
 | Wi-Fi initial-connect / fallback | `WifiService::next_deadline_ms()` | While the service has armed a deadline (connection or recovery) |
 | Connectivity handoff | 3 s debounce, 200 ms explicit-release drain, or cleanup retry | The connectivity state has a deadline |
@@ -1055,9 +1055,10 @@ a `BuildContext` and `DisplayValues` frame description:
 5. On acceptance, clear pending feedback and start any new transient snackbar's
    lifetime. Cancel obsolete expiry timers when a message is dismissed or replaced
 
-BLE availability changes, rejected unlock feedback, new transient messages, and
-snackbar removal are retained for retry every 100 ms on Home when background
-updates are allowed.
+Every rejected display submission is retained for retry every 100 ms on Home
+when background updates are allowed, including status-icon and measurement
+updates without a snackbar. BLE availability changes also mark feedback pending.
+Intentionally suppressed background updates do not submit a frame or arm a retry.
 Retries rebuild current state; any accepted render satisfies them, so newer
 input can replace or dismiss pending feedback without replaying an old frame.
 Snackbar expiry starts after submission succeeds, not after painting completes.

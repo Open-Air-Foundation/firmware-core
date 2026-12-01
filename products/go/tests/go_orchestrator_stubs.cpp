@@ -526,6 +526,7 @@ void reset() {
   DisplayService::spy_last_update_has_snackbar = false;
   DisplayService::spy_last_update_locked = true;
   DisplayService::spy_last_update_connectivity = {};
+  DisplayService::spy_last_update_readings = {};
   DisplayService::spy_worker_busy = false;
 }
 

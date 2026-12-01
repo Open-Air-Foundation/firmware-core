@@ -3715,8 +3715,7 @@ bool Orchestrator::update_display(bool wait) {
       }
     }
     AG_LOGI(TAG, "display update done");
-  } else if (_display_feedback_pending || (has_snackbar && snackbar_pending) ||
-             has_snackbar != _display_has_snackbar) {
+  } else {
     // Retry current state, never a saved frame or snackbar pointer. An accepted
     // input/background render also satisfies this request without another paint.
     _display_feedback_pending = true;
