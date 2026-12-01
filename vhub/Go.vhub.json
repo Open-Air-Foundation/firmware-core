@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "84c1310",
+  "rev": "6b78475",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -2526,6 +2526,64 @@
       ],
       "references": [
         "products/go/docs/wifi_service.md"
+      ]
+    },
+    {
+      "id": "go.wifi.button-wake-recovery",
+      "title": "Power wake reconnects saved Wi-Fi after an outage",
+      "objective": "Verify Go reconnects to saved Wi-Fi after a Power wake and manual lock.",
+      "category": "Network",
+      "sub_category": "Reconnect",
+      "applicability": [
+        "V1",
+        "V2"
+      ],
+      "setup": [
+        "Go has saved credentials for the test Wi-Fi network.",
+        "The test access point is on and can be switched off and on.",
+        "No other saved Go networks are available.",
+        "Access to the router’s list of currently connected devices.",
+        "A USB data cable.",
+        "A computer with the AirGradient logging tool.",
+        "The saved Idle Interval is not a custom value."
+      ],
+      "steps": [
+        {
+          "action": "Stop tracking. Record Wi-Fi under Settings > Wi-Fi, and Idle int. and Auto Lock under Settings > Operations. Set Idle Interval to 5 minutes and Auto Lock Off. Set Wi-Fi Off, then On.",
+          "expected_result": "The original settings are recorded and the test settings are selected."
+        },
+        {
+          "action": "Read the serial from Settings > About Device and identify Go in the router’s connected-device list. Disconnect all BLE clients, return Home and lock with Power. Allow up to 30 seconds for connection.",
+          "expected_result": "Home shows connected Wi-Fi and the router lists Go as connected."
+        },
+        {
+          "action": "Connect USB and open the AirGradient logging tool. Switch the access point off. Leave Go untouched and watch the logs for deep-sleep entry, allowing up to 90 seconds.",
+          "expected_result": "Go disconnects and enters deep sleep without opening setup. Home remains readable."
+        },
+        {
+          "action": "Within 30 seconds of sleep entry, press and release Power once. Keep the access point off and BLE clients disconnected. Allow up to 30 seconds for Home.",
+          "expected_result": "Home is unlocked and shows Bluetooth available. No network setup page opens."
+        },
+        {
+          "action": "Switch the access point back on and confirm it is ready. Keep Go unlocked and leave its Wi-Fi setting unchanged.",
+          "expected_result": "The access point is available and Go remains unlocked."
+        },
+        {
+          "action": "Press and release Power to lock Home. Leave Go untouched and watch Home and the router’s connected-device list for up to 60 seconds.",
+          "expected_result": "Go reconnects: Home shows connected Wi-Fi and the router lists Go as connected. No credential entry, Wi-Fi toggle or extra wake is needed.",
+          "evidence": [
+            "Save a Home photo after reconnection. If it fails, record the router connection state and save any available logs before retrying."
+          ]
+        }
+      ],
+      "cleanup": [
+        "Switch the access point back on, including after interruption.",
+        "Wake and unlock Go if needed. Restore Idle Interval, Auto Lock and Wi-Fi to their recorded values. Return Home and disconnect the logging tool and USB. Record any restoration failure."
+      ],
+      "references": [
+        "products/go/docs/orchestrator.md#runtime-initialization",
+        "products/go/docs/orchestrator.md#connectivity-ownership",
+        "products/go/docs/power_management.md#button-wake-path"
       ]
     },
     {
