@@ -11,7 +11,7 @@ the new frame is painted by the worker.
 |---|---|
 | [`products/go/main/go_display.h`](../main/go_display.h) | `DisplayService` class, `DisplayValues` struct, `RtcDisplaySnapshot` struct, `Screen` enum, free functions |
 | [`products/go/main/go_display.cpp`](../main/go_display.cpp) | Rendering pipeline, refresh logic, worker task, display driver, RTC snapshot storage, session-screen draw routines |
-| [`products/go/main/go_display_refresh.h`](../main/go_display_refresh.h) | Host-testable Home cooldown policy and completed-refresh counter |
+| [`products/go/main/go_display_refresh.h`](../main/go_display_refresh.h) | Host-testable menu and Home refresh policy and completed-refresh counter |
 | [`products/go/main/go_display_chart.h`](../main/go_display_chart.h) | Shared history extraction for interactive and timer-wake rendering |
 | [`products/go/main/go_text_wrap.h`](../main/go_text_wrap.h) | Pure host-testable word-wrap helper (`compute_wrapped_lines`) used by `_draw_info()` and the auto-wrapped Provisioning status line |
 | [`products/go/main/go_text_wrap.cpp`](../main/go_text_wrap.cpp) | Implementation of the word-wrap helper |
@@ -230,8 +230,9 @@ blocks. This keeps the framebuffer immutable until the waveform and all
 SSD1680 RAM writes finish.
 
 Partial updates use a direct full-width framebuffer span. Body updates pass
-bytes 288–3999 (rows 18–249, 3712 bytes). Setup-session updates and Home
-header updates during cooldown pass bytes 0–3999 (the full 128×250 canvas). The driver copies either span into the DMA
+bytes 288–3999 (rows 18–249, 3712 bytes). Setup-session updates, returns from
+menus to Home, and Home header updates during cooldown pass bytes 0–3999 (the
+full 128×250 canvas). The driver copies either span into the DMA
 bounce buffer before its synchronous SPI transfer, so no intermediate region
 buffer is required.
 
@@ -300,13 +301,16 @@ The first matching rule wins:
 3. Within a setup session: full-canvas Partial.
 4. Home → Home, or a lock-state change returning to Home: apply the cooldown
    policy below, including the header when it changes.
-5. Other menu navigation, including returning Home: body-only Partial. Entry to
-   pairing or shutdown bypasses this rule.
+5. Other menu navigation: Partial, covering the full canvas when returning Home
+   and only the body otherwise. Entry to pairing or shutdown bypasses this rule.
 6. Other updates: Full when cleanup is due; otherwise Fast for pending menu
    cleanup or non-navigable screens, and Partial for eligible navigable updates.
 
-Ordinary menu navigation defers header changes and cleanup. Locking from a menu,
-by Power button or auto-lock, updates the lock icon and snackbar together.
+Ordinary menu navigation defers header changes and cleanup. Returning Home paints
+the current header in the same Partial refresh as the dashboard, even if its
+values match the last menu submission. This does not reset the cleanup counter
+or restart the cooldown. Locking from a menu, by Power button or auto-lock,
+updates the lock icon and snackbar together using the Home cooldown policy.
 Setup, pairing, and shutdown transitions retain their dedicated rules.
 
 ### Home Cooldown
@@ -378,7 +382,8 @@ Writing both RAM planes ensures that after a Fast refresh, the basemap
   text block versus Provisioning's full-canvas QR layout) clear
   cleanly without falling back to the Full waveform's ~3 s flash.
 
-Menu partials write only the body (y = 18..249). Home cooldown partials also
+Menu partials write only the body (y = 18..249), except returns to Home, which
+include the header. Home cooldown partials also
 include the header when needed. `update()` selects the region before handing
 the immutable frame to the worker.
 

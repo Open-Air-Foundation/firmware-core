@@ -22,6 +22,11 @@ public:
 
   uint8_t differential_ops() const { return _differential_ops; }
 
+  DisplayRefreshDecision menu_update(bool returning_home) const {
+    // Returning Home must paint header changes deferred during menu navigation.
+    return {RefreshMode::Partial, returning_home};
+  }
+
   DisplayRefreshDecision home_update(bool header_changed, bool menu_cleanup_due, uint32_t now_ms,
                                      uint8_t max_partial_ops, uint32_t cooldown_ms) const {
     const bool cooling_down =
