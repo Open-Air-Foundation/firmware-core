@@ -97,8 +97,11 @@ a new session. It restores the saved display readings and renders the started
 session before sensor warmup finishes; see the
 [silent restart flow](gps_service.md#starting-tracking-while-gps-sleeps).
 It does not restore stale receiver deadlines after the power cycle.
-Timer and button wake with Wi-Fi enabled imply runtime fallback; a scan-selected
-SSID in the handoff permits a new connection attempt.
+Interactive startup clears runtime Wi-Fi fallback regardless of wake cause.
+With Wi-Fi enabled and saved credentials, connectivity reconciliation allows a
+fresh connection window once BLE releases ownership. A scan-selected SSID in
+the handoff supplies the first target; selection is not required for a timer
+wake that has already promoted to the orchestrator.
 
 Measurement logs have a separate resume sequence: cold boot clears the selected
 log, while a sleep wake resumes the retained sequence when logging is enabled.
@@ -188,8 +191,10 @@ creates a new route from its one-shot start intent.
 `init()` reconciles connectivity after sensor and power baselines are ready.
 Wi-Fi initializes lazily. A `NetworkFound` boot handoff supplies the SSID selected
 by the fast-path scan and starts a fresh connection window in the orchestrator.
-Button wake uses BLE for interaction and can retain runtime Wi-Fi fallback until
-a later timer-wake scan or explicit Wi-Fi re-enable permits a new attempt.
+Button wake uses BLE for interaction first. Manual lock, expiry of the auto-lock
+BLE window, or client disconnect while locked leads through the existing
+[BLE return delay](#connectivity-ownership) before Wi-Fi can start. Wi-Fi disabled
+remains off; a wake without saved credentials does not automatically open setup.
 
 ## Application State
 
@@ -317,7 +322,7 @@ Events are dispatched by type:
 | `Co2CalibrationDone` | Show result snackbar, notify BLE command result, update display |
 | `Co2AbcPeriodDone`, `TvocNoxLearningOffsetDone` | Report asynchronous sensor-setting outcomes |
 | `WifiConnected` | `on_wifi_connected()` — outside provisioning, show bring-up success or reconnect feedback, activate local HTTP, and start/arm cloud |
-| `WifiDisconnected` | `on_wifi_disconnected()` — `cloud.disarm()` then disconnect-policy router. Before first online, connectivity failures open provisioning; after first online, every reason except `requested_by_user` requests reconnect. |
+| `WifiDisconnected` | `on_wifi_disconnected()` — disarm cloud and apply [disconnect policy](#disconnect-policy): automatic connection failures retry within the armed window; explicit setup and manufacturing have separate handling. |
 | `WifiConnectionTimeout` | End a bounded connection window: open explicit setup or enter fallback; manufacturing uses its failure/reboot flow |
 | `CloudStopped` / `WifiSuspendComplete` | Advance asynchronous connectivity cleanup |
 | `BleProvisioningRequest` / `BleProvisioningScanComplete` | Admit or finish attached provisioning through `WifiService` |
@@ -900,10 +905,11 @@ gated on the broader `_setup_session_active` so users on
 `on_wifi_disconnected()` first checks connection eligibility. Own teardown
 (`requested_by_user`) is ignored. Other reasons disarm cloud and clear RSSI.
 
-| Context | Terminal Failure Policy |
+| Context | Failure Policy |
 |---|---|
 | Explicit Wi-Fi setup, saved-network attempt | Open the provisioning page |
-| Automatic initial connection | Enter runtime Wi-Fi fallback |
+| Automatic initial connection with an armed window | Retry every non-user disconnect reason within the original 30-second window; enter fallback on expiry |
+| Automatic initial connection without an armed window | Enter runtime Wi-Fi fallback |
 | Previously online | Schedule delayed retries within a shared 30-second recovery window; enter fallback on exhaustion |
 | Manufacturing startup | Wait for the 15-second factory window, paint failure, hold one second, and reboot to onboarding |
 | Manufacturing after successful IP | Retry the transient factory network |
@@ -911,9 +917,15 @@ gated on the broader `_setup_session_active` so users on
 `enter_wifi_fallback()` preserves the saved Wi-Fi preference and reconciles
 radio shutdown. It allows Idle power saving when activity gates clear. While the
 orchestrator remains awake, sensor deadlines do not restart Wi-Fi. Explicit
-Wi-Fi re-enable or a later boot handoff with a scanned saved SSID permits a new
-connection attempt. Successful IP clears fallback and recomputes corrections.
-See [timer-wake scanning](power_management.md#fast-path-timer-wake).
+Wi-Fi re-enable or a later interactive startup permits a new connection attempt.
+A timer wake that returns directly to sleep never starts the orchestrator; see
+[timer-wake scanning](power_management.md#fast-path-timer-wake). Successful IP
+clears fallback and recomputes corrections.
+
+Automatic retries include authentication, handshake, association, DHCP, and
+AP-not-found failures, even before the first successful IP. Retries do not renew
+the connection deadline. See [retry timing](wifi_service.md#runtime-reconnect)
+for the service-owned delay and deadline behavior.
 
 ### Provisioning Event Routing
 
