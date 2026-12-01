@@ -260,8 +260,12 @@ complete — a change in `is_bms_charging()` or the BMS power source) it refresh
 the display and, when a BLE client is connected, pushes a `{charging, bat_pct,
 bat_v}` Status delta via `notify_charging_status()` so the app reflects the
 change without polling. Tracking transitions have their own Status notifications.
-GPS fix events update the internal GPS cache without refreshing or notifying
-Status independently; clients poll Status for its GPS fields. See
+GPS fix events update the internal GPS cache. Gaining or losing a valid fix
+requests a background display update; coordinate, satellite-count, and 2D/3D
+changes alone do not repaint Home. Rejected submissions use the Home retry path,
+and menu, pairing, and setup suppression still applies. GPS Test continues to
+refresh on every fix event. GPS events do not refresh or notify BLE Status
+independently; clients poll Status for its GPS fields. See
 [Status](../go_ble_client.md#6-status-characteristic) for the wire contract.
 
 `compute_queue_timeout_ms()` selects the minimum remaining time across active
@@ -1084,7 +1088,8 @@ settings activation, `clear_data()`, `factory_reset()`, `save_tag()`,
 `on_sensor_data()` when no refresh is pending, `on_ble_connected()`,
 `on_ble_disconnected()`,
 `on_ble_auth_complete()`, `on_ble_config_write()` (Set branch),
-`on_bms_status_timer()`, snackbar refresh timer in `check_timers()`.
+`on_gps_fix()` when validity changes outside GPS Test, `on_bms_status_timer()`,
+snackbar refresh timer in `check_timers()`.
 
 `request_background_display_update()` uses `background_display_update_allowed()`
 to skip active setup sessions, pairing focus, and menu screens.

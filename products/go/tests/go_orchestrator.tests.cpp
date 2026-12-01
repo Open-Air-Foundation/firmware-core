@@ -4619,10 +4619,96 @@ TEST_CASE("on_gps_fix: ignores data when GPS is inactive", "[Orchestrator][event
 
   GpsData fix{};
   fix.position.latitude = 48.8566;
+  fix.fix.fix_type = GpsFixType::Fix3D;
+  const auto updates = DisplayService::spy_update_count;
   A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates);
 
   // Latitude should still be the invalid sentinel
   REQUIRE(A::latest_gps(orch).position.latitude == GPS_LATITUDE_INVALID);
+}
+
+TEST_CASE("on_gps_fix: Home repaints only when fix validity changes",
+          "[Orchestrator][events][gps_icons]") {
+  TestFixture f;
+  f.settings.gps_mode = GpsMode::AlwaysOn;
+  auto orch = f.make_orchestrator();
+  REQUIRE(A::update_display(orch));
+  const auto updates = DisplayService::spy_update_count;
+  GpsData fix{};
+  A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates);
+  fix.fix.fix_type = GpsFixType::Fix2D;
+  A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  CHECK(DisplayService::spy_last_update_connectivity.gps_fix);
+  fix.fix.fix_type = GpsFixType::Fix3D;
+  fix.position.latitude = 48.8566;
+  fix.fix.satellite_count = 8;
+  A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  CHECK(A::latest_gps(orch).position.latitude == 48.8566);
+  CHECK(A::latest_gps(orch).fix.satellite_count == 8);
+  fix.fix.fix_type = GpsFixType::NoFix;
+  A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates + 2);
+  CHECK_FALSE(DisplayService::spy_last_update_connectivity.gps_fix);
+  A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates + 2);
+}
+
+TEST_CASE("on_gps_fix: busy Home retries fix acquisition and loss",
+          "[Orchestrator][events][gps_icons]") {
+  const bool had_fix = GENERATE(false, true);
+  TestFixture f;
+  f.settings.gps_mode = GpsMode::AlwaysOn;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  GpsData fix{};
+  fix.fix.fix_type = had_fix ? GpsFixType::Fix3D : GpsFixType::NoFix;
+  A::on_gps_fix(orch, fix);
+  REQUIRE(A::update_display(orch));
+  const auto updates = DisplayService::spy_update_count;
+  DisplayService::spy_worker_busy = true;
+  fix.fix.fix_type = had_fix ? GpsFixType::NoFix : GpsFixType::Fix3D;
+  A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  CHECK(DisplayService::spy_last_update_connectivity.gps_fix == had_fix);
+  // Repeating the same validity must not add requests or postpone the retry.
+  now += 50;
+  A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  DisplayService::spy_worker_busy = false;
+  now += 50;
+  A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == updates + 2);
+  CHECK(DisplayService::spy_last_update_connectivity.gps_fix == !had_fix);
+  now += 100;
+  A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == updates + 2);
+}
+
+TEST_CASE("on_gps_fix: validity transitions preserve background screen suppression",
+          "[Orchestrator][events][gps_icons]") {
+  const auto screen =
+      GENERATE(Screen::Settings, Screen::TrackingStatus, Screen::PairingPasskey, Screen::Info);
+  TestFixture f;
+  f.settings.gps_mode = GpsMode::AlwaysOn;
+  auto orch = f.make_orchestrator();
+  f.ui_manager.set_screen(screen);
+  A::set_setup_session_active(orch, screen == Screen::Info);
+  const auto updates = DisplayService::spy_update_count;
+  GpsData fix{};
+  fix.fix.fix_type = GpsFixType::Fix3D;
+  A::on_gps_fix(orch, fix);
+  CHECK(is_fix_valid(A::latest_gps(orch).fix));
+  CHECK(DisplayService::spy_update_count == updates);
+  CHECK(f.ui_manager.current_screen() == screen);
+  A::set_setup_session_active(orch, false);
+  f.ui_manager.reset_to_home();
+  REQUIRE(A::update_display(orch));
+  CHECK(DisplayService::spy_last_update_connectivity.gps_fix);
 }
 
 TEST_CASE("on_gps_fix: NoFix data clears cached fix when GPS is active", "[Orchestrator][events]") {
@@ -7373,8 +7459,10 @@ TEST_CASE("GPS Test: entry starts receiver + fast posting, first fix freezes TTF
   const uint32_t latched = A::gps_ttff_ms(orch);
 
   // A later fix must not move the frozen TTFF.
+  const auto updates = DisplayService::spy_update_count;
   A::dispatch(orch, fix);
   CHECK(A::gps_ttff_ms(orch) == latched);
+  CHECK(DisplayService::spy_update_count == updates + 1);
 
   // Exit (any tap) restores the default posting cadence and stops the
   // receiver the test ungated (GPS still inactive per settings).
