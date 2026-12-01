@@ -3309,7 +3309,8 @@ void Orchestrator::on_wifi_disconnected(WifiDisconnectReason reason) {
                                                                 : ProvisioningTransport::BleOnly);
       return;
     }
-    if (_wifi_fallback || !_svc.wifi.has_been_online()) {
+    // Spend an armed connection window regardless of failure reason or wake cause.
+    if (!_svc.wifi.is_connecting() && (_wifi_fallback || !_svc.wifi.has_been_online())) {
       enter_wifi_fallback();
     } else {
       const WifiStaticIpConfig *ip = _settings.static_ip.ip != 0 ? &_settings.static_ip : nullptr;

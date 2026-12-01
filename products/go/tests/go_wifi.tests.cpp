@@ -26,6 +26,7 @@
 #include "types/provisioning_types.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cstring>
 #include <string>
@@ -1695,6 +1696,58 @@ TEST_CASE("WifiService reuses cleanup worker across reconnect and shutdown",
     CHECK(WifiServiceTestAccess::worker(f.svc) == worker);
   }
   CHECK(f.rtos.notifications.size() == 3);
+}
+
+TEST_CASE("Initial saved-network retries preserve the original deadline", "[go_wifi][retry]") {
+  const bool wake_selected = GENERATE(false, true);
+  CAPTURE(wake_selected);
+  Fixture f;
+  f.seed_network();
+  f.rtos.set_now(1000);
+  REQUIRE(f.svc.resume_station(nullptr, wake_selected ? "saved" : nullptr));
+  REQUIRE(WifiServiceTestAccess::deadline(f.svc) == 31000);
+
+  for (uint32_t now : {2000u, 8000u, 14000u, 20000u}) {
+    f.rtos.set_now(now);
+    f.hal.sta_disconnected_cb(/*WIFI_REASON_AUTH_FAIL*/ 202);
+    REQUIRE(f.rtos.has_event(EventType::WifiDisconnected));
+    CHECK_FALSE(f.svc.has_been_online());
+    CHECK(f.svc.is_connecting());
+    f.svc.schedule_reconnect();
+    CHECK(WifiServiceTestAccess::deadline(f.svc) == 31000);
+    const auto attempts = f.hal.connect_calls;
+    f.svc.tick(now + 4999);
+    CHECK(f.hal.connect_calls == attempts);
+    f.rtos.set_now(now + 5000);
+    f.svc.tick(now + 5000);
+    CHECK(f.hal.connect_calls == attempts + 1);
+    CHECK(WifiServiceTestAccess::deadline(f.svc) == 31000);
+    f.rtos.captured.clear();
+  }
+
+  SECTION("expiry wins over a retry due at the same time") {
+    f.rtos.set_now(26000);
+    f.hal.sta_disconnected_cb(202);
+    f.svc.schedule_reconnect();
+    const auto attempts = f.hal.connect_calls;
+    f.rtos.set_now(31000);
+    f.svc.tick(31000);
+    CHECK(f.rtos.has_event(EventType::WifiConnectionTimeout));
+    CHECK_FALSE(f.svc.is_connecting());
+    CHECK(f.hal.connect_calls == attempts);
+    CHECK(WifiServiceTestAccess::reconnect_at(f.svc) == 0);
+  }
+  SECTION("successful retry clears the deadline") {
+    f.rtos.set_now(26000);
+    f.hal.got_ip_cb(0x0100A8C0);
+    f.svc.tick(26000);
+    CHECK(f.svc.is_online());
+    CHECK(f.svc.has_been_online());
+    CHECK_FALSE(f.svc.is_connecting());
+    CHECK(f.svc.next_deadline_ms() == 0);
+    f.svc.tick(31000);
+    CHECK_FALSE(f.rtos.has_event(EventType::WifiConnectionTimeout));
+  }
 }
 
 TEST_CASE("Runtime retries share one total connection deadline", "[go_wifi][fallback]") {
