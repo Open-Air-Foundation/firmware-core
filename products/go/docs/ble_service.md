@@ -126,6 +126,10 @@ subscription, or delivery. `is_authenticated()` reads the stack's live security
 state and requires an active link; the UI uses it for the connected icon.
 `is_initialized()` latches only after advertising starts successfully. The
 borrowed server exists before that point, so pointer presence is not readiness.
+`is_connectable()` additionally requires connectable advertising to be allowed;
+it becomes false during return handoff even while the stack remains initialized.
+The UI shows BLE while connectable or already connected, and uses authentication
+to choose the connected glyph.
 
 ## Behavior
 

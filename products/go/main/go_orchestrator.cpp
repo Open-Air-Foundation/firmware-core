@@ -621,6 +621,8 @@ void Orchestrator::check_ble_idle_timeout() {
     _ble_window = BleWindow::Closed;
     stop_ble();
     _connectivity = ConnectivityState::Off;
+    // Teardown suppresses disconnect callbacks; submit the new icon state here.
+    request_background_display_update(/*wait=*/true);
   }
 }
 
@@ -3799,7 +3801,7 @@ BuildContext Orchestrator::build_context() const {
           },
       .connectivity =
           {
-              .ble_enabled = (_svc.ble_service.is_initialized()),
+              .ble_enabled = _svc.ble_service.is_connectable() || _svc.ble_service.is_connected(),
               // "connected" icon = usable (encrypted) link, not merely GAP-linked.
               .ble_connected = _svc.ble_service.is_authenticated(),
               // Icon reflects the saved preference; glyph reflects link state.
@@ -4357,6 +4359,7 @@ void Orchestrator::activate_ble() {
     start_wifi_cleanup(true);
     return;
   }
+  const bool was_connectable = _svc.ble_service.is_connectable();
   _connectivity = ConnectivityState::Ble;
   init_ble_if_available();
   if (!_svc.ble_service.is_initialized()) {
@@ -4365,6 +4368,12 @@ void Orchestrator::activate_ble() {
     return;
   }
   reconcile_ble_window();
+  if (!was_connectable) {
+    // Handoff completion and successful retries have no BLE connection event.
+    // Let a caller's next frame satisfy this, or retry on Home from check_timers().
+    _display_feedback_pending = true;
+    _display_feedback_retry_ms = static_cast<uint32_t>(RTOS::get_time_ms());
+  }
 }
 
 void Orchestrator::begin_ble_return() {
@@ -4374,6 +4383,9 @@ void Orchestrator::begin_ble_return() {
   _connectivity = ConnectivityState::DelayToWifi;
   _connectivity_deadline_ms =
       static_cast<uint32_t>(RTOS::get_time_ms()) + CONNECTIVITY_HANDOFF_DELAY_MS;
+  // Advertising has stopped, even though the stack stays initialized until teardown.
+  _display_feedback_pending = true;
+  _display_feedback_retry_ms = static_cast<uint32_t>(RTOS::get_time_ms());
 }
 
 void Orchestrator::resume_wifi(const char *saved_ssid) {

@@ -459,6 +459,7 @@ public:
     spy_last_screen = values.screen;
     spy_last_update_has_snackbar = values.snackbar_text != nullptr;
     spy_last_update_locked = values.header.locked;
+    spy_last_update_connectivity = values.header.connectivity;
     return true;
   }
 
@@ -484,6 +485,7 @@ public:
   inline static bool spy_last_update_wait = false;
   inline static bool spy_last_update_has_snackbar = false;
   inline static bool spy_last_update_locked = true;
+  inline static ConnectivityStatus spy_last_update_connectivity{};
   inline static bool spy_worker_busy = false;
   inline static void (*spy_on_init)(const DisplayValues &) = nullptr;
 };

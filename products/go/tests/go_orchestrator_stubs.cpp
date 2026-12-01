@@ -150,6 +150,7 @@ std::set<uint32_t> existing_route_session_ids;
 
 // --- BleService ---
 bool ble_init_called = false;
+bool ble_start_advertising_result = true;
 bool ble_deinit_called = false;
 bool ble_initialized = false;
 bool ble_connected = false;
@@ -393,6 +394,7 @@ void reset() {
   existing_route_session_ids.clear();
 
   ble_init_called = false;
+  ble_start_advertising_result = true;
   ble_deinit_called = false;
   ble_initialized = false;
   ble_connected = false;
@@ -523,6 +525,7 @@ void reset() {
   DisplayService::spy_last_update_wait = false;
   DisplayService::spy_last_update_has_snackbar = false;
   DisplayService::spy_last_update_locked = true;
+  DisplayService::spy_last_update_connectivity = {};
   DisplayService::spy_worker_busy = false;
 }
 
@@ -940,6 +943,9 @@ bool BleService::init_stack_and_register(const char * /*serial*/, const char *, 
 
 bool BleService::start_advertising() {
   test_spy::connectivity_calls.push_back("ble_start");
+  if (!test_spy::ble_start_advertising_result) {
+    return false;
+  }
   test_spy::ble_initialized = true;
   return true;
 }
@@ -960,6 +966,10 @@ void BleService::set_disconnect_observer(AgBleDisconnectCallback cb) {
 }
 
 bool BleService::is_initialized() const { return test_spy::ble_initialized; }
+
+bool BleService::is_connectable() const {
+  return test_spy::ble_initialized && test_spy::ble_connectable;
+}
 
 bool BleService::is_connected() const { return test_spy::ble_connected; }
 

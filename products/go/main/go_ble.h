@@ -300,6 +300,8 @@ public:
   void set_tracking_stop_reason(TrackingStopReason reason) { _stop_reason = reason; }
   bool is_initialized() const;
   bool set_connectable(bool allowed);
+  /// True while initialized and connectable advertising is allowed.
+  bool is_connectable() const;
 
   bool export_active() const { return _export_active.load(); }
   /// True while a GAP link exists (not necessarily usable).

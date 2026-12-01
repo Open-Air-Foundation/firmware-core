@@ -593,12 +593,25 @@ Wi-Fi worker prevents HTTP/mDNS teardown from blocking the input loop. Cleanup
 failure retries before BLE starts. Tracking selects driver release; Idle with
 Wi-Fi enabled selects service-only suspension.
 
+When BLE activation succeeds, including after cleanup or an initialization
+retry, the orchestrator marks display feedback pending. An intervening UI frame
+satisfies it; otherwise the timer loop submits the current state on Home and
+retries if the display is busy. Already-active BLE does not request another
+repaint during reconciliation. Normal menu, focus-screen, and setup-session
+suppression still applies.
+
 Auto-lock opens a 60-second connection window once BLE is ready. It does not run
 while unlocked, connected, or tracking. Unlock, client connection, and Tracking
 close the window. Manual lock does not create one. After the window expires or
 a client disconnects while locked, advertising is suppressed during the
 three-second return delay before Wi-Fi services resume or the device becomes
 sleep-eligible.
+
+Starting that return delay marks display feedback pending so Home removes the
+available BLE icon when advertising stops, without waiting for stack teardown.
+A busy display retries the current state. An existing link keeps the BLE icon
+visible; authentication still selects its connected glyph. Unlocking during the
+return delay restores advertising and marks the new availability for display.
 
 An accepted `release_ble` locks the device, closes the window, disables advertising,
 and allows 200 ms for the result notification before teardown. It skips the normal
@@ -624,8 +637,10 @@ clear the baseline. Pending Config, History, or attached-provisioning writes
 defer expiry until their events are dispatched; timer checks never consume them.
 
 At expiry the orchestrator closes the connection window, calls `stop_ble()`,
-and sets ownership to Off. Normal connectivity reconciliation then selects the
-next owner. There is no release acknowledgement, Status disconnect notice, or
+and sets ownership to Off. It requests a background display update with
+`wait=true` because teardown suppresses the normal disconnect callback. Normal
+connectivity reconciliation then selects the next owner. There is no release
+acknowledgement, Status disconnect notice, or
 notification-drain delay. Sleep eligibility remains governed by
 [Sleep Cycle](#sleep-cycle). The
 [client reference](../go_ble_client.md#idle-connection-timeout) owns client-visible
@@ -1040,8 +1055,9 @@ a `BuildContext` and `DisplayValues` frame description:
 5. On acceptance, clear pending feedback and start any new transient snackbar's
    lifetime. Cancel obsolete expiry timers when a message is dismissed or replaced
 
-Rejected unlock feedback, new transient messages, and snackbar removal are
-retained for retry every 100 ms on Home when background updates are allowed.
+BLE availability changes, rejected unlock feedback, new transient messages, and
+snackbar removal are retained for retry every 100 ms on Home when background
+updates are allowed.
 Retries rebuild current state; any accepted render satisfies them, so newer
 input can replace or dismiss pending feedback without replaying an old frame.
 Snackbar expiry starts after submission succeeds, not after painting completes.
