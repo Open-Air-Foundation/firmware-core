@@ -461,6 +461,7 @@ public:
     spy_last_update_locked = values.header.locked;
     spy_last_update_connectivity = values.header.connectivity;
     spy_last_update_readings = values.home.readings;
+    spy_last_update_battery = values.header.battery;
     return true;
   }
 
@@ -488,6 +489,7 @@ public:
   inline static bool spy_last_update_locked = true;
   inline static ConnectivityStatus spy_last_update_connectivity{};
   inline static DisplayReadings spy_last_update_readings{};
+  inline static BatteryStatus spy_last_update_battery{};
   inline static bool spy_worker_busy = false;
   inline static void (*spy_on_init)(const DisplayValues &) = nullptr;
 };

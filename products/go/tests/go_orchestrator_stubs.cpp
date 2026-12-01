@@ -527,6 +527,7 @@ void reset() {
   DisplayService::spy_last_update_locked = true;
   DisplayService::spy_last_update_connectivity = {};
   DisplayService::spy_last_update_readings = {};
+  DisplayService::spy_last_update_battery = {};
   DisplayService::spy_worker_busy = false;
 }
 

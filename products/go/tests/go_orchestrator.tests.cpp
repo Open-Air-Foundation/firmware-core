@@ -746,6 +746,7 @@ public:
   static void shutdown(Orchestrator &o) { o.shutdown(); }
   static void shutdown(Orchestrator &o, ShipModeRequest reason) { o.shutdown(reason); }
   static void on_bms_status_timer(Orchestrator &o) { o.on_bms_status_timer(); }
+  static void on_bms_timer(Orchestrator &o) { o.on_bms_timer(); }
   static void apply_settings_change(Orchestrator &o) { o.apply_settings_change(); }
   static void apply_config_update(Orchestrator &o, const GoConfigUpdate &update) {
     o.apply_config_update(update, GoConfigSource::Ui);
@@ -8311,6 +8312,132 @@ TEST_CASE("background suppression: BMS status change on MainMenu does not update
   A::on_bms_status_timer(orch);
 
   CHECK(DisplayService::spy_update_count == 0);
+}
+
+TEST_CASE("BMS icons: either poll publishes charging and plug transitions exactly once",
+          "[Orchestrator][bms_icons]") {
+  const bool full_poll = GENERATE(false, true);
+  struct Transition {
+    BmsChargingState before_charge;
+    BmsPowerSource before_source;
+    BmsChargingState after_charge;
+    BmsPowerSource after_source;
+  };
+  const Transition transitions[] = {
+      {BmsChargingState::NotCharging, BmsPowerSource::None, BmsChargingState::FastCharge,
+       BmsPowerSource::UnknownAdapter},
+      {BmsChargingState::FastCharge, BmsPowerSource::UnknownAdapter, BmsChargingState::NotCharging,
+       BmsPowerSource::None},
+      {BmsChargingState::FastCharge, BmsPowerSource::UnknownAdapter,
+       BmsChargingState::ChargeTerminationDone, BmsPowerSource::UnknownAdapter},
+      {BmsChargingState::NotCharging, BmsPowerSource::None, BmsChargingState::NotCharging,
+       BmsPowerSource::UnknownAdapter},
+      {BmsChargingState::ChargeTerminationDone, BmsPowerSource::UnknownAdapter,
+       BmsChargingState::NotCharging, BmsPowerSource::None},
+  };
+  for (const auto &transition : transitions) {
+    CAPTURE(full_poll, transition.before_charge, transition.after_charge, transition.before_source,
+            transition.after_source);
+    TestFixture f;
+    auto orch = f.make_orchestrator();
+    uint32_t now = 100;
+    ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+    PowerSnapshot previous{};
+    previous.charging_status = transition.before_charge;
+    previous.charger_status.charging_state = transition.before_charge;
+    previous.charger_status.power_source = transition.before_source;
+    A::set_latest_power(orch, previous);
+    REQUIRE(A::update_display(orch));
+    test_spy::snapshot_to_return = previous;
+    test_spy::snapshot_to_return.charging_status = transition.after_charge;
+    test_spy::snapshot_to_return.charger_status.charging_state = transition.after_charge;
+    test_spy::snapshot_to_return.charger_status.power_source = transition.after_source;
+    f.stub_bms.status = test_spy::snapshot_to_return.charger_status;
+    test_spy::ble_initialized = true;
+    test_spy::ble_connected = true;
+    test_spy::ble_authenticated = true;
+    const auto updates = DisplayService::spy_update_count;
+    DisplayService::spy_worker_busy = true;
+    if (full_poll) {
+      now = 30000;
+      A::check_timers(orch); // The full poll suppresses the fast poll on this tick.
+      CHECK(f.stub_bms.status_reads == 0);
+    } else {
+      A::on_bms_status_timer(orch);
+    }
+    CHECK(DisplayService::spy_update_count == updates + 1);
+    CHECK(DisplayService::spy_last_update_wait);
+    CHECK_FALSE(DisplayService::spy_worker_busy);
+    CHECK(DisplayService::spy_last_update_battery.is_charging ==
+          is_bms_charging(transition.after_charge));
+    CHECK(DisplayService::spy_last_update_battery.is_plugged_in ==
+          bms_power_source_has_external_input(transition.after_source));
+    CHECK(test_spy::ble_notify_charging_status_count == 1);
+    // Full polling already owns PMID recovery; only the fast path requests it here.
+    CHECK(test_spy::ensure_pmid_healthy_count == (full_poll ? 0 : 1));
+    now += 5000;
+    A::on_bms_status_timer(orch);
+    CHECK(DisplayService::spy_update_count == updates + 1);
+    CHECK(test_spy::ble_notify_charging_status_count == 1);
+  }
+}
+
+TEST_CASE("BMS icons: unchanged charging and source only refresh the BLE snapshot",
+          "[Orchestrator][bms_icons]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  PowerSnapshot previous{};
+  previous.charging_status = BmsChargingState::FastCharge;
+  previous.charger_status.charging_state = BmsChargingState::FastCharge;
+  previous.charger_status.power_source = BmsPowerSource::UnknownAdapter;
+  A::set_latest_power(orch, previous);
+  test_spy::snapshot_to_return = previous;
+  test_spy::snapshot_to_return.battery_percentage = 75;
+  test_spy::snapshot_to_return.charging_status =
+      GENERATE(BmsChargingState::FastCharge, BmsChargingState::TaperCharge);
+  test_spy::snapshot_to_return.charger_status.charging_state =
+      test_spy::snapshot_to_return.charging_status;
+  test_spy::ble_initialized = true;
+  const auto updates = DisplayService::spy_update_count;
+  A::on_bms_timer(orch);
+  CHECK(test_spy::ble_update_status_called);
+  CHECK_FALSE(test_spy::ble_notify_charging_status_called);
+  CHECK(DisplayService::spy_update_count == updates);
+  CHECK(A::latest_power(orch).battery_percentage == 75);
+}
+
+TEST_CASE("BMS icons: full-poll transitions respect background suppression",
+          "[Orchestrator][bms_icons]") {
+  const auto screen = GENERATE(Screen::Settings, Screen::PairingPasskey, Screen::Info);
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  f.ui_manager.set_screen(screen);
+  A::set_setup_session_active(orch, screen == Screen::Info);
+  test_spy::snapshot_to_return.charging_status = BmsChargingState::FastCharge;
+  test_spy::snapshot_to_return.charger_status.charging_state = BmsChargingState::FastCharge;
+  test_spy::snapshot_to_return.charger_status.power_source = BmsPowerSource::UnknownAdapter;
+  test_spy::ble_initialized = true;
+  const auto updates = DisplayService::spy_update_count;
+  A::on_bms_timer(orch);
+  CHECK(A::build_context(orch).battery.is_charging);
+  CHECK(test_spy::ble_notify_charging_status_count == 1);
+  CHECK(DisplayService::spy_update_count == updates);
+  CHECK(f.ui_manager.current_screen() == screen);
+}
+
+TEST_CASE("BMS icons: a full-poll safety trip takes precedence over charging feedback",
+          "[Orchestrator][bms_icons]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  test_spy::snapshot_to_return.charging_status = BmsChargingState::FastCharge;
+  test_spy::snapshot_to_return.charger_status.power_source = BmsPowerSource::UnknownAdapter;
+  test_spy::snapshot_to_return.ship_mode_request = ShipModeRequest::OverTemperature;
+  test_spy::ble_initialized = true;
+  A::on_bms_timer(orch);
+  CHECK(test_spy::shutdown_called);
+  CHECK_FALSE(test_spy::ble_notify_charging_status_called);
+  CHECK(DisplayService::spy_last_screen == Screen::ShutdownTemperature);
+  CHECK(DisplayService::spy_update_count == 1);
 }
 
 TEST_CASE("on_bms_status_timer: charging transition pushes a charging-status notify",

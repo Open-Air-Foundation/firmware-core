@@ -756,6 +756,8 @@ void Orchestrator::check_timers() {
 
 void Orchestrator::on_bms_timer() {
   log_heap(TAG, "bms.timer:tick");
+  const bool was_charging = is_bms_charging(_latest_power.charging_status);
+  const BmsPowerSource previous_power_source = _latest_power.charger_status.power_source;
   _latest_power =
       _svc.power_service.poll_bms(_first_measurement_done && !_raw_measures.pm_a.is_pm_25_valid());
   uint32_t now = static_cast<uint32_t>(RTOS::get_time_ms());
@@ -767,8 +769,13 @@ void Orchestrator::on_bms_timer() {
     return; // system is shutting down — skip further processing
   }
 
-  // Steady-state Status refresh (value only; urgent transitions push via notify_tracking_status()).
-  if (_svc.ble_service.is_initialized()) {
+  if (was_charging != is_bms_charging(_latest_power.charging_status) ||
+      previous_power_source != _latest_power.charger_status.power_source) {
+    // Full polling already checks PMID health. Publish the edge before a later
+    // fast status poll compares against this updated snapshot.
+    update_charging_feedback();
+  } else if (_svc.ble_service.is_initialized()) {
+    // Steady-state Status refresh is Read-only; transitions also send a delta.
     _svc.ble_service.update_status(_latest_power, _latest_gps, _tracking_session_id,
                                    _tracking_state);
   }
@@ -791,20 +798,21 @@ void Orchestrator::on_bms_status_timer() {
       // Re-kick PMID boost if the unplug transition collapsed the rail.
       _svc.power_service.ensure_pmid_healthy();
 
-      // Push the charging delta so clients reflect the change without polling
-      // (also refreshes the full Status snapshot).
-      if (_svc.ble_service.is_initialized()) {
-        _svc.ble_service.notify_charging_status(_latest_power, _latest_gps, _tracking_session_id,
-                                                _tracking_state);
-      }
-
-      // Fire-once edge: block the paint so a worker-busy drop can't leave the
-      // charging glyph stale until touch. Last, so it doesn't delay the notify.
-      request_background_display_update(/*wait=*/true);
+      update_charging_feedback();
     }
   }
 
   _last_bms_status_poll_ms = static_cast<uint32_t>(RTOS::get_time_ms());
+}
+
+void Orchestrator::update_charging_feedback() {
+  // The delta also refreshes the full Read snapshot with the latest battery data.
+  if (_svc.ble_service.is_initialized()) {
+    _svc.ble_service.notify_charging_status(_latest_power, _latest_gps, _tracking_session_id,
+                                            _tracking_state);
+  }
+  // Submit after notification, waiting out a busy worker so this edge is not lost.
+  request_background_display_update(/*wait=*/true);
 }
 
 void Orchestrator::on_inactivity_timeout() {

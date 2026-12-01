@@ -254,12 +254,17 @@ the nearest deadline.
 | Local endpoint activation retry | `LOCAL_API_ACTIVATION_RETRY_MS` (5000 ms) | Wi-Fi service ownership + online after local HTTP or mDNS activation fails |
 | BLE OTA poll | `OTA_BLE_POLL_INTERVAL_MS` (2000 ms) | BLE initialized + (authenticated client or latched `is_ble_active()`). See [Firmware Update (OTA)](#firmware-update-ota) |
 
-The BMS status poll (`on_bms_status_timer()`) is the fast charging-state check
-between full polls. On a charging-state transition (plug in, unplug, charge
-complete — a change in `is_bms_charging()` or the BMS power source) it refreshes
-the display and, when a BLE client is connected, pushes a `{charging, bat_pct,
-bat_v}` Status delta via `notify_charging_status()` so the app reflects the
-change without polling. Tracking transitions have their own Status notifications.
+Both the full BMS poll (`on_bms_timer()`) and the fast status poll
+(`on_bms_status_timer()`) compare charging and power-source state before replacing
+the cache. A change in `is_bms_charging()` or the BMS power source uses the same
+feedback path: refresh the display and push a `{charging, bat_pct, bat_v}` Status
+delta via `notify_charging_status()`. This also refreshes the BLE Read snapshot.
+The full poll retains its Read-only Status update when no transition occurs;
+the following fast poll does not repeat a transition already handled by it.
+Safety shutdown takes precedence over charging feedback, and normal background
+screen suppression applies. Full polling retains its own PMID recovery check;
+the fast path requests a health check on a transition. Tracking transitions have
+their own Status notifications.
 GPS fix events update the internal GPS cache. Gaining or losing a valid fix
 requests a background display update; coordinate, satellite-count, and 2D/3D
 changes alone do not repaint Home. Rejected submissions use the Home retry path,
@@ -1088,7 +1093,8 @@ settings activation, `clear_data()`, `factory_reset()`, `save_tag()`,
 `on_sensor_data()` when no refresh is pending, `on_ble_connected()`,
 `on_ble_disconnected()`,
 `on_ble_auth_complete()`, `on_ble_config_write()` (Set branch),
-`on_gps_fix()` when validity changes outside GPS Test, `on_bms_status_timer()`,
+`on_gps_fix()` when validity changes outside GPS Test, `update_charging_feedback()`
+from either BMS polling path,
 snackbar refresh timer in `check_timers()`.
 
 `request_background_display_update()` uses `background_display_update_allowed()`

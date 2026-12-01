@@ -227,10 +227,10 @@ command results and disconnect notices must not overwrite those snapshots.
 Use the [Status contract](../go_ble_client.md#6-status-characteristic) and
 [Config contract](../go_ble_client.md#7-config-characteristic) for client behavior.
 
-The charging transition is detected in the orchestrator's
-`on_bms_status_timer()` (the ~5 s fast charging-status poll) on a change in
-`is_bms_charging(...)` or the BMS power source; the same handler also refreshes
-the display. The four slow Read-only fields (`gps_fix`, `gps_sat`, `flash_kb`,
+Charging transitions detected by either orchestrator BMS poll refresh the
+display and publish a Status delta; see
+[BMS polling](orchestrator.md#timer-management) for transition handling.
+The four slow Read-only fields (`gps_fix`, `gps_sat`, `flash_kb`,
 `used_kb`) are never pushed — clients poll them via Read at a ~30 s cadence
 (aligned with the full BMS poll) while a relevant screen is visible.
 

@@ -364,6 +364,7 @@ private:
   void check_ble_idle_timeout();
   void on_bms_timer();
   void on_bms_status_timer();
+  void update_charging_feedback();
   void on_inactivity_timeout();
   void reschedule_sensor_timer(const GoSettings &previous_settings);
 
