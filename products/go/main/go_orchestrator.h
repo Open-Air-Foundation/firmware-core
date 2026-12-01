@@ -154,8 +154,8 @@ private:
   uint32_t _last_input_ms = 0; ///< Inactivity baseline: input or explicit UI exit
   bool _shutting_down = false;
   uint32_t _snackbar_refresh_deadline_ms = 0; ///< 0 = inactive; non-zero = absolute deadline
-  bool _display_feedback_pending = false;
-  uint32_t _display_feedback_retry_ms = 0;
+  bool _display_feedback_pending = false;     ///< Current UI state still needs an accepted frame.
+  uint32_t _display_feedback_retry_ms = 0;    ///< Absolute uptime deadline for a Home retry.
   bool _display_has_snackbar = false; ///< Last accepted frame, including an in-flight refresh
   bool _first_measurement_done = false;
   bool _tracking_status_was_visible = false; ///< Detect Status exit once; not RTC-persisted
@@ -364,6 +364,7 @@ private:
   void check_ble_idle_timeout();
   void on_bms_timer();
   void on_bms_status_timer();
+  void update_charging_feedback();
   void on_inactivity_timeout();
   void reschedule_sensor_timer(const GoSettings &previous_settings);
 

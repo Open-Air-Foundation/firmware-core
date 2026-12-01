@@ -716,6 +716,8 @@ bool BleService::delete_all_bonds() {
 
 bool BleService::is_initialized() const { return _initialized; }
 
+bool BleService::is_connectable() const { return _initialized && _connectable.load(); }
+
 bool BleService::is_connected() const { return _connected.load(); }
 
 bool BleService::set_connectable(bool allowed) {

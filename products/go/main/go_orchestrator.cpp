@@ -621,6 +621,8 @@ void Orchestrator::check_ble_idle_timeout() {
     _ble_window = BleWindow::Closed;
     stop_ble();
     _connectivity = ConnectivityState::Off;
+    // Teardown suppresses disconnect callbacks; submit the new icon state here.
+    request_background_display_update(/*wait=*/true);
   }
 }
 
@@ -754,6 +756,8 @@ void Orchestrator::check_timers() {
 
 void Orchestrator::on_bms_timer() {
   log_heap(TAG, "bms.timer:tick");
+  const bool was_charging = is_bms_charging(_latest_power.charging_status);
+  const BmsPowerSource previous_power_source = _latest_power.charger_status.power_source;
   _latest_power =
       _svc.power_service.poll_bms(_first_measurement_done && !_raw_measures.pm_a.is_pm_25_valid());
   uint32_t now = static_cast<uint32_t>(RTOS::get_time_ms());
@@ -765,8 +769,13 @@ void Orchestrator::on_bms_timer() {
     return; // system is shutting down — skip further processing
   }
 
-  // Steady-state Status refresh (value only; urgent transitions push via notify_tracking_status()).
-  if (_svc.ble_service.is_initialized()) {
+  if (was_charging != is_bms_charging(_latest_power.charging_status) ||
+      previous_power_source != _latest_power.charger_status.power_source) {
+    // Full polling already checks PMID health. Publish the edge before a later
+    // fast status poll compares against this updated snapshot.
+    update_charging_feedback();
+  } else if (_svc.ble_service.is_initialized()) {
+    // Steady-state Status refresh is Read-only; transitions also send a delta.
     _svc.ble_service.update_status(_latest_power, _latest_gps, _tracking_session_id,
                                    _tracking_state);
   }
@@ -789,20 +798,21 @@ void Orchestrator::on_bms_status_timer() {
       // Re-kick PMID boost if the unplug transition collapsed the rail.
       _svc.power_service.ensure_pmid_healthy();
 
-      // Push the charging delta so clients reflect the change without polling
-      // (also refreshes the full Status snapshot).
-      if (_svc.ble_service.is_initialized()) {
-        _svc.ble_service.notify_charging_status(_latest_power, _latest_gps, _tracking_session_id,
-                                                _tracking_state);
-      }
-
-      // Fire-once edge: block the paint so a worker-busy drop can't leave the
-      // charging glyph stale until touch. Last, so it doesn't delay the notify.
-      request_background_display_update(/*wait=*/true);
+      update_charging_feedback();
     }
   }
 
   _last_bms_status_poll_ms = static_cast<uint32_t>(RTOS::get_time_ms());
+}
+
+void Orchestrator::update_charging_feedback() {
+  // The delta also refreshes the full Read snapshot with the latest battery data.
+  if (_svc.ble_service.is_initialized()) {
+    _svc.ble_service.notify_charging_status(_latest_power, _latest_gps, _tracking_session_id,
+                                            _tracking_state);
+  }
+  // Submit after notification, waiting out a busy worker so this edge is not lost.
+  request_background_display_update(/*wait=*/true);
 }
 
 void Orchestrator::on_inactivity_timeout() {
@@ -1380,6 +1390,7 @@ void Orchestrator::on_gps_fix(const GpsData &data) {
   if (!is_gps_active() && !gps_test) {
     return; // GPS disabled in settings and not testing; ignore
   }
+  const bool fix_changed = is_fix_valid(_latest_gps.fix) != is_fix_valid(data.fix);
   _latest_gps = data;
 
   AG_LOGI(TAG, "gps_fix: lat=%.6f lon=%.6f alt=%.1f fix=%d sat=%d hdop=%.1f",
@@ -1396,6 +1407,8 @@ void Orchestrator::on_gps_fix(const GpsData &data) {
       _svc.led_service.back_breathe({0, 255, 0}, GPS_TEST_FIX_BREATHE_MS);
     }
     update_display();
+  } else if (fix_changed) {
+    request_background_display_update();
   }
 }
 
@@ -3713,8 +3726,7 @@ bool Orchestrator::update_display(bool wait) {
       }
     }
     AG_LOGI(TAG, "display update done");
-  } else if (_display_feedback_pending || (has_snackbar && snackbar_pending) ||
-             has_snackbar != _display_has_snackbar) {
+  } else {
     // Retry current state, never a saved frame or snackbar pointer. An accepted
     // input/background render also satisfies this request without another paint.
     _display_feedback_pending = true;
@@ -3799,7 +3811,7 @@ BuildContext Orchestrator::build_context() const {
           },
       .connectivity =
           {
-              .ble_enabled = (_svc.ble_service.is_initialized()),
+              .ble_enabled = _svc.ble_service.is_connectable() || _svc.ble_service.is_connected(),
               // "connected" icon = usable (encrypted) link, not merely GAP-linked.
               .ble_connected = _svc.ble_service.is_authenticated(),
               // Icon reflects the saved preference; glyph reflects link state.
@@ -4357,6 +4369,7 @@ void Orchestrator::activate_ble() {
     start_wifi_cleanup(true);
     return;
   }
+  const bool was_connectable = _svc.ble_service.is_connectable();
   _connectivity = ConnectivityState::Ble;
   init_ble_if_available();
   if (!_svc.ble_service.is_initialized()) {
@@ -4365,6 +4378,12 @@ void Orchestrator::activate_ble() {
     return;
   }
   reconcile_ble_window();
+  if (!was_connectable) {
+    // Handoff completion and successful retries have no BLE connection event.
+    // Let a caller's next frame satisfy this, or retry on Home from check_timers().
+    _display_feedback_pending = true;
+    _display_feedback_retry_ms = static_cast<uint32_t>(RTOS::get_time_ms());
+  }
 }
 
 void Orchestrator::begin_ble_return() {
@@ -4374,6 +4393,9 @@ void Orchestrator::begin_ble_return() {
   _connectivity = ConnectivityState::DelayToWifi;
   _connectivity_deadline_ms =
       static_cast<uint32_t>(RTOS::get_time_ms()) + CONNECTIVITY_HANDOFF_DELAY_MS;
+  // Advertising has stopped, even though the stack stays initialized until teardown.
+  _display_feedback_pending = true;
+  _display_feedback_retry_ms = static_cast<uint32_t>(RTOS::get_time_ms());
 }
 
 void Orchestrator::resume_wifi(const char *saved_ssid) {

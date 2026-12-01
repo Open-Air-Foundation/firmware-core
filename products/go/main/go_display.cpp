@@ -698,12 +698,12 @@ bool is_shutdown_screen(Screen screen) {
 }
 
 // A "navigable" screen is one the user reaches through normal menu interaction.
-// Transitions between navigable screens use body-only partial for snappy UX.
+// Transitions between navigable screens use partial for snappy UX.
 // Screens NOT listed here (PairingPasskey, Shutdown*) trigger Fast on transition.
 bool is_navigable(Screen screen) { return is_home_like(screen) || is_list_screen(screen); }
 
 // A "menu-navigation" screen is any navigable screen except Home.
-// Menu transitions use body-only Partial unless a lock change returns Home.
+// Menu transitions use body-only Partial; returning Home includes the header.
 bool is_menu_navigation_screen(Screen screen) {
   return is_navigable(screen) && screen != Screen::Home;
 }
@@ -1421,7 +1421,9 @@ bool DisplayService::update(const DisplayValues &values, bool wait) {
     _pending_mode = decision.mode;
     _pending_full_canvas_partial = decision.full_canvas_partial;
   } else if (menu_navigation) {
-    _pending_mode = RefreshMode::Partial;
+    const auto decision = _refresh_policy.menu_update(values.screen == Screen::Home);
+    _pending_mode = decision.mode;
+    _pending_full_canvas_partial = decision.full_canvas_partial;
     _menu_exited = true;
   } else if (_refresh_policy.differential_ops() >= _config.max_partial_ops) {
     _pending_mode = RefreshMode::Full;
@@ -2472,8 +2474,8 @@ void DisplayService::_worker_loop() {
     case RefreshMode::Partial:
       err = driver_part_begin();
       if (err == ESP_OK) {
-        // Session screens and Home header changes during cooldown include
-        // the title region. Ordinary body updates retain the smaller span.
+        // Session screens, menu returns to Home, and Home header changes during
+        // cooldown include the title region. Body updates retain the smaller span.
         const auto region = go_display_geometry::partial_region(_pending_full_canvas_partial);
         err = driver_part_update(0, region.y, _render_buf + region.byte_offset, region.height,
                                  SCREEN_W);

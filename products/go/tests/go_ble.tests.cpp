@@ -3428,16 +3428,34 @@ TEST_CASE("BLE handoff suppresses disconnect advertising and reuses the stack") 
   StorageService storage(*null_cache_ptr, *null_nand_ptr);
   MockBleServer server;
   BleService svc(nullptr, storage, server);
+  CHECK_FALSE(svc.is_connectable());
   REQUIRE(svc.start_advertising());
+  CHECK(svc.is_connectable());
   BleServiceTestAccess::on_connect(svc, 1);
   REQUIRE(svc.set_connectable(false));
+  CHECK_FALSE(svc.is_connectable());
   const auto starts = server.start_advertising_count;
   BleServiceTestAccess::on_disconnect(svc, 1, 0);
   CHECK(server.start_advertising_count == starts);
   CHECK(svc.is_initialized());
   REQUIRE(svc.set_connectable(true));
+  CHECK(svc.is_connectable());
   CHECK(server.start_advertising_count == starts + 1);
   CHECK(server.deinit_count == 0);
+  svc.deinit();
+  CHECK_FALSE(svc.is_connectable());
+}
+
+TEST_CASE("BLE connectability stays disabled when advertising restart fails") {
+  StorageService storage(*null_cache_ptr, *null_nand_ptr);
+  MockBleServer server;
+  BleService svc(nullptr, storage, server);
+  REQUIRE(svc.start_advertising());
+  REQUIRE(svc.set_connectable(false));
+  server.start_advertising_result = false;
+  CHECK_FALSE(svc.set_connectable(true));
+  CHECK(svc.is_initialized());
+  CHECK_FALSE(svc.is_connectable());
 }
 
 TEST_CASE("BLE: notify_command_result encodes release_ble cmd string") {
