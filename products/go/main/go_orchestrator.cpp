@@ -230,9 +230,8 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
     }
   }
 
-  // Waking from the sleep cycle with Wi-Fi enabled implies prior fallback.
-  _wifi_fallback =
-      _settings.wifi_enabled && (cause == WakeCause::Timer || cause == WakeCause::Button);
+  // Interactive startup allows a fresh Wi-Fi window regardless of wake cause.
+  _wifi_fallback = false;
   _wifi_setup_pending = cause == WakeCause::PowerOn && !handoff.tracking_restart &&
                         _settings.wifi_enabled && !_svc.wifi.has_saved_networks();
 
