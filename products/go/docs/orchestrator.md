@@ -241,7 +241,7 @@ the nearest deadline.
 
 | Timer | Interval | Active When |
 |---|---|---|
-| PM pre-wake | `measure_interval - CONFIG_SENSOR_WARMUP_DURATION_MS` | Runtime policy does not allow MCU sleep, interval ≥ `pm_sleep_threshold_ms`, PM asleep, sensitive services not paused |
+| PM pre-wake | `measure_interval - CONFIG_SENSOR_WARMUP_DURATION_MS` | PM asleep, sensitive services not paused; independent of MCU sleep eligibility |
 | Sensor (all groups) | `active_measure_interval_seconds(_tracking_state) * 1000` | PM ready, no measurement pending, sensitive services not paused |
 | BMS full poll | `BMS_POLL_INTERVAL_MS` (30000 ms) | Sensitive services not paused |
 | BMS status poll | `BMS_STATUS_POLL_INTERVAL_MS` (5000 ms) | Sensitive services not paused |
@@ -1268,8 +1268,11 @@ After each result, the orchestrator computes the time remaining until the
 next regular measurement, clamping overdue deadlines to zero. Ready PM sleeps only when runtime policy does not allow MCU sleep and
 `PowerService::should_sleep_pm_sensor(remaining_ms)` permits it. The existing
 threshold is 20 s by default. Thus a manual refresh near the next regular
-measurement leaves PM awake instead of requiring another warmup. The regular
-pre-wake timer prepares an asleep sensor one warmup duration before its deadline.
+measurement leaves PM awake instead of requiring another warmup. While the MCU
+is awake, the regular pre-wake timer prepares an asleep sensor one warmup
+duration before the measurement deadline, regardless of Wi-Fi policy or the
+PM sleep threshold. See [PM wake scheduling](power_management.md#pre-wake-scheduling)
+for the handoff to the boot path when the MCU enters deep sleep.
 
 Peripheral Test wakes PM on entry and holds it awake through the summary.
 Its sweep waits for PM readiness and any outstanding normal measurement, then

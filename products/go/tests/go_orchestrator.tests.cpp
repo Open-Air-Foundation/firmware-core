@@ -9150,22 +9150,115 @@ TEST_CASE("PM sleep: check_timers does NOT fire prepare before deadline",
   CHECK_FALSE(A::pm_preparing(orch));
 }
 
-TEST_CASE("PM sleep: check_timers skips prepare for short interval", "[Orchestrator][pm_sleep]") {
+TEST_CASE("PM pre-wake follows the measurement deadline independently of sleep eligibility",
+          "[Orchestrator][pm_sleep][pm_prewake]") {
   PmSleepFixture f;
-  f.settings.tracking_interval_seconds = 10; // below threshold
+  f.settings.wifi_enabled = GENERATE(false, true);
+  f.settings.idle_interval_seconds = GENERATE(10, 60);
+  CAPTURE(f.settings.wifi_enabled, f.settings.idle_interval_seconds);
   auto orch = f.make_orchestrator();
-  orch.init(WakeCause::PowerOn);
-  A::set_tracking_state(orch, TrackingState::Paused);
-  A::sensor_asleep(orch); // Boot measurement has already completed.
-
-  // Even past the would-be deadline, prepare should not fire
-  f._exp_time = NAMED_ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).RETURN(5000);
-
-  test_spy::prepare_requested = false;
-
-  A::check_timers(orch);
-
+  A::sensor_asleep(orch);
+  constexpr uint32_t LAST_MEASUREMENT_MS = 12000;
+  A::set_last_measurement_ms(orch, LAST_MEASUREMENT_MS);
+  const uint32_t deadline = LAST_MEASUREMENT_MS + f.settings.idle_interval_seconds * 1000;
+  uint32_t now = deadline - CONFIG_SENSOR_WARMUP_DURATION_MS - 1;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  A::check_timers(orch); // Service other timers before inspecting the next deadline.
   CHECK_FALSE(test_spy::prepare_requested);
+
+  SECTION("awake scheduling prepares PM once and measures when ready") {
+    CHECK(A::compute_queue_timeout_ms(orch) == 1);
+
+    ++now;
+    CHECK(A::compute_queue_timeout_ms(orch) == 0);
+    A::check_timers(orch);
+    REQUIRE(test_spy::prepare_requested);
+    CHECK(test_spy::pm_power_on);
+    CHECK(A::pm_preparing(orch));
+    CHECK_FALSE(test_spy::measurement_requested);
+    CHECK(A::last_measurement_ms(orch) == LAST_MEASUREMENT_MS);
+
+    test_spy::prepare_requested = false;
+    A::check_timers(orch);
+    CHECK_FALSE(test_spy::prepare_requested);
+    CHECK(A::compute_queue_timeout_ms(orch) > 0);
+
+    now = deadline;
+    A::check_timers(orch);
+    CHECK_FALSE(test_spy::measurement_requested); // Preparation must finish first.
+    Event prepared{};
+    prepared.type = EventType::PmPrepared;
+    A::dispatch(orch, prepared);
+    A::check_timers(orch);
+    CHECK(test_spy::measurement_requested);
+    CHECK(test_spy::last_measurement_origin == MeasurementOrigin::Scheduled);
+    CHECK(A::last_measurement_ms(orch) == deadline);
+  }
+
+  SECTION("sensitive-services pause suppresses scheduling and preparation") {
+    A::pause_sensitive_services(orch);
+    REQUIRE(A::sensitive_services_paused(orch));
+    CHECK(A::compute_queue_timeout_ms(orch) > 1);
+    ++now;
+    CHECK(A::compute_queue_timeout_ms(orch) > 0);
+    A::check_timers(orch);
+    CHECK_FALSE(test_spy::prepare_requested);
+    CHECK_FALSE(test_spy::measurement_requested);
+  }
+}
+
+TEST_CASE("PM pre-wake survives Wi-Fi off while BLE keeps the MCU awake",
+          "[Orchestrator][pm_sleep][pm_prewake]") {
+  PmSleepFixture f;
+  f.settings.wifi_enabled = true;
+  f.settings.onboarding_done = true;
+  f.settings.idle_interval_seconds = 60;
+  auto orch = f.make_orchestrator();
+  A::ready(orch);
+  A::set_last_measurement_ms(orch, 4000);
+  uint32_t now = 14000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+
+  MeasuresAGo measures{};
+  measures.pm_a.pm_25 = 10.0f;
+  A::on_sensor_data(orch, measures);
+  REQUIRE(test_spy::pm_sleep_requested);
+  Event asleep{};
+  asleep.type = EventType::PmSensorAsleep;
+  A::dispatch(orch, asleep);
+  REQUIRE_FALSE(test_spy::prepare_requested);
+
+  now = 29313;
+  A::unlock(orch);
+  now = 32313;
+  A::connectivity(orch);
+  REQUIRE(test_spy::ble_initialized);
+  now = 36823;
+  A::configure_wifi(orch, false);
+  A::connectivity(orch);
+  REQUIRE_FALSE(A::settings(orch).wifi_enabled);
+  CHECK(A::last_measurement_ms(orch) == 4000);
+  CHECK_FALSE(test_spy::prepare_requested);
+
+  now = 53999;
+  A::check_timers(orch);
+  CHECK_FALSE(test_spy::prepare_requested);
+  CHECK(A::compute_queue_timeout_ms(orch) == 1);
+  ++now;
+  A::check_timers(orch);
+  REQUIRE(test_spy::prepare_requested);
+
+  now = 58023;
+  A::auto_lock(orch);
+  REQUIRE(A::window_active(orch));
+  now = 64000;
+  Event prepared{};
+  prepared.type = EventType::PmPrepared;
+  A::dispatch(orch, prepared);
+  A::check_timers(orch);
+  CHECK(test_spy::ble_initialized);
+  CHECK(test_spy::measurement_requested);
+  CHECK(A::last_measurement_ms(orch) == 64000);
 }
 
 TEST_CASE("PM sleep: reschedule requests PM sleep when interval increases above threshold",

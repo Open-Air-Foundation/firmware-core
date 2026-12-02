@@ -502,12 +502,9 @@ uint32_t Orchestrator::compute_queue_timeout_ms() const {
     next = std::min(next, inact_remaining);
   }
 
-  // PM pre-wake deadline (staying awake, interval above threshold, sensor
-  // asleep, not in the sensitive-services pause).
-  bool pm_sleep_eligible =
-      !runtime_policy().sleep_allowed() && _svc.power_service.should_sleep_pm_sensor(interval_ms);
-  if (pm_sleep_eligible && _pm_state == PmState::Asleep &&
-      !_provisioning_sensitive_services_paused) {
+  // While the MCU is awake, an asleep PM sensor keeps its preparation deadline
+  // even when policy permits MCU sleep. Deep sleep hands preparation to boot.
+  if (_pm_state == PmState::Asleep && !_provisioning_sensitive_services_paused) {
     uint32_t measure_deadline = _last_measurement_ms + interval_ms;
     uint32_t prepare_deadline = measure_deadline - CONFIG_SENSOR_WARMUP_DURATION_MS;
     uint32_t pm_remaining = until(prepare_deadline);
@@ -638,9 +635,7 @@ void Orchestrator::check_timers() {
   // forward on session leave so we don't fire back-to-back catch-up.
   if (!_provisioning_sensitive_services_paused) {
     // --- PM pre-wake timer (fires warmup_duration before next measurement) ---
-    bool pm_sleep_eligible =
-        !runtime_policy().sleep_allowed() && _svc.power_service.should_sleep_pm_sensor(interval);
-    if (pm_sleep_eligible && _pm_state == PmState::Asleep) {
+    if (_pm_state == PmState::Asleep) {
       uint32_t measure_deadline = _last_measurement_ms + interval;
       uint32_t prepare_deadline = measure_deadline - CONFIG_SENSOR_WARMUP_DURATION_MS;
       if ((now - prepare_deadline) < MAX_REASONABLE_TIMEOUT_MS) {

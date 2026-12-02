@@ -370,7 +370,7 @@ reading; normal field validation still applies.
 
 ### Eligibility
 
-The orchestrator checks eligibility at each decision point. After a result,
+The orchestrator checks PM sleep eligibility at each decision point. After a result,
 the argument is the remaining time to the regular deadline, clamped to zero
 when overdue:
 
@@ -380,14 +380,29 @@ when overdue:
 
 A manual refresh does not move that deadline. When the next scheduled reading
 is close, PM stays ready rather than sleeping and needing another warmup.
-Interval-policy checks, including pre-wake eligibility, still use the configured
-interval. PM operation state prevents duplicate sleep or preparation requests.
+Interval-policy checks use the configured interval when deciding whether PM
+should sleep. PM operation state prevents duplicate sleep or preparation requests.
 
 Peripheral Test holds PM awake from entry through its summary and waits for
 preparation before reading. Sleep resumes after exit when no read is pending
 and the remaining time permits it. A sweep already running at exit retains PM
 until `SensorTestDone`. The saved measurement interval is unchanged. See
 [Hardware Test](hardware_test.md#peripheral-test).
+
+### Pre-Wake Scheduling
+
+While the MCU is awake and sensitive services are not paused, an asleep PM
+sensor retains its preparation deadline: one `CONFIG_SENSOR_WARMUP_DURATION_MS`
+before the next scheduled measurement. Both the event-loop timeout and timer
+execution use this condition. Wi-Fi policy and `pm_sleep_threshold_ms` govern
+sleep entry, not the wake schedule of a sensor already asleep.
+
+For example, disabling Wi-Fi can permit MCU sleep while BLE still keeps the
+MCU awake. PM preparation continues at its existing deadline so the next
+measurement can proceed after `PmPrepared`; the interval is unchanged. If the
+MCU enters deep sleep first, the [boot/wake path](hardware_init.md#boot-path-selection)
+takes over sensor preparation. The orchestrator checks MCU sleep eligibility
+at the start of each [event-loop iteration](orchestrator.md#event-loop).
 
 ### Edge Cases
 
@@ -865,7 +880,9 @@ See [`fg_learning.md`](fg_learning.md) for the full factory boot path.
 - [Application tests](../tests/go_app.tests.cpp) cover charging-only entry,
   status-poll failures, wake handoff, fast-path acquisition, and PM warm state.
 - [Orchestrator tests](../tests/go_orchestrator.tests.cpp) cover shutdown routing,
-  PM scheduling, mode transitions, and sleep preparation.
+  PM scheduling, mode transitions, and sleep preparation. PM pre-wake cases cover
+  short intervals, sensitive-services pauses, and Wi-Fi being disabled while BLE
+  keeps the MCU awake.
 
 Use the [host-test workflow](../../../tests/README.md). Host tests verify policy
 and mocked driver calls; real rail levels, charge termination, GPIO holds,
