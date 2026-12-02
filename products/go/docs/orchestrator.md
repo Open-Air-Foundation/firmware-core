@@ -1152,8 +1152,9 @@ That decision belongs to `DisplayService::update()`, including the
 
 `try_enter_sleep()` requires a completed first measurement, Idle, locked state,
 and Wi-Fi off or runtime fallback. BLE need, an open connection window, handoff
-or cleanup, pending measurements, setup/splash, manufacturing, hardware tests,
-and OTA block entry. `PowerService::decide_sleep()` subtracts awake time from
+or cleanup, pending measurements, PM sleep/preparation transitions, setup/splash,
+manufacturing, hardware tests, and OTA block entry. The producer finishes PM
+transitions before teardown takes sensor ownership. `PowerService::decide_sleep()` subtracts awake time from
 the Idle interval and returns Deep only when enough time remains.
 
 The orchestrator records the planned wake deadline before teardown, then subtracts
@@ -1174,9 +1175,9 @@ sequenceDiagram
     O->>O: Clear pending refresh and snackbar timers
     O->>D: Submit final frame without snackbars, wait=true
     O->>O: Save RTC display snapshot from submitted values
-    O->>P: Decide PM warm hold for remaining sleep
+    O->>P: Decide PM warm hold from readiness and remaining sleep
     O->>W: Stop BLE, sensors, GPS, and input
-    Note over O,W: Sensor stop sleeps PM only when warm hold is false
+    Note over O,W: Keep ready PM warm for short sleeps, leave already-asleep PM alone
     O->>D: Stop worker, then put panel to sleep
     O->>S: Close measurement log and route, back up chart cache
     O->>W: Request interval sleep for inactive GPS
@@ -1265,8 +1266,10 @@ allows the orchestrator to isolate the bus. Boot preparation also reports
 without changing PM state.
 
 After each result, the orchestrator computes the time remaining until the
-next regular measurement, clamping overdue deadlines to zero. Ready PM sleeps only when runtime policy does not allow MCU sleep and
-`PowerService::should_sleep_pm_sensor(remaining_ms)` permits it. The existing
+next regular measurement, clamping overdue deadlines to zero. Ready PM sleeps
+when no read, refresh, or Peripheral Test needs it and
+`PowerService::should_sleep_pm_sensor(remaining_ms)` permits it, independently of
+Wi-Fi, tracking, or lock state. The existing
 threshold is 20 s by default. Thus a manual refresh near the next regular
 measurement leaves PM awake instead of requiring another warmup. While the MCU
 is awake, the regular pre-wake timer prepares an asleep sensor one warmup

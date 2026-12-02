@@ -7892,6 +7892,23 @@ TEST_CASE("prepare_for_sleep: long sleep sleeps PM and saves cold state",
   CHECK_FALSE(test_spy::last_saved_state.has_flag(RtcAppFlag::SensorsWarm));
 }
 
+TEST_CASE("prepare_for_sleep: already asleep PM stays cold without another bus command",
+          "[Orchestrator][sleep][pm][pm_independent]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  A::sensor_asleep(orch);
+  const bool short_sleep = GENERATE(false, true);
+  test_spy::hold_pm_sensor_to_return = short_sleep;
+
+  A::prepare_for_sleep(orch, short_sleep ? 10000 : 60000);
+
+  CHECK(test_spy::sensor_stopped);
+  CHECK_FALSE(test_spy::sensor_stop_sleep_pm);
+  CHECK_FALSE(test_spy::prepare_requested);
+  REQUIRE(test_spy::state_saved);
+  CHECK_FALSE(test_spy::last_saved_state.has_flag(RtcAppFlag::SensorsWarm));
+}
+
 TEST_CASE("prepare_for_sleep: flushes and closes route file when tracking is active",
           "[Orchestrator][sleep]") {
   TestFixture f;
@@ -8775,6 +8792,39 @@ private:
   alignas(8) static inline char _stub_buf[64];
 };
 
+TEST_CASE("MCU sleep waits for PM transitions before taking sensor ownership",
+          "[Orchestrator][sleep][pm][pm_independent]") {
+  PmSleepFixture f;
+  auto orch = f.make_orchestrator();
+  A::ready(orch);
+  test_spy::sleep_type_to_return = PowerService::SleepType::Deep;
+  test_spy::hold_pm_sensor_to_return = true;
+  Event completed{};
+  bool preparing = false;
+  SECTION("PM sleep command is pending") {
+    A::sensor_sleeping(orch);
+    completed.type = EventType::PmSensorAsleep;
+  }
+  SECTION("PM preparation is pending") {
+    preparing = true;
+    Event started{};
+    started.type = EventType::PmPreparationStarted;
+    A::dispatch(orch, started);
+    completed.type = EventType::PmPrepared;
+  }
+
+  A::try_enter_sleep(orch);
+  CHECK_FALSE(test_spy::sensor_stopped);
+  CHECK_FALSE(test_spy::state_saved);
+
+  A::dispatch(orch, completed);
+  A::try_enter_sleep(orch);
+  CHECK(test_spy::sensor_stopped);
+  CHECK_FALSE(test_spy::sensor_stop_sleep_pm);
+  REQUIRE(test_spy::state_saved);
+  CHECK(test_spy::last_saved_state.has_flag(RtcAppFlag::SensorsWarm) == preparing);
+}
+
 static void confirm_peripheral_actuators(Orchestrator &orch) {
   const InputEventData pass{InputSource::TouchEnter, InputType::ShortPress};
   A::on_input(orch, pass); // Back LED
@@ -9044,7 +9094,7 @@ TEST_CASE("PM sleep: PmSensorAsleep event isolates the PM bus", "[Orchestrator][
 TEST_CASE("PM sleep: on_sensor_data does NOT request PM sleep for short interval",
           "[Orchestrator][pm_sleep]") {
   PmSleepFixture f;
-  f.settings.tracking_interval_seconds = 10; // below threshold
+  f.settings.idle_interval_seconds = 10; // below threshold
   auto orch = f.make_orchestrator();
   orch.init(WakeCause::PowerOn);
 
@@ -9056,20 +9106,103 @@ TEST_CASE("PM sleep: on_sensor_data does NOT request PM sleep for short interval
   CHECK_FALSE(test_spy::pm_sleep_requested);
 }
 
-TEST_CASE("PM sleep: on_sensor_data does NOT request PM sleep in Offline mode",
-          "[Orchestrator][pm_sleep]") {
+TEST_CASE("PM sleeps between hourly measurements while Offline remains unlocked",
+          "[Orchestrator][pm_sleep][pm_independent]") {
   PmSleepFixture f;
-  f.settings.tracking_interval_seconds = 60;
   f.settings.wifi_enabled = false;
+  f.settings.auto_lock_seconds = 0;
+  f.settings.idle_interval_seconds = 3600;
   auto orch = f.make_orchestrator();
-  orch.init(WakeCause::PowerOn);
-
-  test_spy::pm_sleep_requested = false;
+  A::ready(orch);
+  uint32_t now = 1000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  A::unlock(orch);
+  A::set_last_measurement_ms(orch, now);
 
   MeasuresAGo data{};
+  data.pm_a.pm_25 = 10.0f;
+  now += 1000;
   A::on_sensor_data(orch, data);
+  REQUIRE(test_spy::pm_sleep_requested);
+  Event asleep{};
+  asleep.type = EventType::PmSensorAsleep;
+  A::dispatch(orch, asleep);
+  CHECK_FALSE(test_spy::prepare_requested);
+  CHECK_FALSE(test_spy::pm_power_on);
 
-  CHECK_FALSE(test_spy::pm_sleep_requested);
+  SECTION("scheduled measurement wakes PM and then sleeps it again") {
+    const uint32_t deadline = 1000 + 3600 * 1000;
+    now = deadline - CONFIG_SENSOR_WARMUP_DURATION_MS - 1;
+    A::check_timers(orch);
+    CHECK(A::lock_state(orch) == LockState::Unlocked);
+    CHECK_FALSE(test_spy::prepare_requested);
+    CHECK_FALSE(test_spy::measurement_requested);
+    CHECK(A::compute_queue_timeout_ms(orch) == 1);
+
+    ++now;
+    A::check_timers(orch);
+    REQUIRE(test_spy::prepare_requested);
+    CHECK(test_spy::pm_power_on);
+    now = deadline;
+    Event prepared{};
+    prepared.type = EventType::PmPrepared;
+    A::dispatch(orch, prepared);
+    A::check_timers(orch);
+    REQUIRE(test_spy::measurement_requested);
+    CHECK(A::last_measurement_ms(orch) == deadline);
+    test_spy::pm_sleep_requested = false;
+    now += 1000;
+    A::on_sensor_data(orch, data);
+    CHECK(test_spy::pm_sleep_requested);
+    CHECK(A::lock_state(orch) == LockState::Unlocked);
+  }
+
+  SECTION("refresh wakes PM without moving the hourly deadline") {
+    Event shake{};
+    shake.type = EventType::ShakeDetected;
+    shake.shake_detected_ms = now;
+    A::dispatch(orch, shake);
+    REQUIRE(test_spy::prepare_requested);
+    CHECK_FALSE(test_spy::measurement_requested);
+    now += CONFIG_SENSOR_WARMUP_DURATION_MS;
+    Event prepared{};
+    prepared.type = EventType::PmPrepared;
+    A::dispatch(orch, prepared);
+    CHECK(test_spy::measurement_requested);
+    CHECK(test_spy::last_measurement_origin == MeasurementOrigin::Refresh);
+    CHECK(A::last_measurement_ms(orch) == 1000);
+  }
+}
+
+TEST_CASE("Offline interval edits control PM sleep without MCU sleep policy",
+          "[Orchestrator][pm_sleep][pm_independent]") {
+  PmSleepFixture f;
+  f.settings.wifi_enabled = false;
+  f.settings.idle_interval_seconds = 10;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 1000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+
+  const GoSettings short_interval = A::settings(orch);
+  A::settings(orch).idle_interval_seconds = 3600;
+  A::reschedule_sensor_timer(orch, short_interval);
+  REQUIRE(test_spy::pm_sleep_requested);
+
+  Event asleep{};
+  asleep.type = EventType::PmSensorAsleep;
+  SECTION("long interval keeps PM asleep") {
+    A::dispatch(orch, asleep);
+    CHECK_FALSE(test_spy::prepare_requested);
+  }
+  SECTION("shortening during sleep entry prepares after the sleep command completes") {
+    const GoSettings long_interval = A::settings(orch);
+    A::settings(orch).idle_interval_seconds = 10;
+    A::reschedule_sensor_timer(orch, long_interval);
+    CHECK_FALSE(test_spy::prepare_requested);
+    A::dispatch(orch, asleep);
+    CHECK(test_spy::prepare_requested);
+    CHECK(test_spy::pm_power_on);
+  }
 }
 
 TEST_CASE("PM sleep: on_sensor_data requests PM sleep in Stationary mode",
