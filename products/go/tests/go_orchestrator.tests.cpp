@@ -6256,6 +6256,32 @@ TEST_CASE("shutdown: works without active tracking", "[Orchestrator][shutdown]")
   REQUIRE_FALSE(test_spy::route_ended); // no route was active
 }
 
+TEST_CASE("shutdown: enabled back LEDs turn off before the settle delay",
+          "[Orchestrator][shutdown]") {
+  const auto brightness =
+      GENERATE(LedBrightness::Off, LedBrightness::Dim, LedBrightness::Mid, LedBrightness::Bright);
+  const bool usb_connected = GENERATE(false, true);
+  TestFixture f;
+  f.settings.back_led_brightness = brightness;
+  auto orch = f.make_orchestrator();
+  PowerSnapshot power{};
+  power.charger_status.power_source = usb_connected ? BmsPowerSource::UsbDcp : BmsPowerSource::None;
+  A::set_latest_power(orch, power);
+
+  const uint32_t expected_off_count = brightness == LedBrightness::Off ? 0 : 1;
+  REQUIRE_CALL(f.mock_rtos, delay_ms_impl(500)).LR_SIDE_EFFECT({
+    CHECK(test_spy::led_back_off_count == expected_off_count);
+    CHECK_FALSE(test_spy::power_reboot_called);
+    CHECK_FALSE(test_spy::shutdown_called);
+  });
+
+  A::shutdown(orch);
+
+  CHECK(test_spy::led_back_off_count == expected_off_count);
+  CHECK(test_spy::power_reboot_called == usb_connected);
+  CHECK(test_spy::shutdown_called == !usb_connected);
+}
+
 TEST_CASE("shutdown: USB user request saves RTC handoff and reboots", "[Orchestrator][shutdown]") {
   TestFixture f;
   auto orch = f.make_orchestrator();

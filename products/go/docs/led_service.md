@@ -128,6 +128,10 @@ is no hysteresis. PM Display units do not affect either indicator.
 Diagnostic and melody overrides restore the selected indicator afterward.
 Brightness Off preserves the selection and logical color for later use.
 
+Interactive [shutdown](orchestrator.md#shutdownreason) queues a back-LED off
+command when brightness is enabled, before its settle delay and transition to
+charging-only mode or power-off.
+
 ### Composite LED Test
 
 The orchestrator provides a blocking diagnostic that exercises every mapped

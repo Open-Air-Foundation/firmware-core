@@ -773,9 +773,10 @@ and charging-only boot have their own shutdown handling in `GoApp`.
 5. Persist state: stop tracking if active, back up chart cache, and flush/close
    the measurement log
 6. Isolate the PM bus with `set_pm_power(false)` and stop the GPS worker without
-   sending sleep
+   sending sleep. Queue `back_off()` when back-LED brightness is not `Off`.
 7. Slow down before power cut (`SHUTDOWN_POWER_OFF_SETTLE_MS`, 500 ms) so the
-   painted reason screen remains visible and the `disc` notice can drain
+   painted reason screen remains visible, the `disc` notice can drain, and the
+   LED worker has time to apply the off command before reboot or power-off
 8. User shutdown with confirmed external input saves `ChargingOnlyRequested`
    and calls `PowerService::reboot()` for a timer-woken charging-only boot.
    Battery-only user shutdown and protective shutdowns call

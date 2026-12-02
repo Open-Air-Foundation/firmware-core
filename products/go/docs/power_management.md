@@ -777,8 +777,9 @@ shutdown after displaying a warning. An invalid NTC reading disables charging
 without setting a ship-mode request.
 
 The [orchestrator shutdown sequence](orchestrator.md#shutdownreason) owns the
-reason-specific display, BLE notice, storage cleanup, PM bus isolation, and
-settle delay before choosing charging-only reboot or ship mode.
+reason-specific display, BLE notice, storage cleanup, PM bus isolation,
+conditional back-LED off command, and settle delay before choosing charging-only
+reboot or ship mode.
 
 ## External Watchdog
 

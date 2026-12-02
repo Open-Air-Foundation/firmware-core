@@ -2636,9 +2636,12 @@ void Orchestrator::shutdown(ShipModeRequest reason) {
   // 3. Disable peripherals to reduce power draw before final shutdown.
   _svc.power_service.set_pm_power(false);
   _svc.gps_service.stop();
+  if (_settings.back_led_brightness != LedBrightness::Off) {
+    _svc.led_service.back_off();
+  }
 
   // 4. Slow down before power cut so the painted reason screen is visible and
-  // the BLE disconnect notice can drain.
+  // the BLE disconnect notice and LED-off command can drain.
   RTOS::delay_ms(SHUTDOWN_POWER_OFF_SETTLE_MS);
 
   // 5. User shutdown on USB reboots into the existing charging-only path.
