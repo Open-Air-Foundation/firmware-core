@@ -698,13 +698,13 @@ void PowerService::enter_sleep(uint32_t sleep_duration_ms) {
     AG_LOGW(TAG, "charger ADC suspension failed");
   }
 #ifndef TEST_HOST
-  // Hold PM sensor power GPIO during short sleeps so the sensor stays warm
-  // and the next fast-path boot can skip the 10 s warmup.
+  // Retain the PM bus-enable level during short sleeps. The caller's saved
+  // SensorsWarm flag records whether PM is still measuring or already asleep.
   // Expander outputs retain their level without ESP32 GPIO holds.
   if (_config.pm_gpio == nullptr && should_hold_pm_sensor(sleep_duration_ms)) {
     auto pin = static_cast<gpio_num_t>(_config.pin_pm_power);
     gpio_hold_en(pin);
-    AG_LOGI(TAG, "enter_sleep: holding PM power GPIO %d for warm wake", _config.pin_pm_power);
+    AG_LOGI(TAG, "enter_sleep: holding PM bus GPIO %d", _config.pin_pm_power);
   }
 
   AG_LOGI(TAG, "enter_sleep: entering deep sleep for %" PRIu32 " ms", sleep_duration_ms);

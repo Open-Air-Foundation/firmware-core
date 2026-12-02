@@ -370,11 +370,11 @@ public:
   /// Configures timer and GPIO wake sources, then calls
   /// esp_deep_sleep_start().  Only call when decide_sleep() returns Deep.
   ///
-  /// When `should_hold_pm_sensor(sleep_duration_ms)` is true, the PM power
-  /// GPIO is held LOW during deep sleep via `gpio_hold_en()`.  On ESP32-C5
-  /// per-pin hold automatically persists through deep sleep.  The caller
-  /// must set `RtcAppFlag::SensorsWarm` in the saved state
-  /// accordingly before calling `save_state()`.
+  /// When `should_hold_pm_sensor(sleep_duration_ms)` is true, the native PM
+  /// bus-enable GPIO retains its current level via `gpio_hold_en()`; expander
+  /// outputs retain their own level. The caller must set
+  /// `RtcAppFlag::SensorsWarm` only if PM is kept measuring, then call
+  /// `save_state()` before entry. Already-asleep PM remains cold.
   ///
   /// @param sleep_duration_ms How long to sleep before timer wake.
   void enter_sleep(uint32_t sleep_duration_ms);

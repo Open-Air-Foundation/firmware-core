@@ -502,12 +502,9 @@ uint32_t Orchestrator::compute_queue_timeout_ms() const {
     next = std::min(next, inact_remaining);
   }
 
-  // PM pre-wake deadline (staying awake, interval above threshold, sensor
-  // asleep, not in the sensitive-services pause).
-  bool pm_sleep_eligible =
-      !runtime_policy().sleep_allowed() && _svc.power_service.should_sleep_pm_sensor(interval_ms);
-  if (pm_sleep_eligible && _pm_state == PmState::Asleep &&
-      !_provisioning_sensitive_services_paused) {
+  // While the MCU is awake, an asleep PM sensor keeps its preparation deadline
+  // even when policy permits MCU sleep. Deep sleep hands preparation to boot.
+  if (_pm_state == PmState::Asleep && !_provisioning_sensitive_services_paused) {
     uint32_t measure_deadline = _last_measurement_ms + interval_ms;
     uint32_t prepare_deadline = measure_deadline - CONFIG_SENSOR_WARMUP_DURATION_MS;
     uint32_t pm_remaining = until(prepare_deadline);
@@ -638,9 +635,7 @@ void Orchestrator::check_timers() {
   // forward on session leave so we don't fire back-to-back catch-up.
   if (!_provisioning_sensitive_services_paused) {
     // --- PM pre-wake timer (fires warmup_duration before next measurement) ---
-    bool pm_sleep_eligible =
-        !runtime_policy().sleep_allowed() && _svc.power_service.should_sleep_pm_sensor(interval);
-    if (pm_sleep_eligible && _pm_state == PmState::Asleep) {
+    if (_pm_state == PmState::Asleep) {
       uint32_t measure_deadline = _last_measurement_ms + interval;
       uint32_t prepare_deadline = measure_deadline - CONFIG_SENSOR_WARMUP_DURATION_MS;
       if ((now - prepare_deadline) < MAX_REASONABLE_TIMEOUT_MS) {
@@ -830,8 +825,7 @@ void Orchestrator::reschedule_sensor_timer(const GoSettings &previous_settings) 
   // Reconcile PM state with the new interval.
   uint32_t new_interval_ms =
       static_cast<uint32_t>(_settings.active_measure_interval_seconds(_tracking_state)) * 1000;
-  if (!runtime_policy().sleep_allowed() &&
-      _svc.power_service.should_sleep_pm_sensor(new_interval_ms)) {
+  if (_svc.power_service.should_sleep_pm_sensor(new_interval_ms)) {
     if (!_measurement_pending && !_refresh_pending && !_periph.active &&
         _pm_state == PmState::Ready) {
       _svc.sensor_producer.request_pm_sleep();
@@ -1322,8 +1316,7 @@ void Orchestrator::sleep_pm_if_idle() {
   const uint32_t now = static_cast<uint32_t>(RTOS::get_time_ms());
   const int32_t until_regular = static_cast<int32_t>(_last_measurement_ms + interval_ms - now);
   const uint32_t remaining_ms = until_regular > 0 ? static_cast<uint32_t>(until_regular) : 0;
-  if (_pm_state == PmState::Ready && !runtime_policy().sleep_allowed() &&
-      _svc.power_service.should_sleep_pm_sensor(remaining_ms)) {
+  if (_pm_state == PmState::Ready && _svc.power_service.should_sleep_pm_sensor(remaining_ms)) {
     _svc.sensor_producer.request_pm_sleep();
     _pm_state = PmState::Sleeping;
   }
@@ -1481,8 +1474,7 @@ void Orchestrator::on_pm_event(EventType type) {
     _svc.power_service.set_pm_power(false);
     const uint32_t interval =
         static_cast<uint32_t>(_settings.active_measure_interval_seconds(_tracking_state)) * 1000;
-    if (_periph.active || runtime_policy().sleep_allowed() ||
-        !_svc.power_service.should_sleep_pm_sensor(interval)) {
+    if (_periph.active || !_svc.power_service.should_sleep_pm_sensor(interval)) {
       prepare_pm();
     }
   }
@@ -3863,7 +3855,8 @@ void Orchestrator::try_enter_sleep() {
   uint32_t awake_ms = now - _last_measurement_ms;
 
   if (wifi_cleanup_pending() || connectivity_timer_active() || ble_needed() || wifi_active() ||
-      _measurement_pending || _setup_session_active || _boot_splash_active || _manufacturing_mode ||
+      _measurement_pending || _pm_state == PmState::Sleeping || _pm_state == PmState::Preparing ||
+      _setup_session_active || _boot_splash_active || _manufacturing_mode ||
       _svc.ble_service.is_connected() || _svc.ota.is_ble_active() || _ota_committed ||
       _svc.ui_manager.is_hardware_test_screen()) {
     return;
@@ -3906,10 +3899,12 @@ void Orchestrator::prepare_for_sleep(uint32_t sleep_duration_ms) {
   // without NVS or sensor reads.
   save_rtc_display_snapshot(values);
 
-  const bool hold_pm_sensor = _svc.power_service.should_hold_pm_sensor(sleep_duration_ms);
+  const bool hold_pm_sensor =
+      _pm_state == PmState::Ready && _svc.power_service.should_hold_pm_sensor(sleep_duration_ms);
 
   stop_ble();
-  _svc.sensor_producer.stop(/*sleep_pm=*/!hold_pm_sensor);
+  // Already-asleep PM has an isolated bus and must not receive another command.
+  _svc.sensor_producer.stop(/*sleep_pm=*/!hold_pm_sensor && _pm_state != PmState::Asleep);
 
   // Stop UART ownership first. Active receivers stay powered through MCU sleep.
   _svc.gps_service.stop();

@@ -152,7 +152,7 @@ threshold:
 | `pin_pm_power` | `int` | `-1` | SPS30 bus-enable pin on the selected backend (`-1` = disabled) |
 | `pm_gpio` | `const gpio::Hal *` | `nullptr` | Borrowed PM backend; null uses native GPIO |
 | `sensor_hold_max_sleep_ms` | `uint32_t` | `20000` | Maximum sleep duration (ms) for keeping the SPS30 measuring with EN_PM held LOW. Longer sleeps use the SPS30 sleep command |
-| `pm_sleep_threshold_ms` | `uint32_t` | `20000` | Minimum measurement interval (ms) to sleep the PM sensor between measurements while runtime policy keeps the MCU awake. Accounts for ~10 s warmup plus minimum off-time |
+| `pm_sleep_threshold_ms` | `uint32_t` | `20000` | Minimum time remaining (ms) before the next measurement to sleep PM while the MCU is awake. Accounts for ~10 s warmup plus minimum off-time |
 
 ### Board-Specific Wiring
 
@@ -230,20 +230,23 @@ The remaining steps run when `decide_sleep()` returns `Deep`:
    - V1 latches the native output with `gpio_hold_en(pin_pm_power)`; the
      ESP32-C5 hold persists through deep sleep
    - V2 retains the expander output level without ESP32 GPIO hold calls
-   - The PM sensor fan keeps spinning; the sensor stays warm
+   - The existing bus-enable level is retained; the fan stays running only if
+     the caller left PM measuring
 2. Calls `configure_wake_sources(sleep_duration_ms)`:
    - Timer: `esp_sleep_enable_timer_wakeup()` (µs)
    - Buttons: `esp_sleep_enable_ext1_wakeup()` with a combined bitmask for
      both button pins (ESP32-C5 target uses EXT1; no EXT0 support on this chip)
 3. Calls `esp_deep_sleep_start()` — does **not** return.
 
-The caller must set `RtcAppFlag::SensorsWarm` using `set_flag()` with the
-hold decision, then call `save_state()` **before** `enter_sleep()`. A fast-path
+The caller must set `RtcAppFlag::SensorsWarm` using `set_flag()` from PM's actual
+state and the hold decision, then call `save_state()` **before** `enter_sleep()`. A fast-path
 cycle that already attempted PM sleep saves `SensorsWarm=false`, even if the
 final remaining sleep falls below the hold threshold.
-The same decision controls sensor-producer shutdown: held sleeps stop the task
-with `sleep_pm=false`, while longer sleeps use `sleep_pm=true`. This keeps the
-SPS30's internal measurement state consistent with the persisted warm flag.
+The orchestrator waits for PM sleep or preparation to finish before teardown.
+Ready PM can be kept measuring for a short sleep with `sleep_pm=false` and
+`SensorsWarm=true`; otherwise it receives the sleep command and saves a cold
+state. PM that is already asleep also uses `sleep_pm=false`, avoiding another
+command through its isolated bus, but always saves `SensorsWarm=false`.
 Orchestrator preparation stops the gas heater and input processing. CAP1203
 sensing stays active; touch is not a deep-sleep wake source. Timer fast paths
 manage gas directly and leave touch unchanged.
@@ -301,10 +304,11 @@ the one-shot RTC request described under [Shutdown](#shutdown-qon--ship-mode).
 
 ## PM Sensor Warm-Hold
 
-For short deep sleeps (< `sensor_hold_max_sleep_ms`, default 20 s) the SPS30
-bus-enable signal stays LOW: V1 uses native `gpio_hold_en()`, while V2
+For short deep sleeps (< `sensor_hold_max_sleep_ms`, default 20 s), PM that is
+ready can keep measuring with its bus-enable signal LOW: V1 uses native `gpio_hold_en()`, while V2
 retains the expander output latch. The fan keeps spinning and the sensor
-stays in measurement mode.
+stays in measurement mode. An already-asleep PM sensor stays cold even when
+the remaining MCU sleep duration is below this threshold.
 
 On the next timer wake the fast path reads
 `state.has_flag(RtcAppFlag::SensorsWarm)`:
@@ -321,7 +325,8 @@ the driver performs clean initialization. The fast path does not add a CO2
 readiness wait. S12 requires no special handling, and
 STCC4 already detects retained continuous measurement during initialization.
 
-For sleeps ≥ 20 s, the app sends SPS30's sleep command and prepares PM again
+For sleeps ≥ 20 s, active PM receives SPS30's sleep command; already-asleep PM
+needs no further command. The app prepares PM again
 on wake. Gas conditioning still runs on warm PM wakes because its heater was
 turned off before sleep. See [Fast-Path Boot](hardware_init.md#fast-path-boot-goappexecute_fast_path)
 for acquisition timing.
@@ -340,14 +345,15 @@ hold then connects the SPS30 bus without interrupting a retained LOW level.
 
 ## PM Sensor Sleep
 
-When runtime policy does not allow MCU sleep, the SPS30 PM sensor may idle
-for long periods between measurements,
-drawing 45–65 mA of continuous fan current. When the
+PM power cycling is independent of MCU sleep eligibility. The SPS30 PM sensor
+can otherwise run for long periods between measurements, drawing 45–65 mA
+of continuous fan current. When the
 time remaining until the next scheduled measurement is at or above
 `pm_sleep_threshold_ms` (default 20 s), the
 orchestrator puts the SPS30 into its native **Sleep** mode (`0x1001`)
 between measurements, then isolates it from the I2C bus via
-`set_pm_power(false)`.
+`set_pm_power(false)`. This also applies with Wi-Fi off and Auto Lock off:
+the MCU remains available for interaction while PM sleeps between readings.
 
 ### Cycle
 
@@ -370,24 +376,42 @@ reading; normal field validation still applies.
 
 ### Eligibility
 
-The orchestrator checks eligibility at each decision point. After a result,
+The orchestrator checks PM sleep eligibility at each decision point. After a result,
 the argument is the remaining time to the regular deadline, clamped to zero
 when overdue:
 
 ```cpp
-!runtime_policy().sleep_allowed() && should_sleep_pm_sensor(remaining_ms)
+should_sleep_pm_sensor(remaining_ms)
 ```
 
 A manual refresh does not move that deadline. When the next scheduled reading
 is close, PM stays ready rather than sleeping and needing another warmup.
-Interval-policy checks, including pre-wake eligibility, still use the configured
-interval. PM operation state prevents duplicate sleep or preparation requests.
+Interval-policy checks use the configured interval when deciding whether PM
+should sleep. PM must be ready, with no measurement or refresh pending and no
+Peripheral Test active. PM operation state prevents duplicate sleep or preparation
+requests. A completed sleep stays in force until preparation is needed; MCU
+sleep eligibility alone does not wake PM.
 
 Peripheral Test holds PM awake from entry through its summary and waits for
 preparation before reading. Sleep resumes after exit when no read is pending
 and the remaining time permits it. A sweep already running at exit retains PM
 until `SensorTestDone`. The saved measurement interval is unchanged. See
 [Hardware Test](hardware_test.md#peripheral-test).
+
+### Pre-Wake Scheduling
+
+While the MCU is awake and sensitive services are not paused, an asleep PM
+sensor retains its preparation deadline: one `CONFIG_SENSOR_WARMUP_DURATION_MS`
+before the next scheduled measurement. Both the event-loop timeout and timer
+execution use this condition. `pm_sleep_threshold_ms` governs PM sleep entry,
+not the wake schedule of a sensor already asleep. Wi-Fi policy governs MCU sleep.
+
+For example, disabling Wi-Fi can permit MCU sleep while BLE still keeps the
+MCU awake. PM preparation continues at its existing deadline so the next
+measurement can proceed after `PmPrepared`; the interval is unchanged. If the
+MCU enters deep sleep first, the [boot/wake path](hardware_init.md#boot-path-selection)
+takes over sensor preparation. The orchestrator checks MCU sleep eligibility
+at the start of each [event-loop iteration](orchestrator.md#event-loop).
 
 ### Edge Cases
 
@@ -865,7 +889,10 @@ See [`fg_learning.md`](fg_learning.md) for the full factory boot path.
 - [Application tests](../tests/go_app.tests.cpp) cover charging-only entry,
   status-poll failures, wake handoff, fast-path acquisition, and PM warm state.
 - [Orchestrator tests](../tests/go_orchestrator.tests.cpp) cover shutdown routing,
-  PM scheduling, mode transitions, and sleep preparation.
+  PM scheduling, mode transitions, and sleep preparation. PM pre-wake cases cover
+  short intervals, sensitive-services pauses, and Wi-Fi being disabled while BLE
+  keeps the MCU awake. Independent PM sleep cases cover hourly measurements with
+  Auto Lock off, refreshes, interval edits, and cold/warm handoff into MCU sleep.
 
 Use the [host-test workflow](../../../tests/README.md). Host tests verify policy
 and mocked driver calls; real rail levels, charge termination, GPIO holds,
