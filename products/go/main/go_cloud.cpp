@@ -122,10 +122,6 @@ bool parse_gps_mode(const cJSON *item, GpsMode &out) {
     out = GpsMode::OnWhenTracking;
     return true;
   }
-  if (std::strcmp(item->valuestring, "always") == 0) {
-    out = GpsMode::AlwaysOn;
-    return true;
-  }
 
   AG_LOGW(TAG, "config %s rejected: unsupported value '%s'", JSON_GPS_MODE, item->valuestring);
   return false;

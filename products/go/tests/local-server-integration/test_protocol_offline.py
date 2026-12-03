@@ -44,3 +44,15 @@ def test_ble_session_fields_are_not_http_config(example_config, field):
     example_config[field] = 1
     with pytest.raises(AssertionError):
         api.validate_config(example_config)
+
+
+@pytest.mark.parametrize("mode", ["off", "tracking"])
+def test_supported_gps_modes(example_config, mode):
+    example_config["gpsMode"] = mode
+    api.validate_config(example_config)
+
+
+def test_retired_gps_mode_rejected(example_config):
+    example_config["gpsMode"] = "always"
+    with pytest.raises(AssertionError):
+        api.validate_config(example_config)

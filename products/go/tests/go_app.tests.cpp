@@ -1249,13 +1249,6 @@ TEST_CASE("Charging-only polling: failed and unknown readings keep the applicati
 // Tests: is_gps_active_at_boot
 // ============================================================================
 
-TEST_CASE("is_gps_active_at_boot: AlwaysOn -> true") {
-  GoSettings s{};
-  s.gps_mode = GpsMode::AlwaysOn;
-  RtcAppState state{};
-  CHECK(is_gps_active_at_boot(s, state) == true);
-}
-
 TEST_CASE("is_gps_active_at_boot: AlwaysOff -> false") {
   GoSettings s{};
   s.gps_mode = GpsMode::AlwaysOff;
@@ -2089,7 +2082,7 @@ TEST_CASE("execute_fast_path: Energy Saving ignores retained tracking and route 
   test_spy::reset();
   MockBoard board;
   board.settings.wifi_enabled = false;
-  board.settings.gps_mode = GpsMode::AlwaysOn;
+  board.settings.gps_mode = GpsMode::OnWhenTracking;
   GoApp app(board);
   GoAppTestAccess access(app);
   RtcAppState state{};
@@ -2775,12 +2768,6 @@ TEST_CASE("run_fast_path: inactive GPS uses the idle interval without shortening
   SECTION("retained paused tracking cannot activate GPS") {
     state.tracking_state = TrackingState::Paused;
   }
-  SECTION("Always On permits ESP sleep without a receiver sleep request") {
-    board.settings.gps_mode = GpsMode::AlwaysOn;
-    expected_requests = 0;
-    expected_gps_sleep_ms = 0;
-    expected_deadline = 0;
-  }
 
   GoApp app(board);
   GoAppTestAccess access(app);
@@ -2905,11 +2892,6 @@ TEST_CASE("GoApp: deep-sleep wake restores GPS deadline and derives baud from ap
     state.tracking_state = TrackingState::Recording;
     state.gps_wake_deadline_ms = 0;
   }
-  SECTION("Always On activates GPS while awake") {
-    expected_baud = GpsDriver::MODULE_ACTIVE_BAUD;
-    board.settings.gps_mode = GpsMode::AlwaysOn;
-    state.gps_wake_deadline_ms = 0;
-  }
   GoApp app(board);
   GoAppTestAccess access(app);
   access.run_button_wake_path(state);
@@ -2933,9 +2915,9 @@ TEST_CASE("GoApp: interactive GPS initialization uses the supplied boot state") 
     state.gps_wake_deadline_ms = clock.retained_ms + 60000;
     expected_deadline_ms = state.gps_wake_deadline_ms;
   }
-  SECTION("cold boot uses default baud even with Always On") {
+  SECTION("cold boot uses default baud") {
     cause = WakeCause::PowerOn;
-    board.settings.gps_mode = GpsMode::AlwaysOn;
+    board.settings.gps_mode = GpsMode::OnWhenTracking;
   }
   GoApp app(board);
   GoAppTestAccess access(app);

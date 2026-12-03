@@ -176,7 +176,7 @@ CONFIG_FIELD_TYPES: dict[str, tuple[type, ...]] = {
 }
 
 BACK_LED_INDICATORS = {"aqi", "co2"}
-GPS_MODES = {"off", "tracking", "always"}
+GPS_MODES = {"off", "tracking"}
 
 CORRECTION_MAP_KEYS = {"pm25_corr", "temp_corr", "hum_corr"}
 CORRECTION_SCHEMA_VERSION = 1

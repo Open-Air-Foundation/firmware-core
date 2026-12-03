@@ -470,7 +470,7 @@ TEST_CASE("decide_sleep: sleep type and duration", "[PowerService][sleep]") {
     GoSettings settings{};
     settings.wifi_enabled = true;
     settings.idle_interval_seconds = 300;
-    for (auto gps : {GpsMode::AlwaysOff, GpsMode::AlwaysOn, GpsMode::OnWhenTracking}) {
+    for (auto gps : {GpsMode::AlwaysOff, GpsMode::OnWhenTracking}) {
       settings.gps_mode = gps;
       const auto idle =
           svc.decide_sleep(settings, LockState::Locked, TrackingState::Idle, 30000, true);
@@ -2220,7 +2220,7 @@ TEST_CASE("read_fg_learning_verify aggregates learned values", "[PowerService][f
 TEST_CASE("sleep policy is independent of GPS and uses the Idle interval",
           "[PowerService][sleep]") {
   PowerService svc(nullptr, test_gpio_hal, DEFAULT_CONFIG);
-  for (auto gps : {GpsMode::AlwaysOff, GpsMode::OnWhenTracking, GpsMode::AlwaysOn}) {
+  for (auto gps : {GpsMode::AlwaysOff, GpsMode::OnWhenTracking}) {
     for (auto tracking : {TrackingState::Idle, TrackingState::Recording, TrackingState::Paused}) {
       for (bool wifi : {false, true}) {
         for (auto lock : {LockState::Locked, LockState::Unlocked}) {

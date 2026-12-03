@@ -2257,7 +2257,7 @@ void Orchestrator::start_gps_test() {
   _gps_ttff_ms = GPS_TTFF_PENDING;
 
   // Ungate the receiver if settings leave GPS inactive; acquisition is idempotent
-  // when the task is already running (AlwaysOn / active tracking).
+  // when the task is already running (active tracking).
   if (!is_gps_active()) {
     activate_gps();
   }

@@ -35,8 +35,8 @@ static constexpr MeasureIntervalOption MEASURE_INTERVAL_OPTIONS[] = {
 };
 static constexpr uint8_t MEASURE_INTERVAL_COUNT =
     sizeof(MEASURE_INTERVAL_OPTIONS) / sizeof(MEASURE_INTERVAL_OPTIONS[0]);
-static const char *const GPS_MODE_OPTIONS[] = {"Always Off", "On When Tracking", "Always On"};
-static constexpr uint8_t GPS_MODE_COUNT = 3;
+static const char *const GPS_MODE_OPTIONS[] = {"Always Off", "On When Tracking"};
+static constexpr uint8_t GPS_MODE_COUNT = 2;
 
 static const char *const AUTO_LOCK_OPTIONS[] = {"Off", "10 Seconds", "30 Seconds", "60 Seconds"};
 static constexpr uint8_t AUTO_LOCK_COUNT = 4;
@@ -565,9 +565,6 @@ void UIManager::sync_settings(const GoSettings &s) {
   case GpsMode::OnWhenTracking:
     _setting_gps_mode = 1;
     break;
-  case GpsMode::AlwaysOn:
-    _setting_gps_mode = 2;
-    break;
   }
 
   // Auto-lock: 0=Off, 10=1, 30=2, 60=3
@@ -605,9 +602,6 @@ void UIManager::apply_to_settings(GoSettings &settings) const {
     break;
   case 1:
     settings.gps_mode = GpsMode::OnWhenTracking;
-    break;
-  case 2:
-    settings.gps_mode = GpsMode::AlwaysOn;
     break;
   default:
     settings.gps_mode = GpsMode::OnWhenTracking;
@@ -1947,7 +1941,7 @@ void UIManager::populate_settings_group_rows(DisplayValues &v) const {
       break;
     case SettingId::GpsMode: {
       // Keep the longest summary within the 19-character list-row width.
-      static const char *const GPS_SUMMARIES[] = {"Always Off", "When tracking", "Always On"};
+      static const char *const GPS_SUMMARIES[] = {"Always Off", "When tracking"};
       (void)snprintf(label, sizeof(label), "GPS: %s", GPS_SUMMARIES[_setting_gps_mode]);
     } break;
     case SettingId::AutoLock: {

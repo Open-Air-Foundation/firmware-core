@@ -112,6 +112,7 @@ def test_invalid_enum(ago_http_client: httpx.Client) -> None:
         pytest.param(("trackingInterval", 1.5), id="trackingInterval-fraction"),
         pytest.param(("trackingInterval", True), id="trackingInterval-bool"),
         pytest.param(("gpsMode", "sometimes"), id="gpsMode"),
+        pytest.param(("gpsMode", "always"), id="gpsMode-retired"),
         pytest.param(("backLedIndicator", "pm25-aqi"), id="backLedIndicator-enum"),
         pytest.param(("backLedIndicator", "AQI"), id="backLedIndicator-uppercase-aqi"),
         pytest.param(("backLedIndicator", "CO2"), id="backLedIndicator-uppercase-co2"),

@@ -13,8 +13,7 @@ struct GoRuntimePolicy {
   bool tracking_active() const { return tracking != TrackingState::Idle; }
   int interval_seconds() const { return settings.active_measure_interval_seconds(tracking); }
   bool gps_active() const {
-    return settings.gps_mode == GpsMode::AlwaysOn ||
-           (settings.gps_mode == GpsMode::OnWhenTracking && tracking_active());
+    return settings.gps_mode == GpsMode::OnWhenTracking && tracking_active();
   }
   bool wifi_allowed() const { return settings.wifi_enabled && !tracking_active(); }
   bool sleep_allowed() const {

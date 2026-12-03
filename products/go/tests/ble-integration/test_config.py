@@ -692,8 +692,9 @@ class TestConfigWrite:
         for value in (0, 3601, 1.5, True, "10")
     ] + [("idle_int", value) for value in (1, 17, 299)]
       + [("wifi", value) for value in (0, 1, "true", None)]
-      + [("log_m", value) for value in (0, 1, 1.0, "true", None, [], {})])
-    async def test_invalid_interval_or_boolean_is_rejected(
+      + [("log_m", value) for value in (0, 1, 1.0, "true", None, [], {})]
+      + [("gps_mode", "always")])
+    async def test_invalid_scalar_setting_is_rejected(
         self,
         key: str,
         value: object,

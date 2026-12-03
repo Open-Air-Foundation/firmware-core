@@ -582,7 +582,7 @@ TEST_CASE("FETCH parses supported root scalars and ignores local-only fields",
           "[CloudService][fetch][config]") {
   CloudFixture f;
   const char body[] =
-      R"({"pmStandard":"us-aqi","temperatureUnit":"f","altitudeUnit":"ft","measurementInterval":3600,"gpsMode":"always","backLedBrightness":3,"touchLedIntensity":2,"buzzerEnabled":true,"co2CalibrationRequested":true,"ledTestRequested":true,"gpsTestRequested":true,"disableCloudConnection":true,"configurationControl":"local","corrections":[]})";
+      R"({"pmStandard":"us-aqi","temperatureUnit":"f","altitudeUnit":"ft","measurementInterval":3600,"gpsMode":"off","backLedBrightness":3,"touchLedIntensity":2,"buzzerEnabled":true,"co2CalibrationRequested":true,"ledTestRequested":true,"gpsTestRequested":true,"disableCloudConnection":true,"configurationControl":"local","corrections":[]})";
   cloud_spy::fetch_body_to_write = body;
   cloud_spy::fetch_bytes_to_write = std::strlen(body);
 
@@ -607,7 +607,7 @@ TEST_CASE("FETCH parses supported root scalars and ignores local-only fields",
   REQUIRE(update.use_fahrenheit);
   REQUIRE_FALSE(update.use_feet);
   REQUIRE(update.tracking_interval_seconds == TRACKING_INTERVAL_SECONDS_MAX);
-  REQUIRE(update.gps_mode == GpsMode::AlwaysOn);
+  REQUIRE(update.gps_mode == GpsMode::AlwaysOff);
   REQUIRE(update.back_led_brightness == LedBrightness::Bright);
   REQUIRE(update.touch_led_intensity == TouchLedIntensity::Bright);
   REQUIRE(update.buzzer_enabled);
@@ -1396,4 +1396,21 @@ TEST_CASE("Cloud stop without a worker needs no completion event", "[CloudServic
   f.cloud.request_stop();
   CHECK_FALSE(f.cloud.stop_pending());
   CHECK(f.mock_rtos.events_posted == 0);
+}
+
+TEST_CASE("FETCH ignores retired Always On GPS while applying valid fields",
+          "[CloudService][fetch][config]") {
+  CloudFixture f;
+  const char body[] = R"({"gpsMode":"always","temperatureUnit":"f"})";
+  cloud_spy::fetch_body_to_write = body;
+  cloud_spy::fetch_bytes_to_write = std::strlen(body);
+  A::set_armed(f.cloud, true);
+  A::set_was_armed(f.cloud, true);
+  A::set_post_due(f.cloud, 999'999'999);
+  A::set_fetch_due(f.cloud, 0);
+  A::run_once(f.cloud, 1000);
+
+  const auto &update = f.mock_rtos.last_event.fetch_config.update;
+  CHECK(update.update_mask == static_cast<uint32_t>(GoConfigField::TemperatureUnit));
+  CHECK(update.use_fahrenheit);
 }
