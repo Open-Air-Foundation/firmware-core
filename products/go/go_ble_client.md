@@ -629,7 +629,7 @@ Read the characteristic to receive the full device configuration.
 
 | Key | Type | Description |
 |---|---|---|
-| `"idle_int"` | uint | Idle Interval: 1–3600 seconds; default 300. Used without an active tracking session. |
+| `"idle_int"` | uint | Idle Interval: 300–3600 seconds; default 300. Used without an active tracking session. |
 | `"tracking_int"` | uint | Tracking Interval: 1–3600 seconds; default 10. Used in Recording and Paused. |
 | `"wifi"` | bool | Saved Wi-Fi preference; default `false`. Does not report current connection state. |
 | `"log_m"` | bool | Saved raw measurement logging preference; default `false`. Logs scheduled measurements while Idle. |
@@ -757,7 +757,7 @@ silently ignored for backward compatibility. They do not modify any setting.
 
 | Key | Expected Type | Notes |
 |---|---|---|
-| `"idle_int"` | uint | 1–3600 seconds; affects Idle cadence only |
+| `"idle_int"` | uint | 300–3600 seconds; affects Idle cadence only |
 | `"tracking_int"` | uint | 1–3600 seconds; affects Recording/Paused cadence only |
 | `"wifi"` | bool | Enable/disable the saved Wi-Fi preference; credentials are preserved |
 | `"log_m"` | bool | Enable/disable persistent raw measurement logging; accepts a CBOR boolean only |

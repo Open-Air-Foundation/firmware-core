@@ -129,7 +129,7 @@ objects from the same subset. Device behavior fields are:
 | `temperatureUnit` | `c`, `f` | Select product display temperature unit |
 | `altitudeUnit` | `m`, `ft` | Select product display altitude unit; raw GPS and stored route altitude remain in meters |
 | `pinnedChart` | `none`, `pm25`, `co2`, `temperature`, `humidity`, `tvoc`, `nox`, `pressure`, `altitude` | Select the Home chart; default `pm25` |
-| `idleInterval` | Integer 1 .. 3600 | Measurement interval in seconds while Idle; default 300 |
+| `idleInterval` | Integer 300 .. 3600 | Measurement interval in seconds while Idle; default 300 |
 | `trackingInterval` | Integer 1 .. 3600 | Measurement interval in seconds while Recording or Paused; default 10 |
 | `logMeasurements` | Boolean | Saved raw Idle measurement logging preference; default `false` |
 | `gpsMode` | `off`, `tracking`, `always` | Disable GPS, run it only while tracking, or keep it active |
