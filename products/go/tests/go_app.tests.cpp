@@ -1407,7 +1407,7 @@ TEST_CASE("build_fast_path_display: invalid sensors -> sentinels preserved") {
 }
 
 TEST_CASE("build_fast_path_display: corrections follow sleep policy and Idle interval") {
-  for (int interval : {1, 299, 300, 301, 3600}) {
+  for (int interval : {300, 301, 3600}) {
     for (bool wifi_enabled : {false, true}) {
       CAPTURE(wifi_enabled, interval);
       const bool bypass = !wifi_enabled && interval >= 300;
@@ -2982,7 +2982,7 @@ TEST_CASE("build_fast_path_display: Idle interval always permits thermal display
   MeasuresAGo m{};
   m.temp_hum_a = {25.0f, 60.0f};
   GoSettings settings{};
-  for (int interval : {60, 299, 300, 301}) {
+  for (int interval : {300, 301, 900, 3600}) {
     CAPTURE(interval);
     settings.idle_interval_seconds = interval;
     const auto v = build_fast_path_display(m, {}, settings);

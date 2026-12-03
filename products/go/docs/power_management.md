@@ -202,7 +202,7 @@ flowchart TD
     Threshold -->|Yes| Deep[Return Deep with remaining duration]
 ```
 
-The Idle interval accepts 1–3600 seconds and defaults to 300. Subtracting awake
+The Idle interval accepts 300–3600 seconds and defaults to 300. Subtracting awake
 time keeps the total cycle aligned with the interval when enough time remains.
 The orchestrator additionally gates sleep on BLE, setup, measurement, cleanup,
 and other active work; see [sleep entry](orchestrator.md#sleep-cycle).

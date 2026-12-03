@@ -79,7 +79,8 @@ class TestConfigRead:
     def test_interval_valid(self, config_payload: dict, key: str):
         assert type(config_payload[key]) is int
         assert (
-            proto.INTERVAL_SECONDS_MIN
+            (proto.IDLE_INTERVAL_SECONDS_MIN if key == "idle_int"
+             else proto.TRACKING_INTERVAL_SECONDS_MIN)
             <= config_payload[key]
             <= proto.INTERVAL_SECONDS_MAX
         )
@@ -333,10 +334,12 @@ class TestConfigWrite:
         elif key == "pchart":
             new_value = 0 if original_value != 0 else 1
         elif key in {"idle_int", "tracking_int"}:
+            minimum = (proto.IDLE_INTERVAL_SECONDS_MIN if key == "idle_int"
+                       else proto.TRACKING_INTERVAL_SECONDS_MIN)
             new_value = (
                 proto.INTERVAL_SECONDS_MAX
-                if original_value == proto.INTERVAL_SECONDS_MIN
-                else proto.INTERVAL_SECONDS_MIN
+                if original_value == minimum
+                else minimum
             )
         elif key == "abc":
             new_value = (
@@ -606,7 +609,7 @@ class TestConfigWrite:
         original = proto.decode_cbor(bytes(raw))
 
         write_data = proto.encode_config_set(
-            idle_int=1 if original["idle_int"] != 1 else 2,
+            idle_int=300 if original["idle_int"] != 300 else 900,
             temp_f=not original["temp_f"],
         )
         await ago_client.write_gatt_char(
@@ -687,7 +690,8 @@ class TestConfigWrite:
         (key, value)
         for key in ("idle_int", "tracking_int")
         for value in (0, 3601, 1.5, True, "10")
-    ] + [("wifi", value) for value in (0, 1, "true", None)]
+    ] + [("idle_int", value) for value in (1, 17, 299)]
+      + [("wifi", value) for value in (0, 1, "true", None)]
       + [("log_m", value) for value in (0, 1, 1.0, "true", None, [], {})])
     async def test_invalid_interval_or_boolean_is_rejected(
         self,

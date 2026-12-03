@@ -375,7 +375,8 @@ place while a choice is open.
 | Temperature Unit | `Temperature Unit: C / F` | C, F |
 | Altitude Unit | `Altitude Unit: m / ft` | m, ft |
 | PM Display | `PM Display: ug/m3 / USAQI` | ug/m3, USAQI |
-| Tracking Interval / Idle Interval | Independent interval rows | 3s, 10s, 30s, 60s, 5m, 15m, 1h. A non-fixed saved value prepends `Custom (<seconds>s)` |
+| Idle Interval | Idle cadence | 5m, 15m, 1h. A non-fixed saved value prepends `Custom (<seconds>s)` |
+| Tracking Interval | Recording and Paused cadence | 3s, 10s, 30s, 60s, 5m, 15m, 1h. A non-fixed saved value prepends `Custom (<seconds>s)` |
 | Log Measurement | `Log Measurement Off / On` under Operations | Off, On; default Off |
 | GPS Mode | `GPS: ...` (summary uses `When tracking`) | Always Off, On When Tracking, Always On |
 | Wi-Fi | `Wi-Fi: Off / On` under Settings → Wi-Fi | Off, On |
@@ -399,14 +400,16 @@ applies to subsequent Idle measurements. See
 Home Assistant is in the Wi-Fi submenu, including when Wi-Fi is off. Its
 selection is retained during Tracking; see [Local Server](local_server.md).
 
-Both interval menus retain exact saved values and offer the same fixed choices.
+Both interval menus retain exact saved values within their allowed ranges.
+Idle choices start at five minutes; Tracking also offers shorter intervals.
 The active interval follows tracking state, independently of Wi-Fi. See
 [Settings](settings.md#measurement-interval-presentation).
 
 The orchestrator calls `sync_settings(const GoSettings &)` after loading or
 activating settings. A measurement interval that exactly matches a fixed choice
-uses its compact label. A different valid value, such as 17 seconds, renders as
-`Measure Int.: 17s`; its choice screen prepends and selects `Custom (17s)`.
+uses its compact label. A different valid value, such as a 420-second Idle
+interval, renders as `Idle int. 420s`; its choice screen prepends and selects
+`Custom (420s)`.
 Selecting a fixed choice replaces the custom value and removes the custom row.
 
 `apply_to_settings()` maps the internal state back to `GoSettings`, including
