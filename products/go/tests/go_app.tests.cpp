@@ -2356,7 +2356,7 @@ TEST_CASE("execute_fast_path: sleep path ordering — sensors before storage bef
 
   access.execute_fast_path(state, button);
 
-  // Full sleep path: power (set_pm_power) → sensors → storage → display
+  // Full sleep path: power → sensors → storage → display
   // power() is called before sensors() to arm PMID.
   CHECK(board.call_index("power") < board.call_index("sensors"));
   CHECK(board.call_index("sensors") < board.call_index("storage"));

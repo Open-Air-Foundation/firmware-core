@@ -181,7 +181,7 @@ their hardware sequencing requires.
 | Method | What it initialises |
 |---|---|
 | `init_nvs()` | NVS flash |
-| `init_buses()` | SPS30 bus isolation + I2C bus + settling delays + SPS30 bus connection |
+| `init_buses()` | SPS30 bus isolation + I2C bus + settling delays (the SPS30 stays isolated until `sensors()`) |
 | `init_spi()` | SPI bus |
 | `init_fuel_gauge()` | V1 BQ27427 recovery/configuration or V2 BQ27742 cell configuration; requires buses, independent from the charger |
 | `init_bms()` | BQ25629 charger driver (requires buses); returns availability and remains retryable after failure |
@@ -238,17 +238,17 @@ the accelerometer available for diagnostics without shake polling.
 | Boot path | Init sequence |
 |---|---|
 | **Charging only** | Detection: `init_buses()` → BMS retry; runner: `init_fuel_gauge()` → `power().set_pm_power(false)` → `init_spi()` → `display()` → light-sleep polling |
-| **Fast path** | `init_core()` → `init_fuel_gauge()` → BMS retry → `release_gpio_holds()` → `power().set_pm_power(true)` → `sensors(warm)` → `storage()` → `display()`; may sleep degraded after BMS failure |
-| **Button wake** | V2: `init_buses()` first; both: `init_spi()` → `display()` → early paint → `init_core()` → `init_fuel_gauge()` → BMS retry → restart on failure → `release_gpio_holds()` → `power().set_pm_power(true)` → `sensors()` → ... |
-| **Interactive** | If no frame is painted: V2 `init_buses()`, then both `init_spi()` → `display()` → early paint; continue with `init_core()` → `init_fuel_gauge()` → BMS retry → restart on failure → `release_gpio_holds()` → `power().set_pm_power(true)` → `sensors()` → `storage()` → `display()` → orchestrator may call `init_wifi_subsystem()` on first `enter_stationary()` |
+| **Fast path** | `init_core()` → `init_fuel_gauge()` → BMS retry → `release_gpio_holds()` → `power()` → `sensors(warm)` → `storage()` → `display()`; may sleep degraded after BMS failure |
+| **Button wake** | V2: `init_buses()` first; both: `init_spi()` → `display()` → early paint → `init_core()` → `init_fuel_gauge()` → BMS retry → restart on failure → `release_gpio_holds()` → `power()` → `sensors()` → ... |
+| **Interactive** | If no frame is painted: V2 `init_buses()`, then both `init_spi()` → `display()` → early paint; continue with `init_core()` → `init_fuel_gauge()` → BMS retry → restart on failure → `release_gpio_holds()` → `power()` → `sensors()` → `storage()` → `display()` → orchestrator may call `init_wifi_subsystem()` on first `enter_stationary()` |
 | **Factory learning** | `init_core()` → `init_fuel_gauge()` → BMS retry → restart on failure → `release_gpio_holds()` → construct runner |
 
 Hardware sequencing constraints:
 
 - **NVS** must be ready before ConfigStore can read settings
 - **Buses** (GPIO power enables + I2C) must be ready before I2C devices.
-  `init_buses()` isolates the SPS30 bus during initialization, then connects
-  it by driving EN_PM LOW
+  `init_buses()` leaves the SPS30 bus isolated (EN_PM HIGH). `sensors()`
+  connects it after the other sensors are initialized
 - **SPI** must be ready before display and NAND flash
 - **Fuel gauge** is initialized independently before the charger retry in
   measurement and factory-learning paths. Charging-only detection probes the
@@ -260,8 +260,9 @@ Hardware sequencing constraints:
   fast-path promotion boots restart after both attempts fail; a sleeping fast
   path continues with a nullable BMS
 - **PMID** is armed by successful BMS initialization. `init_bms()` arms the boost
-  converter (`EN_OTG=1`); `power().set_pm_power(true)` then drives the EN_PM
-  GPIO LOW to connect the SPS30 I2C bus.
+  converter (`EN_OTG=1`). `sensors()` initializes the pressure, CO2, T/RH and
+  VOC/NOx sensors first, then waits for PMID, calls `power().set_pm_power(true)`
+  to drive EN_PM LOW, waits 10 ms and initializes the SPS30 last.
   `GoHardwareBoard` enforces that BMS initialization was attempted and
   `PowerService` was constructed before `sensors()`. During degraded fast-path
   operation the PMID readiness check is skipped, so SPS30 data may be invalid
@@ -362,8 +363,7 @@ individual init methods for fine-grained ordering:
 Phase 1:  _board.init_spi() → _board.display() → early paint → _board.ulp_stop()
 Phase 2:  _board.init_core() → _board.init_fuel_gauge() → BMS retry
           → restart on BMS failure → _board.release_gpio_holds()
-          → _board.power().set_pm_power(true)
-          → _board.sensors() → _board.new_touch_sensor() → _board.new_gps_driver()
+          → _board.power() → _board.sensors() (SPS30 bus connected last) → _board.new_touch_sensor() → _board.new_gps_driver()
           → start producer tasks
 Phase 3:  _board.storage() → BleService (borrows _board.ble_server())
           → WifiService (borrows wifi_manager / ble_server / http_server)
@@ -376,9 +376,10 @@ for the full sequence.
 
 ## Bus Initialization
 
-On V1, `init_buses()` isolates the SPS30 I2C bus by driving EN_PM HIGH, waits
-100 ms, creates the shared I2C bus, and waits another 100 ms. It then drives
-EN_PM LOW to connect the SPS30 and waits 100 ms before marking the buses ready.
+`init_buses()` isolates the SPS30 I2C bus by driving EN_PM HIGH (GPIO26 on V1,
+TCA6408A P1 on V2 and V3), waits 100 ms, creates the shared I2C bus, and waits
+another 100 ms. EN_PM stays HIGH: `sensors()` drives it LOW only after the
+other sensors are initialized, so the SPS30 is the last device to join the bus.
 The GPIO levels are defined by `PM_POWER_OFF_LEVEL` and `PM_POWER_ON_LEVEL`
 in the host-safe `go_board.h` header.
 

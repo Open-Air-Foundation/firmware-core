@@ -143,9 +143,10 @@ threshold:
 
 ### Board-Specific Wiring
 
-V1 controls EN_PM through GPIO26; V2 uses TCA6408A P1. Both are active-low
-and isolate the SPS30 I2C bus, not its power rail. V2 initializes P1 directly
-LOW; subsequent changes use `pm_gpio` in task context.
+V1 controls EN_PM through GPIO26; V2 and V3 use TCA6408A P1. Both are active-low
+and isolate the SPS30 I2C bus, not its power rail. `init_buses()` sets EN_PM
+HIGH (isolated) and `sensors()` connects it after the other sensors; later
+changes on V2 and V3 use `pm_gpio` in task context.
 
 Charger settings are selected in `GoHardwareBoard::init_bms()`:
 

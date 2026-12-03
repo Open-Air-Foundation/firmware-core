@@ -582,8 +582,9 @@ All three normal boot paths follow this pre-sensor sequence:
 init_core() → init_fuel_gauge() → retry init_bms() → power() → sensors()
 ```
 
-After the BMS attempt, `release_gpio_holds()` and `set_pm_power(true)` drive the
-EN_PM GPIO LOW to connect the SPS30 I2C bus. A successful `init_bms()` arms
+`init_buses()` leaves the SPS30 I2C bus isolated. `sensors()` initializes the
+other sensors first, then calls `set_pm_power(true)` to drive EN_PM LOW and
+initializes the SPS30 last. A successful `init_bms()` arms
 PMID (`EN_OTG`) once, and the chip handles buck↔boost transitions autonomously thereafter.
 Interactive, button-wake, factory-learning, and promoted fast-path boots
 restart after both BMS attempts fail. A fast path that is returning directly to
@@ -1047,8 +1048,9 @@ for sequencing, timing, and promotion handoff.
       9. _board.init_fuel_gauge(), then retry _board.init_bms() twice
      10. Restart if BMS remains unavailable
      11. _board.release_gpio_holds()
-     12. _board.power().set_pm_power(true) — drives EN_PM GPIO only
-     13. _board.load_settings(), _board.sensors()
+     12. _board.power() — constructs PowerService, which sensors() needs
+     13. _board.load_settings(), _board.sensors() — connects EN_PM after the
+         other sensors, then initializes the SPS30
      14. _board.new_gps_driver(), _board.new_touch_sensor()
      15. Event queue, SensorProducer, GpsService, InputService
      16. Start producer tasks → sensors and touch input operational

@@ -468,7 +468,8 @@ GoApp::FastPathResult GoApp::execute_fast_path(const RtcAppState &state,
     AG_LOGW(TAG, "fast-path continuing without BMS");
   }
   _board.release_gpio_holds();
-  _board.power().set_pm_power(true);
+  // sensors() needs PowerService: it connects the SPS30 bus after the other sensors.
+  _board.power();
 
   GoSettings settings = _board.load_settings();
 
@@ -735,7 +736,8 @@ void GoApp::run_button_wake_path(const RtcAppState &state) {
     return;
   }
   _board.release_gpio_holds();
-  _board.power().set_pm_power(true);
+  // sensors() needs PowerService: it connects the SPS30 bus after the other sensors.
+  _board.power();
 
   GoSettings settings = _board.load_settings();
 
@@ -944,7 +946,8 @@ void GoApp::run_interactive(WakeCause cause, RtcAppState boot_state, BootHandoff
     return;
   }
   _board.release_gpio_holds();
-  _board.power().set_pm_power(true);
+  // sensors() needs PowerService: it connects the SPS30 bus after the other sensors.
+  _board.power();
 
   GoSettings settings = _board.load_settings();
 

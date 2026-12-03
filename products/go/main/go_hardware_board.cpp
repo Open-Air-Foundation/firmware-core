@@ -235,7 +235,7 @@ void GoHardwareBoard::init_buses() {
   if (_buses_ready)
     return;
 
-  // Isolate the SPS30 bus until I2C initialization has settled.
+  // The SPS30 stays off the I2C bus until sensors() has initialized the others.
   auto &hal = gpio::native::hal;
   const bool v2_parts = board_has_v2_parts(variant());
   const bool v3 = variant() == BoardVariant::V3;
@@ -285,7 +285,7 @@ void GoHardwareBoard::init_buses() {
     }
     if (!_expander_gpio.configure(V2_EXPANDER_PM_POWER, gpio::Mode::Output,
                                   gpio::PullMode::Floating, gpio::InterruptType::Disabled,
-                                  PM_POWER_ON_LEVEL)) {
+                                  PM_POWER_OFF_LEVEL)) {
       ESP_ERROR_CHECK(ESP_FAIL);
     }
     if (v3) {
@@ -317,8 +317,6 @@ void GoHardwareBoard::init_buses() {
       }
     }
     AG_LOGI(TAG, "V%u GPIO expander ready", static_cast<unsigned int>(variant()));
-  } else if (variant() == BoardVariant::V1) {
-    hal.set_level(PIN_PM_POWER, PM_POWER_ON_LEVEL);
   }
 
   if (v3 && !lp_continuing && !ulp_monitor_begin(v3_lp_monitor_config())) {
@@ -599,6 +597,8 @@ static constexpr uint32_t PMID_WAIT_TIMEOUT_MS = 500;
 
 /// Poll interval (ms) while waiting for PMID at boot.
 static constexpr uint32_t PMID_WAIT_POLL_MS = 50;
+/// Settle time (ms) after EN_PM connects the SPS30 bus segment.
+static constexpr uint32_t SPS30_BUS_SETTLE_MS = 10;
 
 void GoHardwareBoard::_ensure_pmid_ready() {
   if (_bms_driver == nullptr) {
@@ -658,14 +658,6 @@ SensorManager &GoHardwareBoard::sensors(bool warm) {
 
     auto *s = new Sensors{};
 
-    // Wait for PMID to reach healthy voltage before probing SPS30.
-    _ensure_pmid_ready();
-
-    if (sps30->init(warm)) {
-      s->pms_a = sps30;
-    } else {
-      AG_LOGE(TAG, "SPS30 init failed");
-    }
     // Start continuous pressure measurements before initializing the remaining sensors.
     if (pressure->init()) {
       s->pressure = pressure;
@@ -687,6 +679,17 @@ SensorManager &GoHardwareBoard::sensors(bool warm) {
       s->tvoc_nox = sgp41;
     } else {
       AG_LOGE(TAG, "SGP41 init failed");
+    }
+
+    // The SPS30 joins the bus last, once PMID is healthy.
+    _ensure_pmid_ready();
+    _power->set_pm_power(true);
+    // The isolated PM_SDA/PM_SCL segment has no pull-up; let it charge before traffic.
+    RTOS::delay_ms(SPS30_BUS_SETTLE_MS);
+    if (sps30->init(warm)) {
+      s->pms_a = sps30;
+    } else {
+      AG_LOGE(TAG, "SPS30 init failed");
     }
 
     s->temp_hum_a_fallback.priority[0] = TempHumSource::DEDICATED;
