@@ -8450,6 +8450,69 @@ TEST_CASE("BMS icons: unchanged charging and source only refresh the BLE snapsho
   CHECK(A::latest_power(orch).battery_percentage == 75);
 }
 
+TEST_CASE("GPS time acquisition refreshes the clock icon without a position fix",
+          "[Orchestrator][status]") {
+  TestFixture f;
+  f.settings.gps_mode = GpsMode::AlwaysOn;
+  auto orch = f.make_orchestrator();
+  REQUIRE(A::build_context(orch).datetime_valid);
+  GpsData data{};
+  const auto updates = DisplayService::spy_update_count;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates);
+  data.timestamp.valid = true;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  CHECK_FALSE(A::build_context(orch).connectivity.gps_fix);
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  data.timestamp.valid = false;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  CHECK(A::build_context(orch).datetime_valid);
+}
+
+TEST_CASE("Clock status waits for Home when menus suppress GPS updates", "[Orchestrator][status]") {
+  TestFixture f;
+  f.settings.gps_mode = GpsMode::AlwaysOn;
+  auto orch = f.make_orchestrator();
+  GpsData data{};
+  data.timestamp.valid = true;
+  f.ui_manager.set_screen(Screen::Settings);
+  const auto updates = DisplayService::spy_update_count;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates);
+  f.ui_manager.set_screen(Screen::Home);
+  REQUIRE(A::update_display(orch));
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+}
+
+TEST_CASE("Clock status uses the existing busy-display retry without repeated GPS requests",
+          "[Orchestrator][status]") {
+  TestFixture f;
+  f.settings.gps_mode = GpsMode::AlwaysOn;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  GpsData data{};
+  data.timestamp.valid = true;
+  const auto updates = DisplayService::spy_update_count;
+  DisplayService::spy_worker_busy = true;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  now += 50;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  DisplayService::spy_worker_busy = false;
+  now += 50;
+  A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == updates + 2);
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 2);
+}
+
 TEST_CASE("BMS icons: full-poll transitions respect background suppression",
           "[Orchestrator][bms_icons]") {
   const auto screen = GENERATE(Screen::Settings, Screen::PairingPasskey, Screen::Info);
@@ -15967,6 +16030,7 @@ TEST_CASE("Measurement logging records raw Idle samples and suspends throughout 
   TestFixture f;
   f.settings.log_measurements = true;
   auto orch = f.make_orchestrator();
+  CHECK(f.ui_manager.build_values(A::build_context(orch)).header.logging_active);
   MeasuresAGo raw{};
   raw.pm_a.pm_25 = 12.5f;
   raw.temp_hum_a.temperature = 23;
@@ -15975,14 +16039,17 @@ TEST_CASE("Measurement logging records raw Idle samples and suspends throughout 
   CHECK(test_spy::last_measurement.sensors.pm_a.pm_25 == raw.pm_a.pm_25);
   CHECK(test_spy::last_measurement.sensors.temp_hum_a.humidity == MeasuresInvalid::HUMIDITY);
   REQUIRE(A::start_tracking(orch));
+  CHECK_FALSE(f.ui_manager.build_values(A::build_context(orch)).header.logging_active);
   CHECK(test_spy::measurement_closes > 0);
   A::on_sensor_data(orch, raw);
   CHECK(test_spy::measurement_appends == 1);
   A::pause_tracking(orch);
+  CHECK_FALSE(f.ui_manager.build_values(A::build_context(orch)).header.logging_active);
   A::on_sensor_data(orch, raw);
   CHECK(test_spy::measurement_appends == 1);
   CHECK(A::settings(orch).log_measurements);
   A::stop_tracking(orch);
+  CHECK(f.ui_manager.build_values(A::build_context(orch)).header.logging_active);
   A::on_sensor_data(orch, raw);
   CHECK(test_spy::measurement_appends == 2);
   CHECK(test_spy::cache_measurement_called);
@@ -16009,6 +16076,7 @@ TEST_CASE("Logging setting activates only after persistence and disable preserve
       .RETURN(saved ? ConfigStoreResult::OK : ConfigStoreResult::ERROR);
   A::apply_settings_change(orch);
   CHECK(A::settings(orch).log_measurements == !saved);
+  CHECK(f.ui_manager.build_values(A::build_context(orch)).header.logging_active == !saved);
   CHECK_FALSE(test_spy::measurements_cleared);
   CHECK(test_spy::measurement_closes == (saved ? 1 : 0));
   A::on_sensor_data(orch, MeasuresAGo{});

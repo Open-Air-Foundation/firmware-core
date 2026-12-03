@@ -690,6 +690,11 @@ is Idle. `on_sensor_data()` appends scheduled samples with UTC and the latest
 battery percentage; Refresh, Recording, and Paused samples are excluded. GPS
 and display corrections are not included. The chart cache remains independent.
 
+`build_context()` sets `logging_active` when the saved preference is enabled
+and tracking is Idle. The display uses it for the
+[hollow-ring indicator](display_service.md#status-bar--tracking-and-logging-indicators),
+which remains active between samples and does not acknowledge storage writes.
+
 | Transition | Measurement Log Action |
 |---|---|
 | Cold boot | Finish the selected log; next append creates a new file |
@@ -1092,6 +1097,23 @@ The `BuildContext` requires a `const Measures &` reference. The orchestrator
 maintains a `mutable Measures _display_measures` member that is populated
 from the cached `MeasuresAGo` each time `build_context()` is called.
 
+### Datetime Status
+
+`build_context()` evaluates `is_utc_time_valid(time(nullptr))` for every frame
+and supplies the result as `datetime_valid`. There is no separate cached
+validity flag or periodic validity timer. The display owns the
+[missing-datetime symbol and validity threshold](display_service.md#status-bar--missing-datetime).
+
+GPS and BLE time aiding can set the system clock; Go has no network time-sync
+path. Outside GPS Test, `on_gps_fix()` requests a background display update
+when a GPS timestamp first becomes valid and system UTC is valid, even if
+position-fix validity has not changed. BLE `SetAiding` applies supplied UTC
+and requests an update when system-time validity changes. These requests
+follow the usual background suppression and busy-display retry rules.
+
+Wake frames evaluate the current system clock rather than restore the previous
+icon state. A clock that remains valid through sleep keeps the symbol hidden.
+
 ### Background Display Suppression
 
 Ordinary display-update call sites are split into two categories:
@@ -1106,7 +1128,8 @@ settings activation, `clear_data()`, `factory_reset()`, `save_tag()`,
 `on_sensor_data()` when no refresh is pending, `on_ble_connected()`,
 `on_ble_disconnected()`,
 `on_ble_auth_complete()`, `on_ble_config_write()` (Set branch),
-`on_gps_fix()` when validity changes outside GPS Test, `update_charging_feedback()`
+`on_gps_fix()` when fix validity changes or time is acquired outside GPS Test,
+BLE `SetAiding` when system-time validity changes, `update_charging_feedback()`
 from either BMS polling path,
 snackbar refresh timer in `check_timers()`.
 

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "c1e9f20",
+  "rev": "1f3a94a",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -571,6 +571,48 @@
         "products/go/docs/gps_service.md#connection-and-acquisition",
         "products/go/docs/settings.md#measurement-interval-presentation",
         "products/go/docs/display_service.md"
+      ]
+    },
+    {
+      "id": "go.display.missing-time",
+      "title": "Missing-time clock is readable and clears after GPS sets time",
+      "objective": "Verify the centered clock and X form one recognizable symbol and clear cleanly when Go obtains time from GPS.",
+      "category": "Display & Controls",
+      "sub_category": "Status Icons",
+      "applicability": [
+        "V1",
+        "V2"
+      ],
+      "setup": [
+        "An outdoor location with an unobstructed view of the sky.",
+        "The saved Idle Interval is not a custom value."
+      ],
+      "steps": [
+        {
+          "action": "Stop tracking if active and disconnect all Bluetooth clients. Keep phones disconnected throughout this test.",
+          "expected_result": "Tracking is stopped and no phone is connected to supply time."
+        },
+        {
+          "action": "Under Settings > Operations, record GPS, Auto Lock and Idle Interval. Set GPS to Always Off, Auto Lock to Off and Idle Interval to 5 minutes.",
+          "expected_result": "The test settings are selected."
+        },
+        {
+          "action": "Disconnect USB. Hold Power until Powered off appears, release it and wait ten seconds. Press and release Power to start Go. Allow up to five minutes for Home, then unlock it.",
+          "expected_result": "A centered clock with a bottom-left X is visible. The hands and X are distinguishable."
+        },
+        {
+          "action": "Move outdoors. Set Settings > Operations > GPS to Always On and return Home. Leave Home unlocked and watch for up to 11 minutes, allowing for GPS sleep and acquisition.",
+          "expected_result": "The icon disappears without leftover pixels. If it remains, do not mark this step passed; GPS time acquisition must be checked before diagnosing a display fault."
+        }
+      ],
+      "cleanup": [
+        "Restore the recorded GPS, Auto Lock and Idle Interval settings, including after interruption. Return Home and leave USB disconnected."
+      ],
+      "references": [
+        "products/go/docs/display_service.md#status-bar--missing-datetime",
+        "products/go/docs/orchestrator.md#datetime-status",
+        "products/go/docs/power_management.md#shutdown-qon--ship-mode",
+        "products/go/docs/gps_service.md#sleep-policy"
       ]
     },
     {
@@ -1157,7 +1199,8 @@
       "setup": [
         "Go has completed a normal charge cycle from the computer USB connection and remains connected, with no temperature or charger fault.",
         "A USB data cable.",
-        "A computer with access to the AirGradient logging tool."
+        "A computer with access to the AirGradient logging tool.",
+        "Stored measurement logs on this unit are expendable; enabling logging can automatically delete old logs when storage is low."
       ],
       "steps": [
         {
@@ -1165,16 +1208,27 @@
           "expected_result": "Home and device logs are visible."
         },
         {
+          "action": "Record Settings > Operations > Log Measurement, then select On and return Home.",
+          "expected_result": "The hollow logging ring is visible."
+        },
+        {
           "action": "Observe for 30 seconds. Confirm the PowerService logs show external power and charge=NotCharging or charge=Done, and inspect the Home icons.",
-          "expected_result": "Home shows a full battery and a plug icon without the charging bolt. The icons are readable and do not overlap."
+          "expected_result": "Home shows a full battery and a plug icon without the charging bolt. The icons are readable and do not overlap. The hollow ring, plug and battery have equal gaps between them."
+        },
+        {
+          "action": "Disconnect USB and inspect Home for 30 seconds.",
+          "expected_result": "The plug disappears. The ring moves beside the battery with the same gap and no leftover pixels."
         }
       ],
       "cleanup": [
-        "After completion or interruption, save the relevant logs, disconnect the logging tool and USB, and return Home. Record any failure."
+        "Restore the recorded Log Measurement choice, including after interruption.",
+        "After completion or interruption, save the relevant logs, disconnect the logging tool and USB, and return Home. Record any failure.",
+        "Leave generated measurement logs in place. Do not use Clear Data for cleanup; any automatically deleted logs cannot be restored."
       ],
       "references": [
         "products/go/docs/power_management.md",
-        "products/go/docs/display_service.md"
+        "products/go/docs/display_service.md",
+        "products/go/docs/display_service.md#status-bar--battery-and-plug-icons"
       ]
     },
     {
@@ -1941,12 +1995,17 @@
       ],
       "setup": [
         "Tracking is idle.",
-        "The saved Idle and Tracking intervals are fixed menu choices."
+        "The saved Idle and Tracking intervals are fixed menu choices.",
+        "Stored measurement logs on this unit are expendable; enabling logging can automatically delete old logs when storage is low."
       ],
       "steps": [
         {
-          "action": "Record Idle Interval, Tracking Interval, GPS and Auto Lock under Settings > Operations. Set Idle Interval to 5 minutes, Tracking Interval to 10 seconds, GPS to Always Off and Auto Lock to Off. Return Home and allow up to six minutes for readings.",
+          "action": "Disconnect USB. Record Idle Interval, Tracking Interval, GPS and Auto Lock under Settings > Operations. Set Idle Interval to 5 minutes, Tracking Interval to 10 seconds, GPS to Always Off and Auto Lock to Off. Return Home and allow up to six minutes for readings.",
           "expected_result": "Both interval rows are readable and independently selected. Home shows temperature and humidity while idle."
+        },
+        {
+          "action": "Record Settings > Operations > Log Measurement, then select On. Return Home and allow 10 seconds for the refresh.",
+          "expected_result": "A hollow ring appears beside the battery icon without touching it."
         },
         {
           "action": "Select Main Menu > Start Tracking. Browse the duration choices, then select Back. Allow up to 10 seconds for each completed refresh.",
@@ -1954,7 +2013,7 @@
         },
         {
           "action": "Reopen Start Tracking and select 15 min. Watch the message and Home through the completed refresh, allowing up to 10 seconds from selecting the duration.",
-          "expected_result": "The tracking-start message and session ID are readable. Home shows a clear recording dot without overlapping nearby icons. Home uses the short-interval layout, without temperature or humidity rows."
+          "expected_result": "The tracking-start message and session ID are readable. The filled dot replaces the hollow ring cleanly, at the same position and size. Home uses the short-interval layout, without temperature or humidity rows."
         },
         {
           "action": "Open Main Menu > Tracking and select the Stop in row. In the duration picker, select Off. Allow up to 10 seconds for each completed refresh.",
@@ -1982,18 +2041,24 @@
         },
         {
           "action": "Select Stop Tracking. Watch the stop message and Home through the completed refresh, then open Main Menu. Allow up to 10 seconds for each screen refresh.",
-          "expected_result": "The tracking-stop message is readable. The recording dot clears without leftover pixels, and Start Tracking replaces Tracking without a blank row or leftover text. The five-minute idle layout returns with temperature and humidity rows."
+          "expected_result": "The tracking-stop message is readable. The hollow ring replaces the recording dot cleanly, and Start Tracking replaces Tracking without a blank row or leftover text. The five-minute idle layout returns with temperature and humidity rows."
+        },
+        {
+          "action": "Set Log Measurement to Off and return Home. Allow 10 seconds for the refresh.",
+          "expected_result": "The ring disappears without leftover pixels."
         }
       ],
       "cleanup": [
         "Stop this case’s session if still active, including after interruption. Leave saved routes intact; the test session’s route data is expendable.",
-        "Restore the recorded Idle Interval, Tracking Interval, GPS and Auto Lock choices, including after interruption. Confirm the selections and return Home."
+        "Restore the recorded Idle Interval, Tracking Interval, GPS, Auto Lock and Log Measurement choices, including after interruption. Confirm the selections and return Home.",
+        "Leave generated measurement logs in place. Do not use Clear Data for cleanup; any automatically deleted logs cannot be restored."
       ],
       "references": [
         "products/go/docs/storage_service.md",
         "products/go/docs/ui_manager.md",
         "products/go/docs/display_service.md",
-        "products/go/docs/ui_manager.md#tracking-duration"
+        "products/go/docs/ui_manager.md#tracking-duration",
+        "products/go/docs/display_service.md#status-bar--tracking-and-logging-indicators"
       ]
     },
     {
@@ -2900,7 +2965,7 @@
         },
         {
           "action": "Leave the controls untouched and watch Home and the logs until two consecutive wake-and-sleep cycles complete, allowing up to 11 minutes. Reconnect the logging tool after wake if needed.",
-          "expected_result": "Each cycle logs app: run_fast_path: entering fast-path boot (sensors_warm=<value>), Home refreshes with numeric PM2.5 and CO2 readings, and the sleep marker appears again. The sensors_warm value may vary. Text and icons remain complete and readable, with no leftover snackbar.",
+          "expected_result": "Each cycle logs app: run_fast_path: entering fast-path boot (sensors_warm=<value>), Home refreshes with numeric PM2.5 and CO2 readings, and the sleep marker appears again. The sensors_warm value may vary. Text and icons remain complete and readable, with no leftover snackbar. The hollow logging ring remains visible after each refresh.",
           "evidence": [
             "Save the logs covering both cycles and a Home photo after each refresh."
           ]
@@ -2916,7 +2981,8 @@
         "products/go/docs/sensor_producer.md",
         "products/go/docs/orchestrator.md#sleep-cycle",
         "products/go/docs/ui_manager.md",
-        "products/go/docs/orchestrator.md#measurement-logging"
+        "products/go/docs/orchestrator.md#measurement-logging",
+        "products/go/docs/display_service.md#status-bar--tracking-and-logging-indicators"
       ]
     },
     {

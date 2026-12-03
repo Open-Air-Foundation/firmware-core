@@ -105,11 +105,19 @@ RTC slow memory so it survives deep sleep. It is saved by
 `run_button_wake_path()` at the very start of a button-wake boot.
 
 The [snapshot definition](../main/go_display.h) holds readings, battery and
-connection indicators, tracking state, units, thermal visibility, and the pinned
-chart selection. It contains no chart samples or borrowed UI pointers. Treat it
-as presentation state, never as the authoritative raw measurement cache.
+connection indicators, tracking state, logging activity, units, thermal
+visibility, and the pinned chart selection. It contains no chart samples or
+borrowed UI pointers. Treat it as presentation state, never as the authoritative
+raw measurement cache.
 See [RTC memory ownership](power_management.md#rtc-memory-budget) for its place
 alongside the app and measurement caches.
+
+Early button wake restores the last-known plug state as well as battery level
+and charging state. This preserves the plug icon and adjacent indicator spacing
+until a fresh power reading arrives; a cable change during sleep is reflected
+by that later reading. Logging activity is restored only for Idle tracking
+state. Datetime validity is recomputed from the current system clock, rather
+than retained in the snapshot.
 
 ### Snapshot Helpers
 
@@ -532,7 +540,7 @@ until the normal update supplies them.
 | `u8g2_font_helvR08_tr` | Grid and chart-header labels, About page info text, Shutdown detail line |
 | `u8g2_font_helvB08_tf` | Grid and chart-header values and units, About page title |
 | `u8g2_font_6x10_tr` | Menu/list row text, logo text |
-| `u8g2_font_siji_t_6x10` | Battery glyph, plug glyph (57410), Wi-Fi glyphs (connected 57419 / disconnected 57879), GPS glyph |
+| `u8g2_font_siji_t_6x10` | Battery glyph, plug glyph (57410), Wi-Fi glyphs (connected 57419 / disconnected 57879), GPS glyph, clock glyph (0xE016) |
 | `u8g2_font_open_iconic_all_1x_t` | Lock icon (glyph 0xCA), chart navigation arrows |
 | `u8g2_font_open_iconic_thing_1x_t` | Unlock icon (glyph 0x44) |
 
@@ -547,8 +555,8 @@ header comparison includes both Wi-Fi flags so connection changes repaint it.
 
 ### Status Bar — Battery and Plug Icons
 
-The battery icon is right-pinned at `BATTERY_X` (116). Three visual
-states:
+The battery glyph's visible right edge is pinned to the screen's right edge.
+Three visual states:
 
 | State | Icons |
 |---|---|
@@ -557,16 +565,56 @@ states:
 | Plugged, not charging | Plug glyph (57410) + battery level glyph |
 
 The plug icon appears left of the battery glyph when `header.battery` reports
-`is_plugged_in && !is_charging`. The bolt may remain at 100% while
-the charger finishes its taper; percentage alone does not select the plug icon.
+`is_plugged_in && !is_charging` and a battery percentage is available.
+The bolt may remain at 100% while the charger finishes its taper; percentage
+alone does not select the plug icon.
 
-Recording shows a dot; Paused shows two bars in the same position; Idle shows
-neither. When the plug icon is visible, either tracking indicator shifts left
-to avoid overlapping it. The tracking enum is retained in the RTC snapshot so
-the pause indicator survives deep sleep.
+The tracking/logging slot sits left of the plug when visible, otherwise left
+of the battery. Adjacent visible bounds have four blank pixels between them,
+matching the other status icons. Layout uses glyph widths and bearings so
+switching between battery and charging glyphs preserves that gap. See
+[`status_right_layout()`](../main/go_display_geometry.h).
 
 `_is_header_changed()` includes `battery.is_plugged_in` so plug/unplug
 transitions trigger a status bar redraw.
+
+### Status Bar — Tracking and Logging Indicators
+
+Tracking and measurement logging share one slot beside the battery/plug group:
+
+| State | Indicator |
+|---|---|
+| Tracking Recording | Filled dot |
+| Tracking Paused | Two vertical bars |
+| Tracking Idle, measurement logging enabled | Hollow ring |
+| Tracking Idle, measurement logging disabled | None |
+
+The dot and ring use the same center and two-pixel radius (5 × 5 pixels).
+They are drawing primitives, requiring no additional icon font. Tracking
+indicators take precedence over `header.logging_active`.
+
+The ring stays visible between scheduled measurements. It indicates that
+background logging is enabled and eligible to run, not that an individual
+append or sync succeeded. The orchestrator supplies this state according to
+[Measurement Logging](orchestrator.md#measurement-logging); timer-wake frames
+use the saved setting. Changes to logging activity participate in header
+comparison so toggling the setting redraws the indicator.
+
+### Status Bar — Missing Datetime
+
+When `header.datetime_valid` is false, the center of the status bar shows the
+existing Siji clock glyph (`0xE016`, hands pointing up and right) with a small
+X overlapping its bottom-left corner. A white patch separates the X from the
+clock outline. The complete nine-pixel-wide symbol is centered as one icon.
+No time text or replacement icon appears there once datetime is valid.
+
+The header flag reflects whether the current system UTC is at least
+2020-01-01, using `is_utc_time_valid()`. It does not measure clock accuracy or
+sync recency; losing GPS alone does not make an established clock invalid.
+Interactive, timer-wake, and early button-wake frames use the same check.
+Validity changes participate in header comparison. See
+[Datetime Status](orchestrator.md#datetime-status) for time sources and refresh
+triggers.
 
 ### Value Formatting
 

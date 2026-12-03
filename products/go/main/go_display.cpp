@@ -47,6 +47,8 @@ void save_rtc_display_snapshot(const DisplayValues &values) {
   s_rtc_display_snapshot.altitude_m = values.home.readings.altitude_m;
   s_rtc_display_snapshot.battery_pct = values.header.battery.pct;
   s_rtc_display_snapshot.is_battery_charging = values.header.battery.is_charging;
+  s_rtc_display_snapshot.is_plugged_in = values.header.battery.is_plugged_in;
+  s_rtc_display_snapshot.logging_active = values.header.logging_active;
   s_rtc_display_snapshot.gps_enabled = values.header.connectivity.gps_enabled;
   s_rtc_display_snapshot.gps_fix = values.header.connectivity.gps_fix;
   s_rtc_display_snapshot.tracking_state = values.header.tracking_state;
@@ -561,12 +563,10 @@ constexpr int BODY_H = 232;
 
 // Status bar
 constexpr int STATUS_DIVIDER_Y = 17;
-constexpr int ICON_GAP = 2;
 constexpr int STATUS_ICON_GAP = 4;
 constexpr int BLE_LINK_WIDTH = 11;
 constexpr int LOCK_X = 6;
-constexpr int BATTERY_X = 116;
-constexpr int TRACKING_X = 109;
+constexpr int TRACKING_RADIUS = 2;
 constexpr int STATUS_BASELINE_Y = 12;
 constexpr int ELLIPSE_CY = 8;
 constexpr int LINK_CY = 5;
@@ -1647,7 +1647,8 @@ bool DisplayService::_is_header_changed(const DisplayHeader &a, const DisplayHea
          a.connectivity.wifi_enabled != b.connectivity.wifi_enabled ||
          a.connectivity.wifi_connected != b.connectivity.wifi_connected ||
          a.connectivity.gps_enabled != b.connectivity.gps_enabled ||
-         a.connectivity.gps_fix != b.connectivity.gps_fix || a.tracking_state != b.tracking_state;
+         a.connectivity.gps_fix != b.connectivity.gps_fix || a.tracking_state != b.tracking_state ||
+         a.datetime_valid != b.datetime_valid || a.logging_active != b.logging_active;
 }
 
 // ===========================================================================
@@ -1700,35 +1701,61 @@ void DisplayService::_draw_status_bar(const DisplayHeader &header) {
     cursor = draw_status_glyph(&_u8g2, cursor, 0xE0A1);
   }
 
-  // 3. Tracking dot (right-pinned; shifts left when plug icon is present)
-  if (tracking_session_active(header.tracking_state)) {
-    const bool plug_visible = header.battery.is_plugged_in && !header.battery.is_charging;
-    const int track_x = plug_visible ? (BATTERY_X - 10 - ICON_GAP - ICON_GAP - 2) : TRACKING_X;
-    if (header.tracking_state == TrackingState::Paused) {
-      constexpr int PAUSE_BAR_WIDTH = 2;
-      constexpr int PAUSE_BAR_HEIGHT = 6;
-      constexpr int PAUSE_BAR_OFFSET = 3;
-      u8g2_DrawBox(&_u8g2, track_x - PAUSE_BAR_OFFSET, ELLIPSE_CY - PAUSE_BAR_HEIGHT / 2,
-                   PAUSE_BAR_WIDTH, PAUSE_BAR_HEIGHT);
-      u8g2_DrawBox(&_u8g2, track_x + PAUSE_BAR_OFFSET - PAUSE_BAR_WIDTH,
-                   ELLIPSE_CY - PAUSE_BAR_HEIGHT / 2, PAUSE_BAR_WIDTH, PAUSE_BAR_HEIGHT);
-    } else {
-      u8g2_DrawFilledEllipse(&_u8g2, track_x, ELLIPSE_CY, 2, 2, U8G2_DRAW_ALL);
-    }
+  // Center the complete missing-time symbol: clock plus its bottom-left X.
+  if (!header.datetime_valid) {
+    constexpr uint16_t CLOCK_GLYPH = 0xE016;
+    constexpr int CLOCK_WIDTH = 8;
+    constexpr int CROSS_SIZE = 3;
+    constexpr int CROSS_LEFT_OVERHANG = 1;
+    constexpr int SYMBOL_WIDTH = CLOCK_WIDTH + CROSS_LEFT_OVERHANG;
+    constexpr int CROSS_X = (SCREEN_W - SYMBOL_WIDTH) / 2;
+    constexpr int CLOCK_X = CROSS_X + CROSS_LEFT_OVERHANG;
+    constexpr int CROSS_Y = ELLIPSE_CY + 2;
+    u8g2_SetFont(&_u8g2, u8g2_font_siji_t_6x10);
+    draw_status_glyph(&_u8g2, CLOCK_X, CLOCK_GLYPH);
+    // White padding separates the X from the clock face.
+    u8g2_SetDrawColor(&_u8g2, 1);
+    u8g2_DrawBox(&_u8g2, CROSS_X - 1, CROSS_Y - 1, CROSS_SIZE + 2, CROSS_SIZE + 2);
+    u8g2_SetDrawColor(&_u8g2, 0);
+    u8g2_DrawLine(&_u8g2, CROSS_X, CROSS_Y, CROSS_X + CROSS_SIZE - 1, CROSS_Y + CROSS_SIZE - 1);
+    u8g2_DrawLine(&_u8g2, CROSS_X, CROSS_Y + CROSS_SIZE - 1, CROSS_X + CROSS_SIZE - 1, CROSS_Y);
   }
 
-  // 4. Battery + optional plug icon (right-pinned, fixed position)
-  if (header.battery.pct != 0xFFu || header.battery.is_charging) {
-    u8g2_SetFont(&_u8g2, u8g2_font_siji_t_6x10);
+  // Right-pinned group, spaced by visible glyph bounds rather than font bearings.
+  const bool battery_visible = header.battery.pct != 0xFFu || header.battery.is_charging;
+  const bool plug_visible =
+      battery_visible && header.battery.is_plugged_in && !header.battery.is_charging;
+  const uint16_t battery = battery_glyph(header.battery.is_charging, header.battery.pct);
+  u8g2_SetFont(&_u8g2, u8g2_font_siji_t_6x10);
+  const int battery_offset = u8g2_GetXOffsetGlyph(&_u8g2, battery);
+  const int battery_width = _u8g2.font_decode.glyph_width;
+  const int plug_offset = u8g2_GetXOffsetGlyph(&_u8g2, PLUG_GLYPH);
+  const int plug_width = plug_visible ? _u8g2.font_decode.glyph_width : 0;
+  const auto layout = go_display_geometry::status_right_layout(SCREEN_W, battery_width, plug_width,
+                                                               STATUS_ICON_GAP, TRACKING_RADIUS);
 
-    // Show plug icon left of battery when plugged in but not actively
-    // charging (e.g. charge termination or a temperature inhibit).
-    if (header.battery.is_plugged_in && !header.battery.is_charging) {
-      u8g2_DrawGlyph(&_u8g2, BATTERY_X - 10 - ICON_GAP, STATUS_BASELINE_Y + 1, PLUG_GLYPH);
+  // Tracking and background logging share one indicator slot.
+  const int track_x = layout.tracking_center;
+  if (header.tracking_state == TrackingState::Paused) {
+    constexpr int PAUSE_BAR_WIDTH = 2;
+    constexpr int PAUSE_BAR_HEIGHT = 6;
+    constexpr int PAUSE_BAR_OFFSET = 3;
+    u8g2_DrawBox(&_u8g2, track_x - PAUSE_BAR_OFFSET, ELLIPSE_CY - PAUSE_BAR_HEIGHT / 2,
+                 PAUSE_BAR_WIDTH, PAUSE_BAR_HEIGHT);
+    u8g2_DrawBox(&_u8g2, track_x + PAUSE_BAR_OFFSET - PAUSE_BAR_WIDTH,
+                 ELLIPSE_CY - PAUSE_BAR_HEIGHT / 2, PAUSE_BAR_WIDTH, PAUSE_BAR_HEIGHT);
+  } else if (header.tracking_state == TrackingState::Recording) {
+    u8g2_DrawFilledEllipse(&_u8g2, track_x, ELLIPSE_CY, TRACKING_RADIUS, TRACKING_RADIUS,
+                           U8G2_DRAW_ALL);
+  } else if (header.logging_active) {
+    u8g2_DrawCircle(&_u8g2, track_x, ELLIPSE_CY, TRACKING_RADIUS, U8G2_DRAW_ALL);
+  }
+
+  if (battery_visible) {
+    if (plug_visible) {
+      u8g2_DrawGlyph(&_u8g2, layout.plug_left - plug_offset, STATUS_BASELINE_Y + 1, PLUG_GLYPH);
     }
-
-    u8g2_DrawGlyph(&_u8g2, BATTERY_X, STATUS_BASELINE_Y,
-                   battery_glyph(header.battery.is_charging, header.battery.pct));
+    u8g2_DrawGlyph(&_u8g2, layout.battery_left - battery_offset, STATUS_BASELINE_Y, battery);
   }
 
   // Header divider

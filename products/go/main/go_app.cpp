@@ -615,7 +615,7 @@ GoApp::FastPathResult GoApp::execute_fast_path(const RtcAppState &state,
   }
   DisplayService &disp = _board.display();
   DisplayValues values =
-      build_fast_path_display(ago, power_snapshot, settings, settings.wifi_enabled);
+      build_fast_path_display(ago, power_snapshot, settings, settings.wifi_enabled, time(nullptr));
   values.header.connectivity.wifi_enabled = settings.wifi_enabled;
   values.header.connectivity.wifi_connected = false;
   // Rendering is synchronous even when panel refresh is deferred. Keep the
@@ -784,7 +784,7 @@ void GoApp::run_button_wake_path(const RtcAppState &state) {
           snapshot.gps_enabled, snapshot.gps_fix, static_cast<int>(snapshot.tracking_state),
           snapshot.ble_enabled, snapshot.use_fahrenheit, snapshot.use_feet, snapshot.pm_use_usaqi);
 
-  DisplayValues wake_values = build_wake_values(snapshot, snapshot_valid);
+  DisplayValues wake_values = build_wake_values(snapshot, snapshot_valid, time(nullptr));
 
   // Returns in ~10 ms.  Worker task handles the SPI full refresh (~3 s).
   disp.init(wake_values, /* defer_refresh= */ true);
@@ -996,7 +996,7 @@ void GoApp::run_interactive(WakeCause cause, RtcAppState boot_state, BootHandoff
       early_display.init(initial_values, false, /*skip_initial_refresh=*/true);
     } else {
       if (handoff.display_snapshot != nullptr) {
-        initial_values = build_wake_values(*handoff.display_snapshot, true);
+        initial_values = build_wake_values(*handoff.display_snapshot, true, time(nullptr));
       } else {
         initial_values = build_boot_splash_values();
         initial_values.info_text = splash_text;
@@ -1224,7 +1224,8 @@ MeasuresAGo measures_to_ago(const Measures &m) {
 }
 
 DisplayValues build_fast_path_display(const MeasuresAGo &measures, const PowerSnapshot &bms,
-                                      const GoSettings &settings, bool wifi_fallback) {
+                                      const GoSettings &settings, bool wifi_fallback,
+                                      int64_t utc_seconds) {
   const MeasuresAGo corrected = apply_measurement_corrections(
       measures, effective_measurement_corrections(settings, TrackingState::Idle, wifi_fallback));
   DisplayValues v{};
@@ -1262,6 +1263,8 @@ DisplayValues build_fast_path_display(const MeasuresAGo &measures, const PowerSn
       bms_power_source_has_external_input(bms.charger_status.power_source);
 
   v.header.locked = true;
+  v.header.datetime_valid = is_utc_time_valid(utc_seconds);
+  v.header.logging_active = settings.log_measurements;
   v.screen = Screen::Home;
 
   v.preferences.use_fahrenheit = settings.use_fahrenheit;
@@ -1283,7 +1286,8 @@ DisplayValues build_boot_splash_values() {
   return v;
 }
 
-DisplayValues build_wake_values(const RtcDisplaySnapshot &snapshot, bool snapshot_valid) {
+DisplayValues build_wake_values(const RtcDisplaySnapshot &snapshot, bool snapshot_valid,
+                                int64_t utc_seconds) {
   DisplayValues v{};
 
   if (snapshot_valid) {
@@ -1297,9 +1301,12 @@ DisplayValues build_wake_values(const RtcDisplaySnapshot &snapshot, bool snapsho
     v.home.readings.altitude_m = snapshot.altitude_m;
     v.header.battery.pct = snapshot.battery_pct;
     v.header.battery.is_charging = snapshot.is_battery_charging;
+    v.header.battery.is_plugged_in = snapshot.is_plugged_in;
     v.header.connectivity.gps_enabled = snapshot.gps_enabled;
     v.header.connectivity.gps_fix = snapshot.gps_fix;
     v.header.tracking_state = snapshot.tracking_state;
+    v.header.logging_active =
+        snapshot.logging_active && snapshot.tracking_state == TrackingState::Idle;
     v.header.connectivity.ble_enabled = snapshot.ble_enabled;
     v.preferences.use_fahrenheit = snapshot.use_fahrenheit;
     v.preferences.use_feet = snapshot.use_feet;
@@ -1310,6 +1317,7 @@ DisplayValues build_wake_values(const RtcDisplaySnapshot &snapshot, bool snapsho
 
   v.screen = Screen::Home;
   v.header.locked = false;
+  v.header.datetime_valid = is_utc_time_valid(utc_seconds);
   v.home.display_off = false;
   v.snackbar_text = "Unlocked";
 

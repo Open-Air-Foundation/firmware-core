@@ -7,6 +7,7 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <functional>
 #include <string>
@@ -1339,6 +1340,37 @@ TEST_CASE("measures_to_ago: invalid fields preserved") {
 // Tests: build_fast_path_display
 // ============================================================================
 
+TEST_CASE("Clock status uses live UTC on timer and button wake", "[status]") {
+  const int64_t utc = GENERATE(int64_t{-1}, int64_t{0}, GO_MIN_VALID_UTC - 1, GO_MIN_VALID_UTC,
+                               GO_MIN_VALID_UTC + 1000);
+  const auto fast = build_fast_path_display({}, {}, GoSettings{}, false, utc);
+  CHECK(fast.header.datetime_valid == (utc >= GO_MIN_VALID_UTC));
+
+  RtcDisplaySnapshot snapshot{};
+  const bool snapshot_valid = GENERATE(false, true);
+  const auto wake = build_wake_values(snapshot, snapshot_valid, utc);
+  CHECK(wake.header.datetime_valid == fast.header.datetime_valid);
+}
+
+TEST_CASE("Logging status survives timer and button wake", "[status][logs]") {
+  const bool logging = GENERATE(false, true);
+  GoSettings settings{};
+  settings.log_measurements = logging;
+  const auto fast = build_fast_path_display({}, {}, settings);
+  CHECK(fast.header.logging_active == logging);
+
+  RtcDisplaySnapshot snapshot{};
+  snapshot.logging_active = logging;
+  snapshot.tracking_state = TrackingState::Idle;
+  const auto wake = build_wake_values(snapshot, true);
+  CHECK(wake.header.logging_active == logging);
+
+  snapshot.tracking_state = GENERATE(TrackingState::Recording, TrackingState::Paused);
+  CHECK_FALSE(build_wake_values(snapshot, true).header.logging_active);
+  const auto invalid = build_wake_values(snapshot, false);
+  CHECK_FALSE(invalid.header.logging_active);
+}
+
 TEST_CASE("build_fast_path_display: valid sensors -> values populated") {
   MeasuresAGo m{};
   m.co2.co2 = 600;
@@ -1452,6 +1484,17 @@ TEST_CASE("build_fast_path_display: corrections follow sleep policy and Idle int
 // ============================================================================
 // Tests: build_wake_values
 // ============================================================================
+
+TEST_CASE("build_wake_values: restores external power only from a valid snapshot") {
+  RtcDisplaySnapshot snapshot{};
+  snapshot.is_plugged_in = GENERATE(false, true);
+  snapshot.is_battery_charging = GENERATE(false, true);
+  const bool snapshot_valid = GENERATE(false, true);
+
+  const auto values = build_wake_values(snapshot, snapshot_valid);
+  CHECK(values.header.battery.is_plugged_in == (snapshot_valid && snapshot.is_plugged_in));
+  CHECK(values.header.battery.is_charging == (snapshot_valid && snapshot.is_battery_charging));
+}
 
 TEST_CASE("build_wake_values: snapshot valid -> values seeded") {
   RtcDisplaySnapshot snap{};

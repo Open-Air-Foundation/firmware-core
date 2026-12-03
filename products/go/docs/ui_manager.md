@@ -95,8 +95,11 @@ use the same small value types as the display header.
 `build_values()` derives temperature units, altitude units, and PM display format
 from UIManager's synchronized settings, alongside the pinned chart and active
 measurement interval. The context supplies live state such as locking and GPS
-availability. Snackbar timing is supplied explicitly to the submission and
-expiry methods described in [Snackbar Lifecycle](#snackbar-lifecycle).
+availability, along with datetime validity and logging activity. The latter
+two flags pass through to the display header; their
+[status-bar rendering](display_service.md#status-bar--tracking-and-logging-indicators)
+belongs to DisplayService. Snackbar timing is supplied explicitly to the
+submission and expiry methods described in [Snackbar Lifecycle](#snackbar-lifecycle).
 
 The orchestrator synchronizes settings after boot loading and during successful
 settings activation, before runtime effects can render intermediate frames.

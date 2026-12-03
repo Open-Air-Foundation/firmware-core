@@ -1383,6 +1383,8 @@ void Orchestrator::on_gps_fix(const GpsData &data) {
     return; // GPS disabled in settings and not testing; ignore
   }
   const bool fix_changed = is_fix_valid(_latest_gps.fix) != is_fix_valid(data.fix);
+  const bool time_acquired =
+      !is_gps_timestamp_valid(_latest_gps.timestamp) && is_gps_timestamp_valid(data.timestamp);
   _latest_gps = data;
 
   AG_LOGI(TAG, "gps_fix: lat=%.6f lon=%.6f alt=%.1f fix=%d sat=%d hdop=%.1f",
@@ -1399,7 +1401,8 @@ void Orchestrator::on_gps_fix(const GpsData &data) {
       _svc.led_service.back_breathe({0, 255, 0}, GPS_TEST_FIX_BREATHE_MS);
     }
     update_display();
-  } else if (fix_changed) {
+  } else if (fix_changed || (time_acquired && is_utc_time_valid(time(nullptr)))) {
+    // GPS can establish UTC without changing position-fix validity.
     request_background_display_update();
   }
 }
@@ -2873,6 +2876,7 @@ void Orchestrator::on_ble_config_write() {
     case BleCommand::SetAiding: {
       const bool has_time = has_aiding_time(result.aiding);
       const bool has_data = has_aiding_position(result.aiding) || has_time;
+      const bool time_was_valid = is_utc_time_valid(time(nullptr));
       accepted = has_data;
       if (has_data) {
         _svc.gps_service.set_aiding_data(result.aiding);
@@ -2880,6 +2884,9 @@ void Orchestrator::on_ble_config_write() {
       if (has_time) {
         // GPSService might delay the execution, hence if time available, still can sync it
         RTOS::set_system_time_from_epoch(result.aiding.epoch_s);
+        if (time_was_valid != is_utc_time_valid(time(nullptr))) {
+          request_background_display_update();
+        }
       }
       _svc.ble_service.notify_command_result(result.cmd, has_data,
                                              has_data ? nullptr : BLE_VAL_ERR_NO_AIDING_DATA);
@@ -3818,6 +3825,8 @@ BuildContext Orchestrator::build_context() const {
           },
       .locked = (_lock_state == LockState::Locked),
       .tracking_state = _tracking_state,
+      .datetime_valid = is_utc_time_valid(time(nullptr)),
+      .logging_active = _settings.log_measurements && _tracking_state == TrackingState::Idle,
       .display_off = false,
       .history =
           {

@@ -113,12 +113,20 @@ The display can show:
 
 - Current air quality readings.
 - Battery and charging status.
-- GPS, BLE, Wi-Fi, and tracking status icons.
+- GPS, BLE, Wi-Fi, tracking, and measurement logging indicators.
+- A warning when the date and time have not been set.
 - Menu screens and settings.
 - Pairing passkeys.
 - Setup and provisioning screens.
 - Warning and shutdown messages.
 - Small charts based on recent measurements.
+
+A hollow ring near the battery icon means measurement logging is on while no
+route is being tracked. It stays visible between measurements. When tracking
+starts, a filled dot appears in its place; pausing tracking shows two pause bars.
+
+A clock marked with an X in the middle of the top bar means Go's date and time
+have not been set. It disappears once Go receives the time from GPS or a phone.
 
 User navigation is handled through three touch areas and physical buttons.
 Common actions include opening the menu, changing settings, starting or stopping

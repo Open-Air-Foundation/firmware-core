@@ -14,6 +14,8 @@
 
 // Pure operations on Go types. No storage, clock reads, logging, or hardware access.
 
+constexpr bool is_utc_time_valid(int64_t utc_seconds) { return utc_seconds >= GO_MIN_VALID_UTC; }
+
 constexpr bool tracking_session_active(TrackingState state) {
   return state == TrackingState::Recording || state == TrackingState::Paused;
 }
