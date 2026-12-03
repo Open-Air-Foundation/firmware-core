@@ -159,7 +159,7 @@ struct BQ25629_Config {
   uint16_t precharge_current_ma;   // Pre-charge current (10-310mA)
   uint16_t term_current_ma;        // Termination current (5-310mA)
   bool enable_charging;            // Enable battery charging
-  bool enable_adc;                 // Enable ADC conversion
+  bool enable_adc;                 // Enable ADC conversion; false keeps it off (read_adc() fails)
   BQ25629_NTC_Config ntc;
 };
 
@@ -519,6 +519,7 @@ private:
   i2c_master_dev_handle_t dev_handle_;
   uint8_t device_address_;
   bool initialized_;
+  bool adc_allowed_ = true; // false: read_adc() never turns the ADC on
   BQ25629_NTC_Config ntc_config_{};
 
   // Helper functions

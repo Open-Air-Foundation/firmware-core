@@ -311,7 +311,8 @@ esp_err_t BQ25629::init(const BQ25629_Config &config) {
   constexpr uint16_t MAX_CHARGE_VOLTAGE_MV = 4800;
   const uint16_t expected_voltage =
       (clamp_u16(config.charge_voltage_mv, MIN_CHARGE_VOLTAGE_MV, MAX_CHARGE_VOLTAGE_MV) /
-       CHARGE_VOLTAGE_STEP_MV) << CHARGE_VOLTAGE_SHIFT;
+       CHARGE_VOLTAGE_STEP_MV)
+      << CHARGE_VOLTAGE_SHIFT;
   if ((charge_control & (BIT_MASK::EN_TERM | BIT_MASK::VRECHG)) != BIT_MASK::EN_TERM ||
       (termination & TERMINATION_MASK) != (iterm_value << 2) ||
       (charge_voltage & CHARGE_VOLTAGE_MASK) != expected_voltage) {
@@ -326,13 +327,12 @@ esp_err_t BQ25629::init(const BQ25629_Config &config) {
     return ret;
   }
 
-  // Enable/disable ADC
-  if (config.enable_adc) {
-    ret = enable_adc(true, true);
-    if (ret != ESP_OK) {
-      ESP_LOGE(TAG, "Failed to enable ADC");
-      return ret;
-    }
+  // Enable/disable ADC. Written either way: the charger keeps ADC_EN across an ESP32 reset.
+  adc_allowed_ = config.enable_adc;
+  ret = enable_adc(config.enable_adc, true);
+  if (ret != ESP_OK) {
+    ESP_LOGE(TAG, "Failed to %s ADC", config.enable_adc ? "enable" : "disable");
+    return ret;
   }
 
   // Keep the 25 ms BATFET delay and restore the normal adapter-present policy.
@@ -509,6 +509,9 @@ esp_err_t BQ25629::read_adc(BQ25629_ADC_Data &data) {
   uint8_t adc_ctrl = 0;
   ret = read_register(BQ25629_REG::ADC_CONTROL, adc_ctrl);
   if (ret == ESP_OK && !(adc_ctrl & BIT_MASK::ADC_EN)) {
+    if (!adc_allowed_) {
+      return ESP_ERR_INVALID_STATE;
+    }
     // ADC is disabled, re-enable in continuous mode
     ret = enable_adc(true, true);
     if (ret != ESP_OK) {
