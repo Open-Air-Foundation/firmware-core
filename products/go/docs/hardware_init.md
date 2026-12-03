@@ -77,6 +77,32 @@ remains in the BSP.
 V3 GPIO9 carries the S12 EEPA output and GPIO1 the expander's `/INT`; firmware
 never drives either.
 
+### V3 LP sensor reader
+
+On V3 the LP core reads the SHT4x, SPL07-003, S12 and BQ27742 every
+`CONFIG_GO_LP_READ_PERIOD_MS` (1 s), from boot onwards, awake or asleep
+(`ulp/lp_monitor.c`, `go_ulp.cpp`, `lp_monitor.h`, `lp_sensors.h`):
+
+- **Bus sharing.** Both cores use GPIO2/GPIO3. A two-party lock (Peterson's
+  algorithm in LP SRAM, no interrupts masked) decides who drives them; the LP
+  core switches the pads to LP I2C only while it holds the lock. Every ESP-IDF
+  `i2c_master_*` transfer on the HP core is wrapped with `-Wl,--wrap` (see
+  `main/CMakeLists.txt`) and takes the lock first, so no driver changed. An LP
+  core that holds the bus for over 1.5 s is stopped and the HP drivers take over.
+- **HP readings.** `sensors()` wraps the three drivers in `LpTempHumSensor`,
+  `LpPressureSensor` and `LpCo2Sensor`: `read()` returns the LP core's last read
+  (a second reader would clear the SPL07 data-ready flags or cut into an SHT4x
+  measurement); `init()` and S12 calibration go to the driver.
+- **Lifecycle.** `init_buses()` starts the LP core on a cold boot, or keeps it
+  running after a deep-sleep wake (`ulp_monitor_resume()`). `shutdown()` stops it.
+- **Deep sleep.** The deep-sleep hook arms the LIS2DH12 shake interrupt, then
+  `ulp_monitor_enter_sleep()` starts a session: the LP core feeds the watchdog,
+  averages its reads into one record per measurement interval (the fast path
+  sleeps `CONFIG_GO_LP_ROUNDS_PER_WAKE` intervals) and wakes the HP core on
+  expander P4 (touch, like the power button), P5 (shake) or a BQ25628
+  `VBUS_STAT` change (both like a timer). The next HP boot stores the records
+  before its own measurement, with PM and gas invalid.
+
 The V2 and V3 expander is at I2C address `0x20`. Its context and HAL live on the
 board; `init_buses()` must precede V2 display or NAND access and V3 display access.
 

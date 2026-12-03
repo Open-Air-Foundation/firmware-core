@@ -45,10 +45,13 @@ CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE=128
 CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=24
 CONFIG_BT_NIMBLE_MSYS_2_BLOCK_SIZE=528
 
-# LP Core (ULP coprocessor) — used to feed the external hardware watchdog
-# (GPIO2) during deep sleep so sleep intervals can exceed the watchdog timeout.
+# LP Core (ULP coprocessor) — feeds the external hardware watchdog during deep
+# sleep so sleep intervals can exceed the watchdog timeout; on V3 it also
+# samples sensors and watches for wake events.
 CONFIG_ULP_COPROC_ENABLED=y
 CONFIG_ULP_COPROC_TYPE_LP_CORE=y
+# The V3 LP sensor reader (LP I2C, bus lock, averaging) needs more than 4 KB.
+CONFIG_ULP_COPROC_RESERVE_MEM=12288
 
 # SGP41 gas index algorithm sampling interval
 CONFIG_SGP41_INDEX_SAMPLING_INTERVAL_10S=y

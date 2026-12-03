@@ -10,6 +10,47 @@ menu "AirGradient Go"
             on boards whose one-time eFuse is not programmed. A wrong value
             drives the wrong pins on the board it is flashed to.
 
+    config GO_LP_ROUNDS_PER_WAKE
+        int "V3 Offline: measurement rounds per HP-core wake"
+        range 1 17
+        default 3
+        help
+            On V3 boards the LP core samples the low-power sensors (T/RH,
+            pressure, CO2, battery) during Offline deep sleep. The HP core
+            wakes for one round in this many, measures everything including
+            PM and gas, stores the LP samples and refreshes the display. The
+            LP core takes the rounds in between at the measurement interval.
+            1 keeps the HP core waking every round.
+
+    config GO_LP_READ_PERIOD_MS
+        int "V3: LP core sensor read period (ms)"
+        range 1000 60000
+        default 1000
+        help
+            On V3 the LP core reads T/RH, pressure, CO2 and battery this often,
+            from boot onwards, awake or asleep. In deep sleep it averages the
+            reads into one record per measurement interval.
+
+    config GO_LP_LIVE_LOG
+        bool "V3 test: log the LP core's last read every 10 s while awake"
+        default n
+
+    config GO_LP_LED_TEST
+        bool "V3 test: LP core blinks LED1 during deep sleep"
+        default n
+        help
+            Test builds only. The LP core blinks the first back LED over LP I2C
+            while the HP core is in deep sleep: blue every
+            GO_LP_LED_TEST_PERIOD_S seconds (LP core running, LP I2C works),
+            green / yellow / red at each sample (all / some / no sensors read),
+            white when it wakes the HP core. Costs sleep current.
+
+    config GO_LP_LED_TEST_PERIOD_S
+        int "V3 test: LED heartbeat period (s)"
+        depends on GO_LP_LED_TEST
+        range 1 60
+        default 5
+
     config GO_PORTABLE_PROV_RADIO_IDLE_MS
         int "Portable provisioning Wi-Fi radio idle timeout (ms)"
         range 10000 600000

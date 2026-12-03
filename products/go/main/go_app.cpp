@@ -355,6 +355,13 @@ void GoApp::run_factory_learning_path(const RtcAppState & /*state*/) {
 // Fast-path boot (timer wake, locked)
 // ===========================================================================
 
+void GoApp::cache_lp_measurements(StorageService &stor) {
+  MeasuresAGo lp_measure{};
+  while (_board.take_lp_measurement(lp_measure)) {
+    stor.cache_measurement(lp_measure);
+  }
+}
+
 bool GoApp::prepare_gps_for_sleep(RtcAppState &state, bool probe_receiver) {
   const auto settings = _board.load_settings();
   const bool probe_after_wake = probe_receiver && settings.operating_mode == OperatingMode::Offline;
@@ -538,6 +545,7 @@ GoApp::FastPathResult GoApp::execute_fast_path(const RtcAppState &state,
 
   // --- Storage + cache ---
   StorageService &stor = _board.storage();
+  cache_lp_measurements(stor);
   stor.cache_measurement(ago);
   stor.backup_cache();
 
@@ -630,12 +638,14 @@ GoApp::FastPathResult GoApp::execute_fast_path(const RtcAppState &state,
   // Observe the latched button once, after acquisition, storage, and display.
   const bool button_caused = button_pressed;
   if (!button_caused && decision.type == PowerService::SleepType::Deep) {
+    const uint32_t interval_ms =
+        static_cast<uint32_t>(settings.energy_saving_measure_interval_seconds) * 1000U;
     return {
         .outcome = FastPathResult::Outcome::Sleep,
         .handoff = {},
         .measures = ago,
         .has_measures = true,
-        .sleep_duration_ms = decision.duration_ms,
+        .sleep_duration_ms = _board.plan_lp_sleep(decision.duration_ms, interval_ms),
         .sensors_warm = warm,
         .gps_wake_deadline_ms = gps_state.gps_wake_deadline_ms,
     };
@@ -805,6 +815,7 @@ void GoApp::run_button_wake_path(const RtcAppState &state) {
   // -----------------------------------------------------------------------
 
   StorageService &stor = _board.storage();
+  cache_lp_measurements(stor);
 
   // BleService construction requires StorageService and borrows the
   // shared BLE server from the board (Portable mode owns it for now;
@@ -962,6 +973,7 @@ void GoApp::run_interactive(WakeCause cause, RtcAppState boot_state, BootHandoff
   DisplayService &disp = _board.display();
   disp.flush();
   StorageService &stor = _board.storage();
+  cache_lp_measurements(stor);
 
   // --- Event queue ---
   RtosQueueHandle event_queue = RTOS::queue_create(EVENT_QUEUE_DEPTH, sizeof(Event));

@@ -32,6 +32,10 @@ private:
   bool init_bms_with_retry();
   bool prepare_gps_for_sleep(RtcAppState &state, bool probe_receiver = false);
 
+  /// Store the LP core's samples from the last deep sleep; they precede this
+  /// wake's own measurement.
+  void cache_lp_measurements(StorageService &stor);
+
   // --- Testable fast-path core ---
 
   struct FastPathResult {

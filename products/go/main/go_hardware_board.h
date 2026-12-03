@@ -66,6 +66,12 @@ public:
   void release_gpio_holds() override;
   void ulp_stop() override;
   void ulp_start() override;
+  uint32_t plan_lp_sleep(uint32_t sleep_ms, uint32_t interval_ms) override;
+  bool take_lp_measurement(MeasuresAGo &out) override;
+
+  /// V3: last step before deep sleep (PowerService hook). Arms the motion
+  /// interrupt, then hands I2C to the LP core.
+  void hand_over_to_lp_core();
   void restart() override;
   void install_button_isr(int pin, volatile bool *flag) override;
   void remove_button_isr(int pin) override;
@@ -75,6 +81,8 @@ public:
 private:
   BoardVariant _variant = BoardVariant::V1;
   bool _variant_read = false;
+  uint32_t _lp_taken = 0; // LP records returned by take_lp_measurement()
+  bool _lp_summary_logged = false;
 
   // Init tracking (idempotency)
   bool _nvs_ready = false;

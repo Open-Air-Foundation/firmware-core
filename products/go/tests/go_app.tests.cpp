@@ -6,6 +6,7 @@
  * tests).
  */
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -18,6 +19,7 @@
 #include "gps/gps_power_policy.h"
 #include "go_board.h"
 #include "go_input.h"
+#include "lp_monitor.h"
 #include "go_ble_advertisement.h"
 #include "hal/ble_server.h"
 #include "go_events.h"
@@ -575,6 +577,22 @@ public:
     call_log.push_back("ulp_start");
     test_spy::lp_feeder_started = true;
   }
+  std::vector<MeasuresAGo> lp_measurements;
+  uint32_t lp_extra_sleep_ms = 0;
+  uint32_t lp_plan_interval_ms = 0;
+  uint32_t plan_lp_sleep(uint32_t sleep_ms, uint32_t interval_ms) override {
+    call_log.push_back("plan_lp_sleep");
+    lp_plan_interval_ms = interval_ms;
+    return sleep_ms + lp_extra_sleep_ms;
+  }
+  bool take_lp_measurement(MeasuresAGo &out) override {
+    if (lp_measurements.empty()) {
+      return false;
+    }
+    out = lp_measurements.front();
+    lp_measurements.erase(lp_measurements.begin());
+    return true;
+  }
   void restart() override {
     call_log.push_back("restart");
     restart_called = true;
@@ -782,6 +800,99 @@ TEST_CASE("Board parts: V3 shares the V2 parts, V1 does not", "[board]") {
   CHECK_FALSE(board_has_v2_parts(BoardVariant::V1));
   CHECK(board_has_v2_parts(BoardVariant::V2));
   CHECK(board_has_v2_parts(BoardVariant::V3));
+}
+
+TEST_CASE("LP monitor: a touch wakes like the power button, other events like a timer",
+          "[lp-monitor]") {
+  CHECK(wake_cause_from_lp(LP_WAKE_TOUCH) == WakeCause::Button);
+  CHECK(wake_cause_from_lp(LP_WAKE_TOUCH | LP_WAKE_MOTION) == WakeCause::Button);
+  CHECK(wake_cause_from_lp(LP_WAKE_MOTION) == WakeCause::Timer);
+  CHECK(wake_cause_from_lp(LP_WAKE_CHARGER) == WakeCause::Timer);
+  CHECK(wake_cause_from_lp(0) == WakeCause::Timer);
+}
+
+TEST_CASE("LP monitor: the LP core takes the rounds between HP wakes", "[lp-monitor]") {
+  SECTION("one round per wake keeps the HP schedule") {
+    const auto plan = plan_lp_sampling(290000, 300000, 1);
+    CHECK(plan.hp_sleep_ms == 290000);
+    CHECK(plan.samples == 0);
+  }
+  SECTION("three rounds: two LP samples at the skipped HP wakes") {
+    const auto plan = plan_lp_sampling(290000, 300000, 3);
+    CHECK(plan.samples == 2);
+    CHECK(plan.first_sample_ms == 290000);
+    CHECK(plan.sample_period_ms == 300000);
+    CHECK(plan.hp_sleep_ms == 890000);
+  }
+  SECTION("samples are capped by the LP record buffer") {
+    const auto plan = plan_lp_sampling(290000, 300000, 40);
+    CHECK(plan.samples == LP_RECORD_CAPACITY);
+    CHECK(plan.hp_sleep_ms == 290000 + LP_RECORD_CAPACITY * 300000U);
+  }
+}
+
+TEST_CASE("LP monitor: records convert like the HP drivers", "[lp-monitor]") {
+  lp_record_t record{};
+  // SPL07-003 coefficients: c0 = 50 (25 C), c00 = 100000 Pa, all others 0.
+  uint8_t coef[LP_SPL07_COEF_LEN] = {0x03, 0x20, 0x00, 0x18, 0x6A, 0x00};
+
+  SECTION("empty record leaves every field invalid") {
+    const MeasuresAGo ago = lp_record_to_ago(record, coef);
+    CHECK_FALSE(ago.temp_hum_a.is_temp_valid());
+    CHECK_FALSE(ago.co2.is_valid());
+    CHECK_FALSE(ago.pressure.is_pressure_valid());
+    CHECK_FALSE(ago.power.is_battery_voltage_valid());
+    CHECK_FALSE(ago.pm_a.is_pm_25_valid());
+  }
+  SECTION("fields carried by the record") {
+    record.valid = LP_REC_TEMP_HUM | LP_REC_PRESSURE | LP_REC_CO2 | LP_REC_BATTERY;
+    record.sht_t_raw = 26214;  // 0.4 of full scale
+    record.sht_rh_raw = 32768; // half scale
+    record.co2_ppm = 612;
+    record.battery_mv = 3850;
+    record.battery_soc = 73;
+    const MeasuresAGo ago = lp_record_to_ago(record, coef);
+    CHECK(ago.temp_hum_a.temperature == Catch::Approx(25.0f).margin(0.01));
+    CHECK(ago.temp_hum_a.humidity == Catch::Approx(56.5f).margin(0.01));
+    CHECK(ago.pressure.pressure == Catch::Approx(1000.0f).margin(0.01));
+    CHECK(ago.pressure.altitude == Catch::Approx(110.9f).margin(0.5));
+    CHECK(ago.co2.co2 == 612);
+    CHECK(ago.power.battery_voltage == Catch::Approx(3.85f));
+    CHECK(ago.power.battery_percentage == Catch::Approx(73.0f));
+    CHECK_FALSE(ago.pm_a.is_pm_25_valid());
+  }
+  SECTION("pressure needs the coefficients") {
+    record.valid = LP_REC_PRESSURE;
+    CHECK_FALSE(lp_record_to_ago(record, nullptr).pressure.is_pressure_valid());
+  }
+}
+
+TEST_CASE("GoApp: fast path stores LP samples first and sleeps for the LP plan",
+          "[GoApp][lp-monitor]") {
+  test_spy::reset();
+  MockBoard board;
+  board.board_variant = BoardVariant::V3;
+  board.settings.operating_mode = OperatingMode::Offline;
+  test_spy::wake_cause = WakeCause::Timer;
+  test_spy::rtc_state.mode = OperatingMode::Offline;
+  test_spy::rtc_state.lock_state = LockState::Locked;
+  test_spy::sleep_decision_to_return = {PowerService::SleepType::Deep, 60000};
+  MeasuresAGo lp_sample{};
+  lp_sample.co2.co2 = 777;
+  board.lp_measurements = {lp_sample, lp_sample};
+  board.lp_extra_sleep_ms = 600000;
+  GoApp app(board);
+
+  app.run();
+
+  REQUIRE(test_spy::enter_sleep_called);
+  CHECK(test_spy::enter_sleep_duration_ms == 660000);
+  CHECK(board.lp_plan_interval_ms ==
+        static_cast<uint32_t>(board.settings.energy_saving_measure_interval_seconds) * 1000U);
+  REQUIRE(test_spy::cached_measurements.size() == 3);
+  CHECK(test_spy::cached_measurements[0].co2.co2 == 777);
+  CHECK(test_spy::cached_measurements[1].co2.co2 == 777);
+  CHECK(board.lp_measurements.empty());
 }
 
 TEST_CASE("GoApp::run: V2 and V3 start the normal application", "[board][efuse]") {

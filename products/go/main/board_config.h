@@ -96,6 +96,12 @@ inline constexpr uint8_t I2C_ADDR_V2_EXPANDER =
     0x20; // TCA6408A (/INT unconnected, /RESET pulled high)
 // V3 expander P3 is the BQ25628 open-drain /INT (pull-up R62): input only.
 inline constexpr int V3_EXPANDER_CHG_INT = 3;
+// V3 expander /INT (open drain, pull-up R61) on an LP GPIO: the LP core wakes on it.
+inline constexpr gpio_num_t V3_PIN_EXP_INT = GPIO_NUM_1;
+// Unused on 3.0 (no microSD, CO circuit not fitted): driven high so the lines
+// cannot float and raise the expander /INT.
+inline constexpr int V3_EXPANDER_SD_CS = 6;
+inline constexpr int V3_EXPANDER_CO_MENB = 7;
 // SPS30 PM sensor uses a fixed address (0x69) defined in the driver.
 
 // ---------------------------------------------------------------------------

@@ -198,6 +198,21 @@ struct GoBoard {
   virtual void release_gpio_holds() = 0;
   virtual void ulp_stop() = 0;
   virtual void ulp_start() = 0;
+
+  /// Offline deep sleep on boards whose LP core samples the low-power sensors:
+  /// arms that sampling for the next deep sleep and returns how long the HP
+  /// core sleeps.  Boards without it return `sleep_ms` unchanged.
+  virtual uint32_t plan_lp_sleep(uint32_t sleep_ms, uint32_t interval_ms) {
+    (void)interval_ms;
+    return sleep_ms;
+  }
+
+  /// Next LP-core measurement from the last deep sleep, oldest first; each is
+  /// returned once.  False when none is left.
+  virtual bool take_lp_measurement(MeasuresAGo &out) {
+    (void)out;
+    return false;
+  }
   virtual void restart() = 0;
 
   // Factory learning: drive the SPS30 fan as a deliberate discharge load.

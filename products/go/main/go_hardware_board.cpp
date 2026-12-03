@@ -61,6 +61,7 @@
 #include "go_power.h"
 #include "go_storage.h"
 #include "go_ulp.h"
+#include "lp_sensors.h"
 #include "nimble_ble_server.h"
 #include "services/ag_client.h"
 #include "services/wifi_manager.h"
@@ -107,11 +108,16 @@ static constexpr uint16_t FG_FCC_SANITY_MAX_MAH = 8500;
 // Private helper: CO2 sensor detection
 // ===========================================================================
 
-static CO2Sensor *init_co2_sensor(i2c_master_bus_handle_t i2c_bus, bool sensors_warm) {
+// `lp_reads`: the LP core reads the S12 (V3), so readings come from it.
+static CO2Sensor *init_co2_sensor(i2c_master_bus_handle_t i2c_bus, bool sensors_warm,
+                                  bool lp_reads) {
   // 1. SenseAir S12 (no integrated T/RH)
   auto *s12 = new S12(i2c_bus, I2C_ADDR_S12);
   if (s12->init()) {
     AG_LOGI(TAG, "CO2 sensor: S12 selected");
+    if (lp_reads) {
+      return new LpCo2Sensor(*s12);
+    }
     return s12;
   }
   AG_LOGW(TAG, "CO2 sensor: S12 not detected");
@@ -141,6 +147,42 @@ static CO2Sensor *init_co2_sensor(i2c_master_bus_handle_t i2c_bus, bool sensors_
 
 static gpio_num_t ext_wdt_pin(BoardVariant variant) {
   return variant == BoardVariant::V3 ? V3_PIN_EXT_WDT : PIN_EXT_WDT;
+}
+
+// V3 deep sleep: the LP core monitors these and wakes the HP core for them.
+static constexpr uint32_t V3_LP_WAKE_MASK = LP_WAKE_TOUCH | LP_WAKE_MOTION | LP_WAKE_CHARGER;
+
+static UlpMonitorConfig v3_lp_monitor_config() {
+  return {
+      .wdt_pin = V3_PIN_EXT_WDT,
+      .exp_int_pin = V3_PIN_EXP_INT,
+      .sda_pin = V3_PIN_I2C_SDA,
+      .scl_pin = V3_PIN_I2C_SCL,
+      .i2c_scl_hz = V3_I2C_MAX_SCL_HZ,
+      .read_period_ms = CONFIG_GO_LP_READ_PERIOD_MS,
+      .wake_mask = V3_LP_WAKE_MASK,
+  };
+}
+
+// Shake-to-wake in deep sleep: the interactive shake-capture settings
+// (AccelService::CAPTURE_CONFIG). INT1 reaches the LP core through expander P5.
+static constexpr AccelConfig V3_SLEEP_MOTION_CONFIG{
+    .sample_rate_hz = 100,
+    .range = AccelRange::G4,
+    .high_pass = true,
+    .interrupt = {.high_axes = AccelAxis::ALL,
+                  .threshold_mg = 640,
+                  .duration_ms = 20,
+                  .latched = true},
+};
+
+// PowerService takes a plain function; one board instance exists.
+static GoHardwareBoard *s_lp_board = nullptr;
+
+static void lp_deep_sleep_hook() {
+  if (s_lp_board != nullptr) {
+    s_lp_board->hand_over_to_lp_core();
+  }
 }
 
 // ===========================================================================
@@ -206,6 +248,10 @@ void GoHardwareBoard::init_buses() {
 
   RTOS::delay_ms(100);
 
+  // V3: after a deep-sleep wake the LP core keeps reading; HP I2C from here on
+  // shares the bus with it.
+  const bool lp_continuing = v3 && ulp_monitor_resume(v3_lp_monitor_config());
+
   // I2C bus
   i2c_master_bus_config_t config = {
       .i2c_port = I2C_MASTER_PORT,
@@ -222,6 +268,13 @@ void GoHardwareBoard::init_buses() {
           },
   };
   ESP_ERROR_CHECK(i2c_new_master_bus(&config, &_i2c_bus));
+  // A device may hold SDA low if the LP core was stopped mid-transfer.
+  if (v3 && !lp_continuing && gpio_get_level(V3_PIN_I2C_SDA) == 0) {
+    AG_LOGW(TAG, "SDA held low; recovering the I2C bus");
+    if (i2c_master_bus_reset(_i2c_bus) != ESP_OK) {
+      AG_LOGW(TAG, "I2C bus recovery failed");
+    }
+  }
   AG_LOGI(TAG, "I2C bus ready");
 
   RTOS::delay_ms(100);
@@ -245,6 +298,12 @@ void GoHardwareBoard::init_buses() {
                                     gpio::PullMode::Floating, gpio::InterruptType::Disabled)) {
         ESP_ERROR_CHECK(ESP_FAIL);
       }
+      for (const int pin : {V3_EXPANDER_SD_CS, V3_EXPANDER_CO_MENB}) {
+        if (!_expander_gpio.configure(pin, gpio::Mode::Output, gpio::PullMode::Floating,
+                                      gpio::InterruptType::Disabled, 1)) {
+          ESP_ERROR_CHECK(ESP_FAIL);
+        }
+      }
     } else {
       // Deselect NAND before display SPI traffic.
       if (!_expander_gpio.configure(V2_EXPANDER_NAND_CS, gpio::Mode::Output,
@@ -260,6 +319,10 @@ void GoHardwareBoard::init_buses() {
     AG_LOGI(TAG, "V%u GPIO expander ready", static_cast<unsigned int>(variant()));
   } else if (variant() == BoardVariant::V1) {
     hal.set_level(PIN_PM_POWER, PM_POWER_ON_LEVEL);
+  }
+
+  if (v3 && !lp_continuing && !ulp_monitor_begin(v3_lp_monitor_config())) {
+    AG_LOGE(TAG, "LP sensor reader not started");
   }
 
   RTOS::delay_ms(100);
@@ -582,8 +645,12 @@ SensorManager &GoHardwareBoard::sensors(bool warm) {
   if (!_sensor_manager) {
     auto *sgp41 = new SGP41(_i2c_bus, I2C_ADDR_SGP41);
     auto *sps30 = new SPS30(_i2c_bus);
+    // V3: the LP core reads the SPL07-003, SHT4x and S12 every second.
+    const bool lp_reads = variant() == BoardVariant::V3;
     PressureSensor *pressure = nullptr;
-    if (board_has_v2_parts(variant())) {
+    if (lp_reads) {
+      pressure = new LpPressureSensor(*new SPL07_003(_i2c_bus, I2C_ADDR_SPL07_003));
+    } else if (board_has_v2_parts(variant())) {
       pressure = new SPL07_003(_i2c_bus, I2C_ADDR_SPL07_003);
     } else {
       pressure = new DPS368(_i2c_bus, I2C_ADDR_DPS368);
@@ -607,11 +674,11 @@ SensorManager &GoHardwareBoard::sensors(bool warm) {
       delete pressure;
     }
 
-    s->co2 = init_co2_sensor(_i2c_bus, warm);
+    s->co2 = init_co2_sensor(_i2c_bus, warm, lp_reads);
 
     auto *sht40 = new SHT40(_i2c_bus, I2C_ADDR_SHT40);
     if (sht40->init()) {
-      s->temp_hum = sht40;
+      s->temp_hum = lp_reads ? static_cast<TempHumSensor *>(new LpTempHumSensor(*sht40)) : sht40;
     } else {
       AG_LOGE(TAG, "SHT40 init failed");
     }
@@ -795,6 +862,11 @@ PowerService &GoHardwareBoard::power() {
     };
     // The orchestrator starts the LP-core feed directly, not through ulp_start().
     ulp_wdt_set_pin(config.pin_ext_wdt);
+    if (variant() == BoardVariant::V3) {
+      s_lp_board = this;
+      config.deep_sleep_hook = lp_deep_sleep_hook;
+      config.shutdown_hook = ulp_monitor_stop;
+    }
     if (board_has_v2_parts(variant())) {
       config.pin_pm_power = V2_EXPANDER_PM_POWER;
       config.pm_gpio = &_expander_gpio;
@@ -900,11 +972,87 @@ void GoHardwareBoard::release_gpio_holds() {
   }
 }
 
-void GoHardwareBoard::ulp_stop() { ulp_wdt_stop(); }
+void GoHardwareBoard::ulp_stop() {
+  if (variant() == BoardVariant::V3) {
+    return; // the LP core keeps reading; init_buses() takes the bus back
+  }
+  ulp_wdt_stop();
+}
 
 void GoHardwareBoard::ulp_start() {
   ulp_wdt_set_pin(ext_wdt_pin(variant()));
   ulp_wdt_start();
+}
+
+uint32_t GoHardwareBoard::plan_lp_sleep(uint32_t sleep_ms, uint32_t interval_ms) {
+  if (variant() != BoardVariant::V3) {
+    return sleep_ms;
+  }
+  const LpSamplingPlan plan = plan_lp_sampling(sleep_ms, interval_ms, CONFIG_GO_LP_ROUNDS_PER_WAKE);
+  ulp_monitor_set_plan(plan);
+  return plan.hp_sleep_ms;
+}
+
+bool GoHardwareBoard::take_lp_measurement(MeasuresAGo &out) {
+  if (variant() != BoardVariant::V3) {
+    return false;
+  }
+  assert(_buses_ready && "take_lp_measurement() requires init_buses()"); // LP core stopped
+  const lp_shared_t *results = ulp_monitor_results();
+  if (results == nullptr) {
+    if (!_lp_summary_logged) {
+      ulp_monitor_log_unavailable();
+      _lp_summary_logged = true;
+    }
+    return false;
+  }
+  const uint32_t count =
+      results->record_count < LP_RECORD_CAPACITY ? results->record_count : LP_RECORD_CAPACITY;
+  if (!_lp_summary_logged) {
+    // Evidence that the LP core ran and used LP I2C during the sleep.
+    AG_LOGI(TAG,
+            "LP monitor: runs=%lu reads=%lu busy=%lu io_wakes=%lu feeds=%lu records=%lu/%lu "
+            "i2c_errors=%lu spl07_coef=%d wake=0x%lx",
+            static_cast<unsigned long>(results->runs), static_cast<unsigned long>(results->reads),
+            static_cast<unsigned long>(results->bus_busy),
+            static_cast<unsigned long>(results->io_wakes),
+            static_cast<unsigned long>(results->feeds), static_cast<unsigned long>(count),
+            static_cast<unsigned long>(results->samples_wanted),
+            static_cast<unsigned long>(results->i2c_errors), results->spl07_coef_valid != 0,
+            static_cast<unsigned long>(results->wake_reasons));
+    _lp_summary_logged = true;
+  }
+  if (_lp_taken >= count) {
+    if (count > 0) {
+      ulp_monitor_clear_records();
+    }
+    _lp_taken = 0;
+    return false;
+  }
+  const lp_record_t &record = results->records[_lp_taken];
+  out = lp_record_to_ago(record, results->spl07_coef_valid != 0 ? results->spl07_coef : nullptr);
+  ++_lp_taken;
+  AG_LOGI(TAG,
+          "LP record %lu/%lu: reads=%u valid=0x%x T=%.2f RH=%.1f P=%.2f CO2=%d batt=%.3fV %.0f%%",
+          static_cast<unsigned long>(_lp_taken), static_cast<unsigned long>(count),
+          static_cast<unsigned int>(record.reads), static_cast<unsigned int>(record.valid),
+          static_cast<double>(out.temp_hum_a.temperature),
+          static_cast<double>(out.temp_hum_a.humidity), static_cast<double>(out.pressure.pressure),
+          out.co2.co2, static_cast<double>(out.power.battery_voltage),
+          static_cast<double>(out.power.battery_percentage));
+  return true;
+}
+
+void GoHardwareBoard::hand_over_to_lp_core() {
+  // Last HP-core I2C access: arm the shake interrupt the LP core watches.
+  // The driver is not deleted, because its destructor powers the part down.
+  AccelSensor *accel = new_accel_sensor();
+  bool active = false;
+  if (accel == nullptr || !accel->configure(V3_SLEEP_MOTION_CONFIG) ||
+      !accel->read_interrupt(active)) {
+    AG_LOGW(TAG, "deep-sleep motion wake not armed");
+  }
+  ulp_monitor_enter_sleep();
 }
 
 void GoHardwareBoard::restart() { esp_restart(); }

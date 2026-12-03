@@ -34,6 +34,8 @@
 #include "driver/rtc_io.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
+#include "go_ulp.h"
+#include "lp_monitor.h"
 #endif
 
 #include "go_power.h"
@@ -525,6 +527,9 @@ void PowerService::reboot() {
 
 void PowerService::shutdown() {
 #ifndef TEST_HOST
+  if (_config.shutdown_hook != nullptr) {
+    _config.shutdown_hook();
+  }
   AG_LOGI(TAG, "shutdown: entering BMS ship mode (QoN)");
   if (_bms == nullptr || !_bms->enter_ship_mode()) {
     AG_LOGE(TAG, "shutdown: enter_ship_mode failed — falling back to deep sleep");
@@ -708,6 +713,9 @@ void PowerService::enter_sleep(uint32_t sleep_duration_ms) {
   }
 
   AG_LOGI(TAG, "enter_sleep: entering deep sleep for %" PRIu32 " ms", sleep_duration_ms);
+  if (_config.deep_sleep_hook != nullptr) {
+    _config.deep_sleep_hook();
+  }
   configure_wake_sources(sleep_duration_ms);
   esp_deep_sleep_start();
   // Does not return — CPU reboots on wake.
@@ -763,6 +771,12 @@ WakeCause PowerService::get_wake_cause() {
   case ESP_SLEEP_WAKEUP_EXT1:
   case ESP_SLEEP_WAKEUP_GPIO:
     return WakeCause::Button;
+  case ESP_SLEEP_WAKEUP_ULP: {
+    const uint32_t reasons = ulp_monitor_wake_reasons();
+    AG_LOGI(TAG, "LP core wake: touch=%d motion=%d charger=%d", (reasons & LP_WAKE_TOUCH) != 0,
+            (reasons & LP_WAKE_MOTION) != 0, (reasons & LP_WAKE_CHARGER) != 0);
+    return wake_cause_from_lp(reasons);
+  }
   default:
     // ESP_SLEEP_WAKEUP_UNDEFINED = first power-on (not a wake from sleep).
     return WakeCause::PowerOn;
