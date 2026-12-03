@@ -60,7 +60,7 @@ remains in the BSP.
 
 | Signal / Device | V1 | V2 | V3 (main board 3.0) |
 |---|---|---|---|
-| I2C SDA / SCL | GPIO7 / GPIO6 | GPIO7 / GPIO6 | GPIO2 / GPIO3, 100 kHz max |
+| I2C SDA / SCL | GPIO7 / GPIO6 | GPIO7 / GPIO6 | GPIO2 / GPIO3, 100 kHz max, external pull-ups only (R26/R30; ESP32 internal pull-ups off) |
 | External watchdog | GPIO2 | GPIO2 | GPIO4 |
 | PM bus enable (active-low) | GPIO26 | TCA6408A P1 | TCA6408A P1 |
 | NAND CS | GPIO4 | TCA6408A P2 | GPIO7 |

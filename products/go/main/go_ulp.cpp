@@ -363,8 +363,8 @@ bool ulp_monitor_begin(const UlpMonitorConfig &config) {
   lp_core_i2c_cfg_t i2c_cfg = LP_CORE_I2C_DEFAULT_CONFIG();
   i2c_cfg.i2c_timing_cfg.clk_speed_hz = config.i2c_scl_hz;
   // Same pad pull-ups as the HP I2C bus, so both masters see the same bus.
-  i2c_cfg.i2c_pin_cfg.sda_pullup_en = I2C_INTERNAL_PULLUPS;
-  i2c_cfg.i2c_pin_cfg.scl_pullup_en = I2C_INTERNAL_PULLUPS;
+  i2c_cfg.i2c_pin_cfg.sda_pullup_en = V3_I2C_INTERNAL_PULLUPS;
+  i2c_cfg.i2c_pin_cfg.scl_pullup_en = V3_I2C_INTERNAL_PULLUPS;
   esp_err_t err = lp_core_i2c_master_init(LP_I2C_NUM_0, &i2c_cfg);
   if (err != ESP_OK) {
     AG_LOGE(TAG, "LP I2C init failed (%s); LP core not started", esp_err_to_name(err));

@@ -263,7 +263,7 @@ void GoHardwareBoard::init_buses() {
       .trans_queue_depth = 0,
       .flags =
           {
-              .enable_internal_pullup = I2C_INTERNAL_PULLUPS,
+              .enable_internal_pullup = v3 ? V3_I2C_INTERNAL_PULLUPS : I2C_INTERNAL_PULLUPS,
               .allow_pd = false,
           },
   };
