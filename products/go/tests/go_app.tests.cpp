@@ -96,6 +96,7 @@ public:
 namespace test_spy {
 extern uint32_t buzzer_play_count;
 extern uint32_t led_animation_count;
+extern bool led_preserve_output;
 extern uint32_t synced_melody_count;
 extern WifiScanCompleteCallback wake_wifi_scan_callback;
 extern std::string wake_wifi_selected_ssid;
@@ -2875,6 +2876,23 @@ TEST_CASE("fast path promotes when the GPS retry leaves insufficient sleep time"
   CHECK_FALSE(test_spy::enter_sleep_called);
   CHECK(test_spy::orchestrator_init_called);
   CHECK(test_spy::orchestrator_handoff.measurement_completed);
+}
+
+TEST_CASE("GoApp: only deep-sleep startup preserves LED output", "[GoApp][led][wake]") {
+  test_spy::reset();
+  MockBoard board;
+  board.board_variant = GENERATE(BoardVariant::V1, BoardVariant::V2);
+  GoApp app(board);
+  GoAppTestAccess access(app);
+  bool expected_preserve = true;
+  SECTION("button wake") { access.run_button_wake_path({}); }
+  SECTION("timer promotion") { access.run_interactive(WakeCause::Timer); }
+  SECTION("power on") {
+    expected_preserve = false;
+    access.run_interactive(WakeCause::PowerOn);
+  }
+  CHECK(test_spy::orchestrator_init_called);
+  CHECK(test_spy::led_preserve_output == expected_preserve);
 }
 
 TEST_CASE("GoApp: deep-sleep wake restores GPS deadline and derives baud from application state") {

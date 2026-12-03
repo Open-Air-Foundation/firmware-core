@@ -41,7 +41,7 @@ static GlobalSetup s_global_setup;
 
 class MockLedDriver : public trompeloeil::mock_interface<LedDriver> {
 public:
-  IMPLEMENT_MOCK0(init);
+  IMPLEMENT_MOCK1(init);
   IMPLEMENT_MOCK2(set_channel);
   IMPLEMENT_MOCK4(set_rgb);
 };
@@ -72,10 +72,10 @@ struct TestFixture {
     config.touch_channel_count = 3;
   }
 
-  void build() {
+  void build(bool preserve_output = false) {
     svc = new LedService(config);
-    REQUIRE_CALL(driver, init()).RETURN(true);
-    REQUIRE(svc->init());
+    REQUIRE_CALL(driver, init(preserve_output)).RETURN(true);
+    REQUIRE(svc->init(preserve_output));
     REQUIRE(svc->start());
   }
 
@@ -104,7 +104,7 @@ TEST_CASE("LedService: lifecycle", "[LedService][lifecycle]") {
     cfg.driver = &driver;
     LedService svc(cfg);
 
-    REQUIRE_CALL(driver, init()).RETURN(true);
+    REQUIRE_CALL(driver, init(false)).RETURN(true);
     CHECK(svc.init());
     // Second call: no driver init, returns cached true
     CHECK(svc.init());
@@ -116,7 +116,7 @@ TEST_CASE("LedService: lifecycle", "[LedService][lifecycle]") {
     cfg.driver = &driver;
     LedService svc(cfg);
 
-    REQUIRE_CALL(driver, init()).RETURN(false);
+    REQUIRE_CALL(driver, init(false)).RETURN(false);
     CHECK_FALSE(svc.init());
     CHECK_FALSE(svc.start());
 
@@ -143,6 +143,59 @@ TEST_CASE("LedService: lifecycle", "[LedService][lifecycle]") {
 // ============================================================================
 // Back -- Solid
 // ============================================================================
+
+TEST_CASE("LedService: wake preserves back output until an explicit update", "[LedService][wake]") {
+  TestFixture f;
+  SECTION("V1") {}
+  SECTION("V2") {
+    f.config.back_channels = {0, 3, 6, 9};
+    f.config.back_channel_count = 4;
+    f.config.touch_channel_count = 0;
+  }
+  f.build(true);
+
+  // Wake initialization must not write any LED output channels.
+  f.svc->pump_for_test(0);
+  f.svc->back_restore_brightness(LedBrightness::Mid);
+  f.svc->pump_for_test(10);
+  f.svc->pump_for_test(5000);
+
+  // The first measurement uses the preference loaded at wake.
+  unsigned writes = 0;
+  REQUIRE_CALL(f.driver, set_rgb(trompeloeil::_, 0, 128, 0))
+      .TIMES(4, 5)
+      .LR_SIDE_EFFECT(++writes)
+      .RETURN(true);
+  f.svc->back_update_co2(800);
+  f.svc->pump_for_test(5010);
+  CHECK(writes == f.config.back_channel_count);
+
+  // An unavailable measurement still clears the retained output.
+  writes = 0;
+  REQUIRE_CALL(f.driver, set_rgb(trompeloeil::_, 0, 0, 0))
+      .TIMES(4, 5)
+      .LR_SIDE_EFFECT(++writes)
+      .RETURN(true);
+  f.svc->back_clear_aqi();
+  f.svc->pump_for_test(5020);
+  CHECK(writes == f.config.back_channel_count);
+}
+
+TEST_CASE("LedService: silent wake brightness does not cache an assumed physical output",
+          "[LedService][wake]") {
+  TestFixture f;
+  f.config.touch_channel_count = 0;
+  f.build(true);
+  f.svc->back_restore_brightness(LedBrightness::Off);
+  f.svc->pump_for_test(0);
+  f.svc->pump_for_test(5000);
+
+  // The hardware may still be lit: invalid data must send Off even though the
+  // new service's default logical state is already black.
+  REQUIRE_CALL(f.driver, set_rgb(trompeloeil::_, 0, 0, 0)).TIMES(5).RETURN(true);
+  f.svc->back_clear_aqi();
+  f.svc->pump_for_test(5010);
+}
 
 TEST_CASE("LedService: V2 has four back LEDs and no touch LEDs", "[LedService][v2]") {
   TestFixture f;

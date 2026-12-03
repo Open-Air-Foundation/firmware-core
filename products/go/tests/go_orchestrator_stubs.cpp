@@ -84,6 +84,7 @@ bool input_stopped = false;
 
 // --- LedService ---
 uint32_t led_back_solid_count = 0;
+uint32_t led_back_restore_brightness_count = 0;
 uint32_t led_back_brightness_count = 0;
 LedBrightness led_last_back_brightness = LedBrightness::Off;
 bool led_back_bright_seen = false;
@@ -349,6 +350,7 @@ void reset() {
   input_stopped = false;
 
   led_back_solid_count = 0;
+  led_back_restore_brightness_count = 0;
   led_back_brightness_count = 0;
   led_last_back_brightness = LedBrightness::Off;
   led_back_bright_seen = false;
@@ -1401,7 +1403,7 @@ void OtaService::teardown_ble() {
 LedService::LedService(const Config & /*config*/) {}
 LedService::~LedService() = default;
 
-bool LedService::init() { return true; }
+bool LedService::init(bool) { return true; }
 bool LedService::start() { return true; }
 
 void LedService::back_solid(Rgb /*color*/) { ++test_spy::led_back_solid_count; }
@@ -1410,6 +1412,10 @@ void LedService::back_breathe(Rgb /*color*/, uint32_t /*period_ms*/) {}
 void LedService::back_fade_to(Rgb /*color*/, uint32_t /*duration_ms*/) {}
 void LedService::back_chase(Rgb /*color*/, uint32_t /*step_ms*/) {}
 void LedService::back_off() { ++test_spy::led_back_off_count; }
+void LedService::back_restore_brightness(LedBrightness brightness) {
+  ++test_spy::led_back_restore_brightness_count;
+  test_spy::led_last_back_brightness = brightness;
+}
 void LedService::back_set_brightness(LedBrightness brightness) {
   ++test_spy::led_back_brightness_count;
   test_spy::led_last_back_brightness = brightness;

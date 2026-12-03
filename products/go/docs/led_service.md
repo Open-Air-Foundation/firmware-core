@@ -46,7 +46,7 @@ effects such as blink, breathe, fade, chase, and sequenced animations.
 
 | Method | Returns | Purpose |
 |---|---|---|
-| `init()` | `bool` | Init driver, create queue. Cached: second call returns first result. |
+| `init(preserve_output = false)` | `bool` | Init driver, create queue; optionally retain controller output after deep sleep. Cached: second call returns first result. |
 | `start()` | `bool` | Spawn worker task. Idempotent. |
 
 ### Output Contracts
@@ -127,6 +127,16 @@ is no hysteresis. PM Display units do not affect either indicator.
 
 Diagnostic and melody overrides restore the selected indicator afterward.
 Brightness Off preserves the selection and logical color for later use.
+
+Button wake and timer-wake promotion preserve the controller's back output:
+driver initialization skips the output-register clear, and the orchestrator
+loads the brightness preference with `back_restore_brightness()`.
+Startup does not calculate or restore a logical indicator color. The next
+measurement updates the indicator normally. An explicit brightness change uses
+the latest cached reading to establish the selected color before applying the
+new brightness, including before the first wake measurement. This assumes the
+LED controller remains powered through deep sleep. Cold boot still clears every
+channel and retains its startup animation.
 
 Interactive [shutdown](orchestrator.md#shutdownreason) queues a back-LED off
 command when brightness is enabled, before its settle delay and transition to

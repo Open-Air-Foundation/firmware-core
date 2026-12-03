@@ -39,6 +39,7 @@
 namespace test_spy {
 uint32_t buzzer_play_count = 0;
 uint32_t led_animation_count = 0;
+bool led_preserve_output = false;
 uint32_t synced_melody_count = 0;
 WifiScanCompleteCallback wake_wifi_scan_callback;
 std::string wake_wifi_selected_ssid;
@@ -198,6 +199,7 @@ void reset() {
   last_measurement = {};
   buzzer_play_count = 0;
   led_animation_count = 0;
+  led_preserve_output = false;
   synced_melody_count = 0;
   wake_wifi_scan_callback = nullptr;
   wake_wifi_selected_ssid.clear();
@@ -1149,7 +1151,10 @@ RtcAppState Orchestrator::snapshot_state() const { return RtcAppState{}; }
 LedService::LedService(const Config & /*config*/) {}
 LedService::~LedService() = default;
 
-bool LedService::init() { return true; }
+bool LedService::init(bool preserve_output) {
+  test_spy::led_preserve_output = preserve_output;
+  return true;
+}
 bool LedService::start() { return true; }
 
 void LedService::back_solid(Rgb /*color*/) {}
@@ -1159,6 +1164,7 @@ void LedService::back_fade_to(Rgb /*color*/, uint32_t /*duration_ms*/) {}
 void LedService::back_chase(Rgb /*color*/, uint32_t /*step_ms*/) {}
 void LedService::back_off() {}
 void LedService::back_set_brightness(LedBrightness /*brightness*/) {}
+void LedService::back_restore_brightness(LedBrightness /*brightness*/) {}
 void LedService::back_play(const BackStep * /*steps*/, uint8_t /*count*/) {}
 void LedService::back_animate(BackAnimation /*animation*/) { ++test_spy::led_animation_count; }
 void LedService::back_update_aqi(float /*pm25_ugm3*/) {}

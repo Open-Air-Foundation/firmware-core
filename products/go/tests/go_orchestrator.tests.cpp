@@ -98,6 +98,7 @@ extern bool input_stopped;
 // --- LedService ---
 extern uint32_t led_back_brightness_count;
 extern uint32_t led_back_solid_count;
+extern uint32_t led_back_restore_brightness_count;
 extern LedBrightness led_last_back_brightness;
 extern bool led_back_bright_seen;
 extern uint32_t led_back_play_count;
@@ -1601,6 +1602,68 @@ TEST_CASE(
 
   // No route resumed (tracking_active == false in the RTC state).
   CHECK_FALSE(test_spy::route_started);
+}
+
+TEST_CASE("init: wake loads brightness without rendering until an explicit update",
+          "[Orchestrator][init][led][wake]") {
+  TestFixture f;
+  f.settings.onboarding_done = true;
+  f.settings.back_led_brightness = GENERATE(LedBrightness::Off, LedBrightness::Mid);
+  f.settings.back_led_indicator = GENERATE(BackLedIndicator::Aqi, BackLedIndicator::Co2);
+  f.settings.corrections.pm25 = {Pm25CorrectionAlgorithm::CustomViaPm25Raw, 2.0f, 0.0f, false};
+  MeasuresAGo sample{};
+  const bool valid = GENERATE(false, true);
+  if (valid) {
+    sample.pm_a.pm_25 = 25.0f; // Corrected 50 produces orange, not raw yellow.
+    sample.co2.co2 = 1600;     // Red, independent of PM correction.
+  }
+  auto orch = f.make_orchestrator();
+  ALLOW_CALL(f.mock_config, get_int(trompeloeil::_, trompeloeil::_))
+      .RETURN(ConfigStoreResult::NOT_FOUND);
+  ALLOW_CALL(f.mock_config, get_bool(trompeloeil::_, trompeloeil::_))
+      .RETURN(ConfigStoreResult::NOT_FOUND);
+  ALLOW_CALL(f.mock_config, get_string(trompeloeil::_, trompeloeil::_))
+      .RETURN(ConfigStoreResult::NOT_FOUND);
+  BootHandoff handoff{};
+  handoff.display_painted = true;
+  handoff.initial_lock_state = LockState::Unlocked;
+  WakeCause cause = WakeCause::Button;
+  RtcDisplaySnapshot snapshot{};
+  SECTION("button uses raw cache") { test_spy::cached_measurements.push_back(sample); }
+  SECTION("button falls back to already-corrected display values") {
+    snapshot.co2_ppm = sample.co2.co2;
+    snapshot.pm25_ugm3 = valid ? 50.0f : MeasuresInvalid::PM;
+    handoff.display_snapshot = &snapshot;
+  }
+  SECTION("timer promotion uses fresh measurements") {
+    cause = WakeCause::Timer;
+    handoff.fast_path_measures = &sample;
+    handoff.measurement_completed = true;
+  }
+  orch.init(cause, handoff);
+  CHECK(test_spy::led_back_brightness_count == 0);
+  CHECK(test_spy::led_back_restore_brightness_count == 1);
+  CHECK(test_spy::led_back_update_aqi_count == 0);
+  CHECK(test_spy::led_back_update_co2_count == 0);
+  CHECK(test_spy::led_last_back_brightness == f.settings.back_led_brightness);
+  auto candidate = f.settings;
+  candidate.back_led_brightness = LedBrightness::Bright;
+  REQUIRE(A::activate_settings_candidate(orch, candidate, false));
+  CHECK(test_spy::led_back_brightness_count == 1);
+  CHECK(test_spy::led_last_back_brightness == LedBrightness::Bright);
+  if (f.settings.back_led_indicator == BackLedIndicator::Aqi) {
+    CHECK(test_spy::led_back_update_aqi_count == (valid ? 1 : 0));
+    CHECK(test_spy::led_back_clear_aqi_count == (valid ? 0 : 1));
+    if (valid) {
+      CHECK(test_spy::led_last_aqi_pm25 == 50.0f);
+    }
+  } else {
+    CHECK(test_spy::led_back_update_co2_count == (valid ? 1 : 0));
+    CHECK(test_spy::led_back_off_count == (valid ? 0 : 1));
+    if (valid) {
+      CHECK(test_spy::led_last_co2_ppm == 1600);
+    }
+  }
 }
 
 TEST_CASE("init: failed route reopen synchronizes Idle after any early unlock render",

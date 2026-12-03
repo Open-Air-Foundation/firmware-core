@@ -49,7 +49,7 @@ LP5036::~LP5036() {
 // Public interface
 // ===========================================================================
 
-bool LP5036::init() {
+bool LP5036::init(bool preserve_output) {
 #ifndef TEST_HOST
   if (_dev == nullptr) {
     i2c_device_config_t cfg = {
@@ -74,10 +74,12 @@ bool LP5036::init() {
   if (!_write_reg(REG_DEVICE_CONFIG1, DEV_CONFIG1_DEFAULT)) {
     return false;
   }
-  // Zero all 36 output channels -- boots dark
-  uint8_t zeros[NUM_CHANNELS] = {};
-  if (!_write_block(REG_OUT0_COLOR, zeros, NUM_CHANNELS)) {
-    return false;
+  if (!preserve_output) {
+    // Cold boot starts dark; deep-sleep wake keeps the retained output.
+    uint8_t zeros[NUM_CHANNELS] = {};
+    if (!_write_block(REG_OUT0_COLOR, zeros, NUM_CHANNELS)) {
+      return false;
+    }
   }
   AG_LOGI(TAG, "initialised at I2C 0x%02X", _config.address);
   return true;

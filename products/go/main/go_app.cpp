@@ -918,7 +918,7 @@ void GoApp::run_button_wake_path(const RtcAppState &state) {
   }
   // LED service — init and start before orchestrator.
   LedService &led = _board.led_service();
-  led.init();
+  led.init(/*preserve_output=*/true);
   led.start();
 
   // Buzzer service — init and start before orchestrator.
@@ -1023,7 +1023,7 @@ void GoApp::run_interactive(WakeCause cause, RtcAppState boot_state, BootHandoff
 
   // --- LED boot animation (fire early so it feels immediate) ---
   LedService &led = _board.led_service();
-  led.init();
+  led.init(/*preserve_output=*/cause != WakeCause::PowerOn);
   led.start();
 
   // --- Buzzer service ---
