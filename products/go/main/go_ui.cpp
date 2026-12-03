@@ -171,6 +171,14 @@ static bool is_custom_measure_interval(int seconds) {
   return measure_interval_option_index(seconds) < 0;
 }
 
+static uint8_t measure_interval_option_start(bool idle) {
+  const int minimum = idle ? IDLE_INTERVAL_SECONDS_MIN : TRACKING_INTERVAL_SECONDS_MIN;
+  uint8_t start = 0;
+  while (start < MEASURE_INTERVAL_COUNT && MEASURE_INTERVAL_OPTIONS[start].seconds < minimum)
+    ++start;
+  return start;
+}
+
 static void copy_tracking_duration(DisplayValues &v, uint8_t row, const char *label,
                                    uint32_t seconds) {
   char text[TRACKING_STATUS_LABEL_CAPACITY];
@@ -1044,7 +1052,8 @@ uint8_t UIManager::setting_option_count(SettingId setting_id) const {
     return CHART_OPTION_COUNT;
   case SettingId::TrackingInterval:
   case SettingId::IdleInterval: {
-    uint8_t option_count = MEASURE_INTERVAL_COUNT;
+    uint8_t option_count = MEASURE_INTERVAL_COUNT -
+                           measure_interval_option_start(setting_id == SettingId::IdleInterval);
     if (is_custom_measure_interval(editing_measure_interval_seconds(setting_id)))
       ++option_count;
     return option_count;
@@ -1087,7 +1096,8 @@ uint8_t UIManager::setting_current_option(SettingId setting_id) const {
   case SettingId::IdleInterval:
     if (is_custom_measure_interval(editing_measure_interval_seconds(setting_id)))
       return 0;
-    return (uint8_t)measure_interval_option_index(editing_measure_interval_seconds(setting_id));
+    return (uint8_t)(measure_interval_option_index(editing_measure_interval_seconds(setting_id)) -
+                     measure_interval_option_start(setting_id == SettingId::IdleInterval));
   case SettingId::GpsMode:
     return _setting_gps_mode;
   case SettingId::LogMeasurements:
@@ -1139,6 +1149,7 @@ void UIManager::apply_setting_choice(uint8_t option_index) {
         break;
       --option_index;
     }
+    option_index += measure_interval_option_start(_editing_setting_id == SettingId::IdleInterval);
     if (option_index < MEASURE_INTERVAL_COUNT) {
       if (_editing_setting_id == SettingId::IdleInterval)
         _setting_idle_interval_seconds = MEASURE_INTERVAL_OPTIONS[option_index].seconds;
@@ -2063,6 +2074,7 @@ void UIManager::populate_measure_interval_choice_rows(DisplayValues &v) const {
       uint8_t fixed_index = option_index;
       if (has_custom)
         --fixed_index;
+      fixed_index += measure_interval_option_start(_editing_setting_id == SettingId::IdleInterval);
       copy_row(v, (uint8_t)(2 + visible), MEASURE_INTERVAL_OPTIONS[fixed_index].label, false);
     }
     ++visible;

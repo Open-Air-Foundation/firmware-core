@@ -208,7 +208,7 @@ TEST_CASE("energy saving interval migrates independently of the normal interval"
 }
 
 TEST_CASE("Idle interval preserves valid seconds across Wi-Fi changes", "[settings][interval]") {
-  for (int interval : {1, 3, 10, 17, 30, 60, 299, 300, 301, 420, 900, 3599, 3600}) {
+  for (int interval : {300, 301, 420, 900, 3599, 3600}) {
     CAPTURE(interval);
     FakeConfigStore store;
     GoSettings settings;
@@ -229,7 +229,7 @@ TEST_CASE("Idle interval preserves valid seconds across Wi-Fi changes", "[settin
 
 TEST_CASE("Idle rejects out-of-range intervals and recovers invalid stored values",
           "[settings][interval]") {
-  for (int interval : {-1, 0, 3601}) {
+  for (int interval : {-1, 0, 1, 3, 10, 17, 30, 60, 299, 3601}) {
     CAPTURE(interval);
     FakeConfigStore store;
     GoSettings settings;
@@ -238,7 +238,16 @@ TEST_CASE("Idle rejects out-of-range intervals and recovers invalid stored value
     CHECK_FALSE(save_go_settings(store, settings));
     CHECK(store.write_attempt_count() == 0);
     REQUIRE(store.set_int("es_mi", interval) == ConfigStoreResult::OK);
-    CHECK(load_go_settings(store).idle_interval_seconds == 300);
+    REQUIRE(store.set_int("mi", 17) == ConfigStoreResult::OK);
+    const int writes_before_load = store.write_attempt_count();
+    const auto loaded = load_go_settings(store);
+    CHECK(loaded.idle_interval_seconds == 300);
+    CHECK(loaded.tracking_interval_seconds == 17);
+    CHECK(store.write_attempt_count() == writes_before_load);
+    REQUIRE(save_go_settings(store, loaded));
+    int persisted = 0;
+    REQUIRE(store.get_int("es_mi", persisted) == ConfigStoreResult::OK);
+    CHECK(persisted == 300);
   }
 }
 
@@ -1102,7 +1111,7 @@ TEST_CASE("Wi-Fi disable preserves explicit Home Assistant preference", "[settin
 
 TEST_CASE("runtime policy separates cadence GPS sleep and correction selection",
           "[settings][policy]") {
-  for (int interval : {1, 299, 300, 301, 3600}) {
+  for (int interval : {300, 301, 3600}) {
     for (auto tracking : {TrackingState::Idle, TrackingState::Recording, TrackingState::Paused}) {
       for (bool wifi : {false, true}) {
         for (bool fallback : {false, true}) {

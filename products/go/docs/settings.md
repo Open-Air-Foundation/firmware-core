@@ -38,7 +38,7 @@ See [`go_settings.h`](../main/go_settings.h) for full signatures.
 | Field | NVS Key | Type | Default | Valid Range | Notes |
 |---|---|---|---|---|---|
 | `tracking_interval_seconds` | `"mi"` | `int` | `10` | 1 .. 3600 | Cadence for Recording and Paused |
-| `idle_interval_seconds` | `"es_mi"` | `int` | `300` | 1 .. 3600 | Cadence without a tracking session |
+| `idle_interval_seconds` | `"es_mi"` | `int` | `300` | 300 .. 3600 | Cadence without a tracking session |
 | `log_measurements` | `"log_m"` | `bool` | `false` | — | Persist scheduled raw Idle measurements to NAND |
 | `co2_abc_days` | `"cad"` | `int` | `7` | -1 or 1 .. 200 | Automatic background calibration period. `-1` disables it; positive values are applied as 24 hours per day to supported S12 and SCD41 CO2 sensors. |
 | `tvoc_learning_offset` | `"tlo"` | `int` | `12` | 1 .. 1000 | Sensirion VOC gas-index learning-time offset in whole hours. |
@@ -89,14 +89,20 @@ firmware are still loaded, with no automatic reset to Off.
 
 ### Measurement Interval Presentation
 
-Idle and Tracking intervals are independent saved preferences. Both accept
-1–3600 seconds; defaults are 300 and 10 seconds respectively. Recording and
+Idle and Tracking intervals are independent saved preferences. Idle accepts
+300–3600 seconds; Tracking accepts 1–3600 seconds. Defaults are 300 and 10 seconds
+respectively. Recording and
 Paused select Tracking cadence; Idle selects Idle cadence. Changing one field
 does not overwrite the other, regardless of the current tracking state.
 
-Settings > Operations exposes both intervals. Each offers 3s, 10s, 30s, 60s,
-5m, 15m, and 1h. A valid non-fixed value appears as `Custom (<seconds>s)`;
-the menu has no custom-value input. BLE and local HTTP can supply exact seconds.
+Settings > Operations exposes both intervals. Idle offers 5m, 15m, and 1h;
+Tracking also offers 3s, 10s, 30s, and 60s. A valid non-fixed value appears as
+`Custom (<seconds>s)`;
+the menu has no custom-value input. BLE and local HTTP can supply exact seconds
+within the respective range. Writes below 300 seconds for Idle are rejected.
+Previously saved Idle values below 300 seconds load as the 300-second default,
+without rewriting NVS during load. A later successful settings save persists
+the effective value.
 
 ### Measurement Logging
 

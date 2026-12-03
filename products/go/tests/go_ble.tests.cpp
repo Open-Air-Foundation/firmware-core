@@ -3493,18 +3493,26 @@ TEST_CASE("BLE: interval writes update only their named preference and notify th
   BleServiceTestAccess::set_connected(svc, true);
 
   for (const auto *key : {"idle_int", "tracking_int"}) {
-    for (uint64_t seconds : {1u, 17u, 900u, 3600u}) {
+    for (uint64_t seconds : {1u, 17u, 299u, 300u, 301u, 420u, 900u, 3600u}) {
       CAPTURE(key, seconds);
       GoSettings previous{};
+      previous.idle_interval_seconds = 600;
       GoSettings settings = previous;
       uint8_t buf[64]{};
       const auto len = encode_set_uint(buf, sizeof(buf), key, seconds);
       const auto result = BleService::decode_config_write(buf, len, settings);
       REQUIRE(result.op == BleConfigOp::Set);
       CHECK_FALSE(result.has_unknown_keys);
-      CHECK_FALSE(result.has_invalid_config_values);
       CHECK(result.recognized_config_key_count == 1);
       const bool idle = std::strcmp(key, "idle_int") == 0;
+      if (idle && seconds < 300) {
+        CHECK(result.has_invalid_config_values);
+        CHECK(settings.idle_interval_seconds == previous.idle_interval_seconds);
+        CHECK(settings.tracking_interval_seconds == previous.tracking_interval_seconds);
+        continue;
+      }
+      CHECK_FALSE(result.has_invalid_config_values);
+
       CHECK(settings.idle_interval_seconds == (idle ? seconds : previous.idle_interval_seconds));
       CHECK(settings.tracking_interval_seconds ==
             (idle ? previous.tracking_interval_seconds : seconds));

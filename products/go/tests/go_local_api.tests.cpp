@@ -1415,7 +1415,8 @@ TEST_CASE("Go local API indicator honors control policy and cannot ride a recove
 
 TEST_CASE("Go local API intervals validate independently and publish only after activation") {
   for (bool idle : {false, true}) {
-    for (int seconds : {-1, 0, 1, 17, 3600, 3601, std::numeric_limits<int>::max()}) {
+    for (int seconds :
+         {-1, 0, 1, 17, 299, 300, 301, 420, 3600, 3601, std::numeric_limits<int>::max()}) {
       CAPTURE(idle, seconds);
       Fixture fixture;
       GoSettings settings{};
@@ -1430,7 +1431,7 @@ TEST_CASE("Go local API intervals validate independently and publish only after 
         partial.tracking_interval_seconds = seconds;
       }
       const auto result = fixture.service->submit_config(partial);
-      if (seconds < 1 || seconds > 3600) {
+      if (seconds < (idle ? 300 : 1) || seconds > 3600) {
         require_status(result, ConfigSubmitStatus::InvalidValue,
                        idle ? ConfigFieldId::IdleInterval : ConfigFieldId::TrackingInterval);
         CHECK(GoLocalApiServiceTestAccess::request_count(*fixture.service) == 0);
@@ -1494,7 +1495,7 @@ TEST_CASE("Go local API interval fields cannot bypass Cloud authority through co
 TEST_CASE("Go logging HTTP setting is admitted independently and publishes after activation") {
   Fixture fixture;
   GoSettings settings;
-  settings.idle_interval_seconds = 17;
+  settings.idle_interval_seconds = 420;
   settings.tracking_interval_seconds = 30;
   fixture.service->publish_config_snapshot(settings);
   fixture.service->set_access(ConfigAccess::ReadWrite);
@@ -1509,7 +1510,7 @@ TEST_CASE("Go logging HTTP setting is admitted independently and publishes after
   settings.log_measurements = true;
   fixture.service->publish_config_snapshot(settings);
   CHECK(fixture.service->get_config().log_measurements == true);
-  CHECK(fixture.service->get_config().idle_interval_seconds == 17);
+  CHECK(fixture.service->get_config().idle_interval_seconds == 420);
   CHECK(fixture.service->get_config().tracking_interval_seconds == 30);
   partial.log_measurements = false;
   require_status(fixture.service->submit_config(partial), ConfigSubmitStatus::Accepted);

@@ -249,7 +249,8 @@ Local clients can change this selected configuration:
 - Temperature unit: Celsius or Fahrenheit.
 - Altitude unit: meters or feet for the device display.
 - Pinned Home chart.
-- Separate Idle and Tracking intervals: any whole second from 1 through 3600.
+- Separate intervals in whole seconds: Idle from 300 through 3600; Tracking
+  from 1 through 3600.
 - GPS mode, LED indicator and brightness, touch LED intensity on V1, and buzzer.
 - Cloud connection enabled or disabled.
 - Configuration source: cloud, local, or both.
@@ -388,7 +389,8 @@ The Go stores user settings on the device, so they survive power cycles.
 
 Common configurable settings include:
 
-- Idle and Tracking interval choices of 3s, 10s, 30s, 60s, 5m, 15m, and 1h.
+- Idle interval choices of 5m, 15m, and 1h. Tracking also offers 3s, 10s, 30s,
+  and 60s.
   Other valid values supplied through the app or local API appear as custom
   intervals. Defaults are five minutes for Idle and ten seconds for Tracking.
 - Temperature unit: Celsius or Fahrenheit.

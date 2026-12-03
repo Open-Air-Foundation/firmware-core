@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "6b78475",
+  "rev": "c1e9f20",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -536,7 +536,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record GPS, Auto Lock and Idle int. under Settings > Operations. Select GPS Always On, Auto Lock Off and Idle Interval 1 hour.",
+          "action": "Stop tracking if active. Record GPS, Auto Lock and Idle Interval under Settings > Operations. Select GPS Always On, Auto Lock Off and Idle Interval 1 hour.",
           "expected_result": "Original settings are recorded and the test choices are selected."
         },
         {
@@ -592,7 +592,7 @@
           "expected_result": "The original Auto Lock choice is recorded."
         },
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Temperature Unit under Settings > Display & Touch.",
+          "action": "Stop tracking if active. Record Settings > Operations > Idle Interval. Record Temperature Unit under Settings > Display & Touch.",
           "expected_result": "Both original values are recorded."
         },
         {
@@ -789,7 +789,7 @@
       ],
       "setup": [
         "A dim room.",
-        "The saved Idle Interval is not a custom value."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
@@ -797,11 +797,11 @@
           "expected_result": "The original Auto Lock choice is recorded."
         },
         {
-          "action": "Stop tracking if active. Record Idle Interval under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch.",
-          "expected_result": "All three original settings are recorded."
+          "action": "Stop tracking if active. Record Tracking Interval and GPS under Settings > Operations, and LED Indicator and LED Brightness under Settings > Display & Touch.",
+          "expected_result": "The four original settings are recorded."
         },
         {
-          "action": "Set Idle Interval to 10 seconds, LED Brightness to Mid and LED Indicator to AQI. Return Home and allow up to five minutes for numeric PM2.5 and CO2 readings.",
+          "action": "Set Tracking Interval to 10 seconds and GPS to Always Off. Set LED Brightness to Mid and LED Indicator to AQI. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings.",
           "expected_result": "Both readings are numeric and the rear LEDs are illuminated."
         },
         {
@@ -814,9 +814,8 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded Idle Interval, LED Indicator and LED Brightness, including after interruption.",
-        "Confirm the restored choices and return Home. Record any restoration failure.",
-        "Restore the recorded Auto Lock choice, including after interruption."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS, Auto Lock, LED Indicator and LED Brightness, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place."
       ],
       "references": [
         "products/go/docs/ui_manager.md",
@@ -956,7 +955,7 @@
       "setup": [
         "Home shows battery charge above 5% and at most 95%.",
         "A USB power source.",
-        "The saved Idle Interval is not a custom value."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
@@ -964,7 +963,7 @@
           "expected_result": "The original Auto Lock choice is recorded."
         },
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval), then set it to 5 minutes. Disconnect USB and return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings.",
+          "action": "Stop tracking if active. Disconnect USB and return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings.",
           "expected_result": "Home shows readings and a battery icon without a charging bolt."
         },
         {
@@ -975,17 +974,18 @@
           ]
         },
         {
-          "action": "Set Settings > Operations > Idle int. to 10 seconds and return Home unlocked.",
-          "expected_result": "Home returns with the correct charging indication; the short interval is selected for the measurement-continuity observation."
+          "action": "Record Tracking Interval and GPS under Settings > Operations. Set Tracking Interval to 10 seconds and GPS to Always Off. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home.",
+          "expected_result": "Home shows the correct charging indication and a recording dot."
         },
         {
-          "action": "Observe Home for another 30 seconds.",
+          "action": "Observe Home for one minute after starting tracking.",
           "expected_result": "At least two measurement refreshes complete, PM2.5 and CO2 remain numeric, and Go does not restart."
         }
       ],
       "cleanup": [
-        "Restore the recorded Idle Interval and confirm its selection, including after interruption. Disconnect USB and return Home. Record any restoration failure.",
-        "Restore the recorded Auto Lock choice, including after interruption."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS and Auto Lock, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place.",
+        "Disconnect USB."
       ],
       "references": [
         "products/go/docs/power_management.md",
@@ -1006,7 +1006,7 @@
       "setup": [
         "Home shows battery charge above 5% and at most 95%.",
         "A USB power source.",
-        "The saved Idle Interval is not a custom value."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
@@ -1014,7 +1014,7 @@
           "expected_result": "The original Auto Lock choice is recorded."
         },
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval), then set it to 5 minutes. Connect USB and return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings and the charging bolt.",
+          "action": "Stop tracking if active. Connect USB and return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings and the charging bolt.",
           "expected_result": "Home shows readings and the charging bolt."
         },
         {
@@ -1025,17 +1025,18 @@
           ]
         },
         {
-          "action": "Set Settings > Operations > Idle int. to 10 seconds and return Home unlocked.",
-          "expected_result": "Home returns with the correct charging indication; the short interval is selected for the measurement-continuity observation."
+          "action": "Record Tracking Interval and GPS under Settings > Operations. Set Tracking Interval to 10 seconds and GPS to Always Off. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home.",
+          "expected_result": "Home shows the correct charging indication and a recording dot."
         },
         {
-          "action": "Observe Home for another 30 seconds.",
+          "action": "Observe Home for one minute after starting tracking.",
           "expected_result": "At least two measurement refreshes complete, PM2.5 and CO2 remain numeric, and Go does not restart."
         }
       ],
       "cleanup": [
-        "Restore the recorded Idle Interval and confirm its selection, including after interruption. Disconnect USB and return Home. Record any restoration failure.",
-        "Restore the recorded Auto Lock choice, including after interruption."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS and Auto Lock, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place.",
+        "Disconnect USB."
       ],
       "references": [
         "products/go/docs/power_management.md",
@@ -1257,19 +1258,19 @@
         "V2"
       ],
       "setup": [
-        "The Idle Interval is not a custom value."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations.",
-          "expected_result": "Both original settings are recorded."
+          "action": "Stop tracking if active. Record Tracking Interval, GPS and Auto Lock under Settings > Operations.",
+          "expected_result": "The original settings are recorded."
         },
         {
-          "action": "Set Auto Lock to Off and the Idle Interval to 10 seconds. Allow five minutes for warmup, then one minute to collect history.",
-          "expected_result": "Recent measurements are available for the charts."
+          "action": "Set Tracking Interval to 10 seconds, GPS to Always Off and Auto Lock to Off. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Allow up to five minutes for numeric CO2 readings, then leave Go measuring for one minute.",
+          "expected_result": "CO2 measurements continue updating."
         },
         {
-          "action": "Set the Idle Interval to 5 minutes and return Home. Tap right (Down) to browse each chart, letting each refresh finish.",
+          "action": "Select Main Menu > Tracking > Stop Tracking. Return Home. Tap right (Down) to browse each chart, letting each refresh finish.",
           "expected_result": "PM2.5, CO2, Temperature, Humidity, TVOC, NOx, Pressure and Altitude appear before returning to the overview. Each chart's name, value, applicable unit, Min/Max and plot are readable without clipping, overlap or leftover content."
         },
         {
@@ -1278,8 +1279,8 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded Idle Interval and Auto Lock, including after interruption.",
-        "Return Home. Record any restoration failure."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS and Auto Lock, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place."
       ],
       "references": [
         "products/go/docs/ui_manager.md",
@@ -1297,16 +1298,20 @@
         "V2"
       ],
       "setup": [
-        "The Idle Interval is not a custom value."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations and Pinned Chart under Settings > Display & Touch.",
-          "expected_result": "All three original settings are recorded."
+          "action": "Stop tracking if active. Record Tracking Interval, GPS and Auto Lock under Settings > Operations. Record Pinned Chart under Settings > Display & Touch.",
+          "expected_result": "The original settings are recorded."
         },
         {
-          "action": "Set Auto Lock to Off, the Idle Interval to 10 seconds and Pinned Chart to CO2. Allow five minutes for warmup, then one minute to collect history. Return Home and browse to CO2 using the left/right touch controls.",
-          "expected_result": "The CO2 chart displays a readable header, Min/Max and plot."
+          "action": "Set Tracking Interval to 10 seconds, GPS to Always Off and Auto Lock to Off. Set Pinned Chart to CO2. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Allow up to five minutes for numeric CO2 readings, then leave Go measuring for one minute.",
+          "expected_result": "CO2 measurements continue updating."
+        },
+        {
+          "action": "Select Main Menu > Tracking > Stop Tracking. Return Home and browse to CO2 using the left/right touch controls.",
+          "expected_result": "The CO2 chart displays a readable header, Min/Max and a plot with multiple samples."
         },
         {
           "action": "Browse to PM2.5. Lock Home with a short Power press and inspect the completed refresh.",
@@ -1318,8 +1323,8 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded Idle Interval, Auto Lock and Pinned Chart, including after interruption.",
-        "Confirm the restored choices and return Home. Record any restoration failure."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS, Auto Lock and Pinned Chart, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place."
       ],
       "references": [
         "products/go/docs/display_service.md",
@@ -1371,19 +1376,19 @@
         "V2"
       ],
       "setup": [
-        "The Idle Interval is not a custom value."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations and Temperature Unit under Settings > Display & Touch.",
-          "expected_result": "All three original settings are recorded."
+          "action": "Stop tracking if active. Record Tracking Interval, GPS and Auto Lock under Settings > Operations. Record Temperature Unit under Settings > Display & Touch.",
+          "expected_result": "The original settings are recorded."
         },
         {
-          "action": "Set Auto Lock to Off and the Idle Interval to 10 seconds. Allow five minutes for warmup, then one minute to collect history.",
-          "expected_result": "Recent measurements are available for the chart."
+          "action": "Set Tracking Interval to 10 seconds, GPS to Always Off and Auto Lock to Off. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Allow up to five minutes for numeric CO2 readings, then leave Go measuring for one minute.",
+          "expected_result": "CO2 measurements continue updating."
         },
         {
-          "action": "Set the Idle Interval to 5 minutes. Return Home and browse to Temperature using the left/right touch controls.",
+          "action": "Select Main Menu > Tracking > Stop Tracking. Return Home and browse to Temperature using the left/right touch controls.",
           "expected_result": "The chart shows a plot, with the header and Min/Max displaying numeric values in the recorded unit, °C or °F."
         },
         {
@@ -1392,8 +1397,8 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded Idle Interval, Auto Lock and Temperature Unit, including after interruption.",
-        "Confirm the restored choices and return Home. Record any restoration failure."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS, Auto Lock and Temperature Unit, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place."
       ],
       "references": [
         "products/go/docs/display_service.md",
@@ -1403,7 +1408,7 @@
     {
       "id": "go.display.interval-layout",
       "title": "Interval changes redraw Home and chart hints cleanly",
-      "objective": "Verify that changing the Idle Interval updates Home rows and pinned-chart hints without leftover content.",
+      "objective": "Verify that changing the Tracking Interval updates Home rows and pinned-chart hints without leftover content.",
       "category": "Measurements",
       "sub_category": "Charts",
       "applicability": [
@@ -1411,19 +1416,19 @@
         "V2"
       ],
       "setup": [
-        "The Idle Interval is not a custom value."
+        "The Tracking Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations and Pinned Chart under Settings > Display & Touch.",
-          "expected_result": "All three original settings are recorded."
+          "action": "Stop tracking if active. Record Tracking Interval, GPS and Auto Lock under Settings > Operations, and Pinned Chart under Settings > Display & Touch.",
+          "expected_result": "The four original settings are recorded."
         },
         {
-          "action": "Set Auto Lock to Off, Pinned Chart to None and the Idle Interval to 5 minutes. Return Home.",
+          "action": "Set Auto Lock to Off, GPS to Always Off, Pinned Chart to None and Tracking Interval to 5 minutes. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home.",
           "expected_result": "Temperature/humidity, TVOC/NOx and pressure/altitude appear below PM2.5 and CO2. No chart or chart hint appears."
         },
         {
-          "action": "Set the Idle Interval to 60 seconds and return Home. Lock, then unlock with short Power presses, inspecting each completed refresh.",
+          "action": "Set the Tracking Interval to 60 seconds and return Home. Lock, then unlock with short Power presses, inspecting each completed refresh.",
           "expected_result": "Temperature/humidity disappear and the remaining rows move up. “Pin a chart here” appears centered in the bottom row in both lock states, without clipping or leftover values."
         },
         {
@@ -1431,7 +1436,7 @@
           "expected_result": "Browsing skips Temperature and Humidity. The hint disappears during browsing and returns on the overview without leftover content."
         },
         {
-          "action": "Select Temperature as Pinned Chart. Inspect Home with a 60-second Idle Interval while locked and unlocked, then change it to 5 minutes and inspect again. Repeat with Humidity.",
+          "action": "Select Temperature as Pinned Chart. Inspect Home with a 60-second Tracking Interval while locked and unlocked, then change it to 5 minutes and inspect again. Repeat with Humidity.",
           "expected_result": "At 60 seconds, “Not available” appears centered instead of the chart in both lock states. At 5 minutes, the hint disappears and the temperature/humidity row and pinned chart area return cleanly. The plot may be empty until history is available."
         },
         {
@@ -1440,8 +1445,8 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded Idle Interval, Auto Lock and Pinned Chart, including after interruption.",
-        "Confirm the restored choices and return Home. Record any restoration failure."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS, Auto Lock and Pinned Chart, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place."
       ],
       "references": [
         "products/go/docs/display_service.md",
@@ -1522,24 +1527,19 @@
         "A USB data cable.",
         "A computer with access to the AirGradient logging tool.",
         "A quiet environment where the PM fan can be heard.",
-        "The Idle Interval is not a custom value.",
-        "Go has saved credentials for an available Wi-Fi network."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Wi-Fi > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Record Settings > Operations > Auto Lock, then set it to Off. Keep Home unlocked during the observation.",
-          "expected_result": "The original Auto Lock choice is recorded. The original Wi-Fi choice is recorded and Home shows connected Wi-Fi."
+          "action": "Stop tracking if active. Record Tracking Interval, GPS and Auto Lock under Settings > Operations. Connect USB and open the AirGradient logging tool.",
+          "expected_result": "The original settings are recorded and device logs are visible."
         },
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Connect USB and open the AirGradient logging tool.",
-          "expected_result": "The original interval is recorded and device logs are visible."
-        },
-        {
-          "action": "Set the Idle Interval to 30 seconds and return Home. Keep the device still and allow five minutes for warmup.",
+          "action": "Set Tracking Interval to 60 seconds, GPS to Always Off and Auto Lock to Off. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Keep the device still and allow up to five minutes for numeric PM readings.",
           "expected_result": "MeasuresAGo entries contain numeric PM1, PM2.5 and PM10 readings."
         },
         {
-          "action": "Leave the controls untouched. Listen to the PM fan and capture two complete measurement cycles within 90 seconds.",
+          "action": "Leave the controls untouched. Listen to the PM fan and capture two complete measurement cycles within three minutes.",
           "expected_result": "The fan stops between measurements and resumes before each measurement. Both cycles produce MeasuresAGo entries with numeric PM1, PM2.5 and PM10 readings.",
           "evidence": [
             "Save the logs covering both cycles."
@@ -1547,11 +1547,9 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded Idle Interval, including after interruption.",
-        "Confirm the restored choice and return Home. Record any restoration failure.",
-        "Save the relevant logs and disconnect the logging tool.",
-        "Restore the recorded Auto Lock choice, including after interruption.",
-        "Restore the recorded Wi-Fi choice after the other settings, including after interruption."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS and Auto Lock, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place.",
+        "Save the relevant logs and disconnect the logging tool and USB."
       ],
       "references": [
         "products/go/docs/sensor_producer.md",
@@ -1572,36 +1570,34 @@
         "A USB data cable.",
         "A computer with access to the AirGradient logging tool.",
         "A quiet environment where the beep and PM fan can be heard.",
-        "The Idle Interval is not a custom value.",
-        "Go has saved credentials for an available Wi-Fi network."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Wi-Fi > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Buzzer under Settings > Operations, and Auto Lock under Settings > Operations. Connect USB and open the AirGradient logging tool.",
-          "expected_result": "All three original settings are recorded and device logs are visible. The original Wi-Fi choice is recorded and Home shows connected Wi-Fi."
+          "action": "Stop tracking if active. Record Tracking Interval, GPS, Auto Lock and Buzzer under Settings > Operations. Connect USB and open the AirGradient logging tool.",
+          "expected_result": "The original settings are recorded and device logs are visible."
         },
         {
-          "action": "Set the Idle Interval to 60 seconds, Auto Lock to Off and Buzzer to On. Return Home and allow five minutes for warmup.",
+          "action": "Set Tracking Interval to 60 seconds, GPS to Always Off and Auto Lock to Off. Set Buzzer to On. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings.",
           "expected_result": "Home displays measurements."
         },
         {
-          "action": "Keep the device still. Wait for the next MeasuresAGo entry and the PM fan to stop, allowing 90 seconds.",
+          "action": "Keep the device still. Wait for the next scheduled MeasuresAGo entry and the PM fan to stop, allowing 90 seconds.",
           "expected_result": "A scheduled measurement completes and the PM sensor sleeps."
         },
         {
-          "action": "Swing the device side to side about three left/right pairs in one second, then hold it still. Observe Home and the logs for up to 60 seconds.",
+          "action": "Immediately after the fan stops, swing the device side to side about three left/right pairs in one second. Then hold it still and observe Home and the logs for up to 60 seconds.",
           "expected_result": "A short beep acknowledges the shake. Home shows Preparing... followed by Measuring..., then clears the progress message. The logs show a refresh measurement request and completion; Home displays the resulting readings without leftover progress text."
         },
         {
-          "action": "Set Settings > Operations > Buzzer to Off and return Home. Wait for the next scheduled measurement and the PM fan to stop, allowing 90 seconds. Repeat the same shake and observe Home and the logs for up to 60 seconds.",
+          "action": "Set Settings > Operations > Buzzer to Off and return Home. Wait for the next scheduled measurement and the PM fan to stop, allowing 90 seconds. Immediately repeat the same shake and observe Home and the logs for up to 60 seconds.",
           "expected_result": "No acknowledgement beep sounds. Preparing... and Measuring... appear, the refresh completes, and the progress message clears."
         }
       ],
       "cleanup": [
-        "Restore the recorded Idle Interval, Auto Lock and Buzzer, including after interruption.",
-        "Confirm the restored choices and return Home. Record any restoration failure.",
-        "Save the relevant logs and disconnect the logging tool.",
-        "Restore the recorded Wi-Fi choice after the other settings, including after interruption."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS, Auto Lock and Buzzer, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place.",
+        "Save the relevant logs and disconnect the logging tool and USB."
       ],
       "references": [
         "products/go/docs/accel_service.md",
@@ -1622,32 +1618,30 @@
         "A USB data cable.",
         "A computer with access to the AirGradient logging tool.",
         "A quiet environment where the PM fan can be heard.",
-        "The Idle Interval is not a custom value.",
-        "Go has saved credentials for an available Wi-Fi network."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Wi-Fi > Wi-Fi, then select Off followed by On. Allow 30 seconds for connection. Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations. Connect USB and open the AirGradient logging tool.",
-          "expected_result": "Both original settings are recorded and device logs are visible. The original Wi-Fi choice is recorded and Home shows connected Wi-Fi."
+          "action": "Stop tracking if active. Record Tracking Interval, GPS and Auto Lock under Settings > Operations. Connect USB and open the AirGradient logging tool.",
+          "expected_result": "The original settings are recorded and device logs are visible."
         },
         {
-          "action": "Set the Idle Interval to 60 seconds and Auto Lock to Off. Return Home and allow five minutes for warmup.",
+          "action": "Set Tracking Interval to 60 seconds, GPS to Always Off and Auto Lock to Off. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings.",
           "expected_result": "Home displays measurements."
         },
         {
-          "action": "Keep the device still. Wait for the next MeasuresAGo entry and the PM fan to stop, allowing 90 seconds.",
+          "action": "Keep the device still. Wait for the next scheduled MeasuresAGo entry and the PM fan to stop, allowing 90 seconds.",
           "expected_result": "A scheduled measurement completes and the PM sensor sleeps."
         },
         {
-          "action": "Swing the device side to side about three left/right pairs in one second. While Preparing... is visible, open Main Menu > Settings. Inspect the screen through refresh completion, allowing 60 seconds from the shake.",
+          "action": "Immediately after the fan stops, swing the device side to side about three left/right pairs in one second. While Preparing... is visible, open Main Menu > Settings. Inspect the screen through refresh completion, allowing 60 seconds from the shake.",
           "expected_result": "Refresh progress remains readable after navigation. On completion, it clears without leftover text or a message rectangle. Settings remains open with readable rows and highlighting. If refresh finishes before entering Settings, the observation is incomplete."
         }
       ],
       "cleanup": [
-        "Restore the recorded Idle Interval and Auto Lock, including after interruption.",
-        "Confirm the restored choices and return Home. Record any restoration failure.",
-        "Save the relevant logs and disconnect the logging tool.",
-        "Restore the recorded Wi-Fi choice after the other settings, including after interruption."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS and Auto Lock, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place.",
+        "Save the relevant logs and disconnect the logging tool and USB."
       ],
       "references": [
         "products/go/docs/accel_service.md",
@@ -1951,7 +1945,7 @@
       ],
       "steps": [
         {
-          "action": "Record Idle int., Tracking int., GPS and Auto Lock under Settings > Operations. Set Idle Interval to 5 minutes, Tracking Interval to 10 seconds, GPS to Always Off and Auto Lock to Off. Return Home and allow up to six minutes for readings.",
+          "action": "Record Idle Interval, Tracking Interval, GPS and Auto Lock under Settings > Operations. Set Idle Interval to 5 minutes, Tracking Interval to 10 seconds, GPS to Always Off and Auto Lock to Off. Return Home and allow up to six minutes for readings.",
           "expected_result": "Both interval rows are readable and independently selected. Home shows temperature and humidity while idle."
         },
         {
@@ -2014,23 +2008,23 @@
       ],
       "setup": [
         "Existing temporary chart history is expendable.",
-        "The Idle Interval is not a custom value."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Operations > Idle int. (Idle Interval). Record Auto Lock under Settings > Operations.",
+          "action": "Stop tracking if active. Record Tracking Interval, GPS and Auto Lock under Settings > Operations.",
           "expected_result": "The original settings are recorded."
         },
         {
-          "action": "Set the Idle Interval to 10 seconds and Auto Lock to Off. Return Home and allow up to five minutes for numeric CO2 readings, then leave the device measuring for one minute.",
+          "action": "Set Tracking Interval to 10 seconds, GPS to Always Off and Auto Lock to Off. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Allow up to five minutes for numeric CO2 readings, then leave Go measuring for one minute.",
           "expected_result": "CO2 measurements continue updating."
         },
         {
-          "action": "Open the CO2 chart and photograph its history.",
+          "action": "Select Main Menu > Tracking > Stop Tracking. Return Home, open the CO2 chart and photograph its history.",
           "expected_result": "The chart contains multiple samples before power-off."
         },
         {
-          "action": "Set the Idle Interval to 60 seconds. Disconnect USB. Hold Power until Powered off is fully displayed, release it, and wait ten seconds. Press and release Power; allow up to five minutes for the first Home measurement.",
+          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release it, and wait ten seconds. Press and release Power; allow up to five minutes for the first Home measurement.",
           "expected_result": "Home returns with a new measurement."
         },
         {
@@ -2039,7 +2033,9 @@
         }
       ],
       "cleanup": [
-        "Restore and confirm the recorded Idle Interval and Auto Lock, including after interruption. Return Home and record any restoration failure. Cleared chart history is not restored."
+        "Stop tracking if active. Restore the recorded Tracking Interval, GPS and Auto Lock, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Leave generated routes in place.",
+        "Cleared chart history is not restored."
       ],
       "references": [
         "products/go/docs/storage_service.md",
@@ -2058,29 +2054,34 @@
       ],
       "setup": [
         "All routes, measurement logs and chart history on this unit are expendable.",
-        "Tracking is idle.",
-        "The Idle Interval is not a custom value."
+        "The Idle Interval is not a custom value.",
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Record Idle Interval, Auto Lock and Log Measurement under Settings > Operations. Record Pinned Chart under Settings > Display & Touch.",
-          "expected_result": "The four original settings are recorded."
+          "action": "Stop tracking if active. Record Idle Interval, Tracking Interval, GPS, Auto Lock and Log Measurement under Settings > Operations. Record Pinned Chart under Settings > Display & Touch.",
+          "expected_result": "The six original settings are recorded."
         },
         {
-          "action": "Set Idle Interval to 10 seconds, Auto Lock to Off and Log Measurement to On. Return Home and allow up to five minutes for numeric CO2 readings, then leave the device measuring for one minute.",
+          "action": "Set Idle Interval to 5 minutes, Tracking Interval to 10 seconds, GPS to Always Off, Auto Lock to Off and Log Measurement to On. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Allow up to five minutes for numeric CO2 readings, then leave Go measuring for one minute.",
           "expected_result": "CO2 measurements continue updating."
+        },
+        {
+          "action": "Select Main Menu > Tracking > Stop Tracking. Return Home and leave Go still and unlocked until the next scheduled measurement refresh, allowing six minutes.",
+          "expected_result": "A scheduled measurement completes with tracking stopped and Log Measurement On."
         },
         {
           "action": "Set Pinned Chart to CO2. Return Home and photograph the chart.",
           "expected_result": "Home shows the CO2 chart with multiple samples."
         },
         {
-          "action": "Set the Idle Interval to 60 seconds. Open Settings > Clear Data and select Yes. Inspect Home immediately, then observe until the next measurement, allowing 90 seconds.",
+          "action": "Open Settings > Clear Data and select Yes. Inspect Home immediately, then observe until the next measurement, allowing six minutes.",
           "expected_result": "Data cleared appears and the previous chart history disappears. New measurements do not restore the old history."
         }
       ],
       "cleanup": [
-        "Restore and confirm the four recorded settings, including after interruption. Return Home and record any restoration failure. Cleared data is intentionally not restored."
+        "Stop tracking if active. Restore and confirm the six recorded settings, including after interruption. Return Home and record any restoration failure.",
+        "Cleared data is not restored. Leave any remaining test route in place."
       ],
       "references": [
         "products/go/docs/ui_manager.md",
@@ -2150,7 +2151,7 @@
       ],
       "steps": [
         {
-          "action": "Record Settings > Wi-Fi > Wi-Fi; Idle int., Tracking int., GPS, Buzzer and Auto Lock under Settings > Operations; and LED Brightness under Settings > Display & Touch. Set Wi-Fi Off, Idle Interval to 5 minutes, Tracking Interval to 10 seconds, GPS On When Tracking, Buzzer On, Auto Lock Off and LED Brightness Mid. Disconnect USB and all BLE clients.",
+          "action": "Record Settings > Wi-Fi > Wi-Fi; Idle Interval, Tracking Interval, GPS, Buzzer and Auto Lock under Settings > Operations; and LED Brightness under Settings > Display & Touch. Set Wi-Fi Off, Idle Interval to 5 minutes, Tracking Interval to 10 seconds, GPS On When Tracking, Buzzer On, Auto Lock Off and LED Brightness Mid. Disconnect USB and all BLE clients.",
           "expected_result": "The original settings are recorded and tracking is stopped."
         },
         {
@@ -2461,7 +2462,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Wi-Fi > Wi-Fi, Settings > Wi-Fi > Home Assistant and Idle int. under Settings > Operations. Set Wi-Fi Off followed by On, Idle Interval to 5 minutes and Home Assistant On. Read the serial from About Device. Disconnect BLE clients, return Home and manually lock with Power. Allow 30 seconds for connection and local access.",
+          "action": "Stop tracking if active. Record Settings > Wi-Fi > Wi-Fi, Settings > Wi-Fi > Home Assistant and Idle Interval under Settings > Operations. Set Wi-Fi Off followed by On, Idle Interval to 5 minutes and Home Assistant On. Read the serial from About Device. Disconnect BLE clients, return Home and manually lock with Power. Allow 30 seconds for connection and local access.",
           "expected_result": "Original settings and serial are recorded. Home shows connected Wi-Fi."
         },
         {
@@ -2505,7 +2506,7 @@
       ],
       "steps": [
         {
-          "action": "Record Settings > Wi-Fi > Wi-Fi and Settings > Operations > Idle int. Stop tracking if active, set Wi-Fi Off followed by On and Idle Interval to 5 minutes. Return Home and allow 30 seconds for connection.",
+          "action": "Record Settings > Wi-Fi > Wi-Fi and Settings > Operations > Idle Interval. Stop tracking if active, set Wi-Fi Off followed by On and Idle Interval to 5 minutes. Return Home and allow 30 seconds for connection.",
           "expected_result": "The original choices are recorded and Home shows connected Wi-Fi."
         },
         {
@@ -2549,7 +2550,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking. Record Wi-Fi under Settings > Wi-Fi, and Idle int. and Auto Lock under Settings > Operations. Set Idle Interval to 5 minutes and Auto Lock Off. Set Wi-Fi Off, then On.",
+          "action": "Stop tracking. Record Wi-Fi under Settings > Wi-Fi, and Idle Interval and Auto Lock under Settings > Operations. Set Idle Interval to 5 minutes and Auto Lock Off. Set Wi-Fi Off, then On.",
           "expected_result": "The original settings are recorded and the test settings are selected."
         },
         {
@@ -2659,7 +2660,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record Settings > Wi-Fi > Wi-Fi, Home Assistant under Settings > Wi-Fi, and Auto Lock and Idle int. under Settings > Operations. Set Wi-Fi and Home Assistant On, Auto Lock Off and Idle Interval to 5 minutes. Record the serial from About Device. Disconnect BLE clients and manually lock Home. Allow 30 seconds for network services. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout, replacing <serial> with the recorded serial.",
+          "action": "Stop tracking if active. Record Settings > Wi-Fi > Wi-Fi, Home Assistant under Settings > Wi-Fi, and Auto Lock and Idle Interval under Settings > Operations. Set Wi-Fi and Home Assistant On, Auto Lock Off and Idle Interval to 5 minutes. Record the serial from About Device. Disconnect BLE clients and manually lock Home. Allow 30 seconds for network services. Send GET http://airgradient_<serial>.local/api/v1/measures with No Auth, no body and a five-second timeout, replacing <serial> with the recorded serial.",
           "expected_result": "HTTP 200 identifies this Go; the router shows it connected."
         },
         {
@@ -2783,11 +2784,11 @@
           "expected_result": "configurationControl becomes local."
         },
         {
-          "action": "Send PUT at the same URL with the same headers and a raw JSON body:\n{\"cloudConnection\":true,\"idleInterval\":10}\nPoll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
-          "expected_result": "Cloud connection is enabled and the interval is 10 seconds."
+          "action": "Send PUT at the same URL with the same headers and a raw JSON body:\n{\"cloudConnection\":true,\"idleInterval\":300}\nPoll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
+          "expected_result": "Cloud connection is enabled and the interval is 300 seconds."
         },
         {
-          "action": "Return Home and allow up to five minutes for numeric PM2.5 and CO2 readings. Record the dashboard’s latest measurement timestamp, then refresh every 30 seconds for up to three minutes.",
+          "action": "Return Home and allow up to five minutes for numeric PM2.5 and CO2 readings. Record the dashboard’s latest measurement timestamp, then refresh every 30 seconds for up to six minutes.",
           "expected_result": "Home continues displaying measurements. The dashboard shows PM2.5 and CO2 readings with a timestamp newer than the baseline.",
           "evidence": [
             "Save the dashboard’s before/after timestamps."
@@ -2938,7 +2939,7 @@
           "expected_result": "Wi-Fi is Off, tracking is stopped and no Bluetooth client is connected."
         },
         {
-          "action": "Record Settings > Operations > Idle int. (Idle Interval), then set it to 5 minutes. Return Home.",
+          "action": "Record Settings > Operations > Idle Interval, then set it to 5 minutes. Return Home.",
           "expected_result": "Idle Interval is set to five minutes."
         },
         {
@@ -2978,7 +2979,7 @@
           "expected_result": "Wi-Fi is Off, tracking is stopped and no Bluetooth client is connected."
         },
         {
-          "action": "Disconnect USB. Record Settings > Operations > Idle int. and Settings > Operations > Auto Lock. Set the interval to 5 minutes and Auto Lock to Off. Return Home and allow up to six minutes for numeric PM2.5 and CO2 readings. Save a Home photo.",
+          "action": "Disconnect USB. Record Settings > Operations > Idle Interval and Settings > Operations > Auto Lock. Set the interval to 5 minutes and Auto Lock to Off. Return Home and allow up to six minutes for numeric PM2.5 and CO2 readings. Save a Home photo.",
           "expected_result": "Home shows readings to compare after waking."
         },
         {
@@ -3221,7 +3222,6 @@
         "V2"
       ],
       "setup": [
-        "Tracking is idle.",
         "Go has saved credentials for the test Wi-Fi network.",
         "The test network has internet access.",
         "The test computer is connected to that network.",
@@ -3229,7 +3229,8 @@
         "Access to the registered Go in AirGradient Dashboard.",
         "The installed Go firmware version is available for assignment in the dashboard.",
         "An approved newer Go firmware version supporting the tested board revision is available for assignment in the dashboard.",
-        "A USB power source."
+        "A USB power source.",
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
@@ -3241,34 +3242,40 @@
           "expected_result": "Home shows connected Wi-Fi and a charging bolt or external-power plug icon."
         },
         {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record configurationControl, cloudConnection and idleInterval.",
-          "expected_result": "All three original values are recorded."
+          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record configurationControl and cloudConnection.",
+          "expected_result": "Both original values are recorded."
         },
         {
           "action": "At the same URL, send PUT with No Auth, Content-Type: application/json and raw JSON body {\"configurationControl\":\"local\"}. Poll GET config every two seconds for up to 10 seconds to confirm the setting has changed.",
           "expected_result": "configurationControl becomes local."
         },
         {
-          "action": "Send PUT at the same URL with the same headers and raw JSON body {\"cloudConnection\":true,\"idleInterval\":10}. Poll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
-          "expected_result": "Cloud connection is enabled, the interval is 10 seconds and configuration control remains local."
+          "action": "Send PUT at the same URL with the same headers and raw JSON body {\"cloudConnection\":true}. Poll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
+          "expected_result": "Cloud connection is enabled and configuration control remains local."
         },
         {
           "action": "Set Settings > Wi-Fi > Wi-Fi to Off. Assign the approved newer version to Go in the dashboard, then select Settings > Wi-Fi > Wi-Fi > On, disconnect BLE clients and manually lock Home. Observe the update and restart, allowing up to 65 minutes.",
           "expected_result": "Updating firmware appears, followed by Restarting and Home. No Update failed message or repeated restart occurs."
         },
         {
-          "action": "Check the installed firmware version in About Device. Then check Temperature Unit under Settings > Display & Touch. Return Home, allow up to five minutes for numeric PM2.5 and CO2 readings, then observe for another 40 seconds. Manually lock Home after checking the menus so local access resumes for cleanup.",
-          "expected_result": "The installed version matches the target. The recorded temperature unit remains selected. At least three measurement updates complete.",
+          "action": "Check the installed firmware version in About Device, then Temperature Unit under Settings > Display & Touch. Return Home with tracking stopped and allow up to five minutes for numeric PM2.5 and CO2 readings.",
+          "expected_result": "The installed version matches the target. The recorded temperature unit remains selected. Home shows numeric PM2.5 and CO2 readings after restart.",
           "evidence": [
             "Save the installed version and a Home photo; capture any stalled or failed update."
           ]
+        },
+        {
+          "action": "Record Tracking Interval and GPS under Settings > Operations. Set Tracking Interval to 10 seconds and GPS to Always Off. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Observe for one minute after starting tracking.",
+          "expected_result": "At least three measurement updates complete with numeric PM2.5 and CO2 readings, without another restart."
         }
       ],
       "cleanup": [
+        "Stop tracking if active. Restore Tracking Interval and GPS if changed during the post-update check, including after interruption.",
         "After the update finishes or fails, keep the installed version assigned during restoration. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access before API restoration.",
-        "Restore the recorded Idle Interval, then cloud connection, then configuration control using PUT config. Poll GET config every two seconds for up to 10 seconds to confirm each restoration.",
+        "Restore the recorded cloud connection, then configuration control using PUT config. Poll GET config every two seconds for up to 10 seconds to confirm each restoration.",
         "After API cleanup, restore the recorded Home Assistant setting under Settings > Wi-Fi, including after interruption; record any restoration failure.",
-        "Set Settings > Wi-Fi > Wi-Fi to Off, restore the original dashboard assignment, then restore the recorded Wi-Fi preference and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware."
+        "Set Settings > Wi-Fi > Wi-Fi to Off, restore the original dashboard assignment, then restore the recorded Wi-Fi preference and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware.",
+        "Leave generated routes in place."
       ],
       "references": [
         "products/go/docs/ota_service.md",
@@ -3288,7 +3295,6 @@
         "V2"
       ],
       "setup": [
-        "Tracking is idle.",
         "Go has saved credentials for the test Wi-Fi network.",
         "The test network has internet access.",
         "The test computer is connected to that network.",
@@ -3296,7 +3302,8 @@
         "Access to the registered Go in AirGradient Dashboard.",
         "The installed Go firmware version is available for assignment in the dashboard.",
         "An approved older Go firmware version supporting the tested board revision, Idle/Tracking intervals and the local API used by this procedure is available for assignment in the dashboard.",
-        "A USB power source."
+        "A USB power source.",
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
@@ -3308,34 +3315,40 @@
           "expected_result": "Home shows connected Wi-Fi and a charging bolt or external-power plug icon."
         },
         {
-          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record configurationControl, cloudConnection and idleInterval.",
-          "expected_result": "All three original values are recorded."
+          "action": "Replace <serial> with the recorded serial. Send GET http://airgradient_<serial>.local/api/v1/config with No Auth and no body. Record configurationControl and cloudConnection.",
+          "expected_result": "Both original values are recorded."
         },
         {
           "action": "At the same URL, send PUT with No Auth, Content-Type: application/json and raw JSON body {\"configurationControl\":\"local\"}. Poll GET config every two seconds for up to 10 seconds to confirm the setting has changed.",
           "expected_result": "configurationControl becomes local."
         },
         {
-          "action": "Send PUT at the same URL with the same headers and raw JSON body {\"cloudConnection\":true,\"idleInterval\":10}. Poll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
-          "expected_result": "Cloud connection is enabled, the interval is 10 seconds and configuration control remains local."
+          "action": "Send PUT at the same URL with the same headers and raw JSON body {\"cloudConnection\":true}. Poll GET config every two seconds for up to 10 seconds to confirm the settings have changed.",
+          "expected_result": "Cloud connection is enabled and configuration control remains local."
         },
         {
           "action": "Set Settings > Wi-Fi > Wi-Fi to Off. Assign the approved older version to Go in the dashboard, then select Settings > Wi-Fi > Wi-Fi > On, disconnect BLE clients and manually lock Home. Observe the update and restart, allowing up to 65 minutes.",
           "expected_result": "Updating firmware appears, followed by Restarting and Home. No Update failed message or repeated restart occurs."
         },
         {
-          "action": "Check the installed firmware version in About Device. Then check Temperature Unit under Settings > Display & Touch. Return Home, allow up to five minutes for numeric PM2.5 and CO2 readings, then observe for another 40 seconds. Manually lock Home after checking the menus so local access resumes for cleanup.",
-          "expected_result": "About Device reports the selected older version. The recorded temperature unit remains selected. At least three measurement updates complete.",
+          "action": "Check the installed firmware version in About Device, then Temperature Unit under Settings > Display & Touch. Return Home with tracking stopped and allow up to five minutes for numeric PM2.5 and CO2 readings.",
+          "expected_result": "About Device reports the selected older version. The recorded temperature unit remains selected. Home shows numeric PM2.5 and CO2 readings after restart.",
           "evidence": [
             "Save the installed version and a Home photo; capture any stalled or failed update."
           ]
+        },
+        {
+          "action": "Record Tracking Interval and GPS under Settings > Operations. Set Tracking Interval to 10 seconds and GPS to Always Off. Select Main Menu > Start Tracking, then Off in the duration picker. Return Home. Observe for one minute after starting tracking.",
+          "expected_result": "At least three measurement updates complete with numeric PM2.5 and CO2 readings, without another restart."
         }
       ],
       "cleanup": [
+        "Stop tracking if active. Restore Tracking Interval and GPS if changed during the post-update check, including after interruption.",
         "After the update finishes or fails, keep the installed version assigned during restoration. Disconnect BLE clients and manually lock Home; allow 30 seconds for local access before API restoration.",
-        "Restore the recorded Idle Interval, then cloud connection, then configuration control using PUT config. Poll GET config every two seconds for up to 10 seconds to confirm each restoration.",
+        "Restore the recorded cloud connection, then configuration control using PUT config. Poll GET config every two seconds for up to 10 seconds to confirm each restoration.",
         "After API cleanup, restore the recorded Home Assistant setting under Settings > Wi-Fi, including after interruption; record any restoration failure.",
-        "Set Settings > Wi-Fi > Wi-Fi to Off, restore the original dashboard assignment, then restore the recorded Wi-Fi preference and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware."
+        "Set Settings > Wi-Fi > Wi-Fi to Off, restore the original dashboard assignment, then restore the recorded Wi-Fi preference and disconnect USB. Record the installed version and any failure. Restoring the assignment does not restore the previous firmware.",
+        "Leave generated routes in place."
       ],
       "references": [
         "products/go/docs/ota_service.md",
