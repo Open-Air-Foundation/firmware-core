@@ -43,7 +43,7 @@ public:
   /// Full acquisition setup: open UART, optionally switch baud, then configure.
   ///
   /// Supports MODULE_DEFAULT_BAUD and MODULE_ACTIVE_BAUD only. Defaults to
-  /// 9600; callers explicitly select 115200 for tracking or Always On.
+  /// 9600; callers explicitly select 115200 for tracking or diagnostics.
   /// If @p baud_rate is MODULE_ACTIVE_BAUD the driver first opens
   /// the UART at 9600 bps, sends the TAU1113 binary command to switch the
   /// module to 115200 bps, tears down the link and re-opens at the target

@@ -26,10 +26,11 @@ service documentation for implementation details.
 11. [Firmware Update (OTA)](#11-firmware-update-ota)
 12. [MTU Considerations](#12-mtu-considerations)
 13. [Error Reference](#13-error-reference)
-14. [Appendix: RoutePointWire Binary Format](#appendix-routepointwire-binary-format)
-15. [Appendix: Measurement Record Binary Format](#appendix-measurement-record-binary-format)
-16. [Appendix: CBOR Quick Reference](#appendix-cbor-quick-reference)
-17. [Appendix: Invalid Sentinel Values](#appendix-invalid-sentinel-values)
+14. [Legacy and Removed API](#14-legacy-and-removed-api)
+15. [Appendix: RoutePointWire Binary Format](#appendix-routepointwire-binary-format)
+16. [Appendix: Measurement Record Binary Format](#appendix-measurement-record-binary-format)
+17. [Appendix: CBOR Quick Reference](#appendix-cbor-quick-reference)
+18. [Appendix: Invalid Sentinel Values](#appendix-invalid-sentinel-values)
 
 ---
 
@@ -289,7 +290,7 @@ for the specific characteristic before decoding.
     Measurement-log UTC uses signed 64-bit values in its binary records.
   - Float32 (`float`): Temperature, humidity, PM, pressure, altitude.
   - Float64 (`double`): GPS latitude and longitude (for precision).
-  - Boolean: Config toggles, legacy `tracking` active-session flag.
+  - Boolean: Config toggles, `tracking` active-session flag.
   - Text string: Enum values (charging state, GPS mode, etc.).
 
 ### Payload Sizes and Transport
@@ -485,7 +486,7 @@ notification), treat the disconnect itself as the signal.
 
 | `"disc"` value | Meaning |
 |---|---|
-| `"overheat"` | Safety shutdown — battery temperature outside the discharge range, hot or cold. This legacy value is shared by both temperature shutdown reasons |
+| `"overheat"` | Safety shutdown — battery temperature outside the discharge range, hot or cold |
 | `"low_batt"` | Safety shutdown — battery over-discharge (critically low) |
 | `"user"` | User-initiated shutdown (long-press power) |
 
@@ -543,18 +544,15 @@ via Read. The `disc` key is never part of the Read snapshot.
 | `"bat_pct"` | uint | Yes (charging delta) | Battery percentage, 0–100; unavailable becomes 0 |
 | `"bat_v"` | float32 | Yes (charging delta) | Battery voltage in volts; unavailable becomes 0 |
 | `"charging"` | text | Yes (charging delta) | Charging state (see table below) |
-| `"tracking"` | bool | Yes (tracking delta) | Compatibility flag: `true` while Recording or Paused |
+| `"tracking"` | bool | Yes (tracking delta) | Active-session flag: `true` while Recording or Paused |
 | `"session"` | uint | Yes (tracking delta) | Current session ID, retained while Paused; 0 when Idle |
 | `"trk"` | uint | Yes (tracking delta) | Tracking state: `0` = Idle, `1` = Recording, `2` = Paused |
 | `"stop"` | uint | Yes (tracking delta) | Stop reason: `0` = none (boot/successful Start), `1` = user (normal Stop), `2` = duration expired; retained across BLE reconnects, not reboots |
 | `"flash_kb"` | uint | No (Read-only) | Total flash storage capacity in KB |
 | `"used_kb"` | uint | No (Read-only) | Used flash storage in KB |
 
-Use `trk` for the full tracking state. `tracking` remains in the current
-Read and notification payloads for compatibility; it is `true` for both
-Recording and Paused and `false` for Idle. Clients should tolerate unknown map
-keys. When supporting older firmware without `trk`, use `tracking` as a fallback;
-that firmware cannot report Paused.
+Use `trk` for the full tracking state and tolerate unknown map keys. See
+[Legacy Status Payloads](#legacy-status-payloads) for older-firmware handling.
 
 Pause stops new sensor/GPS route-point writes, retains the session ID, and
 flushes/closes its file. Live readings, charts, GPS, and BLE Measures continue.
@@ -662,8 +660,8 @@ Schema version 1 uses `[algorithm, scale, intercept]` for temperature and
 humidity, and `[algorithm, scale, intercept, flags]` for PM2.5. All coefficients
 are finite float32 values. Algorithm enums are `0 = none`, `1 = custom` for
 temperature/humidity, and `0 = none`, `2 = custom_via_pm25_raw`
-for PM2.5. PM2.5 flag bit 0 is reserved for compatibility. Go always emits it
-clear and ignores it on `custom_via_pm25_raw` writes.
+for PM2.5. Send PM2.5 flags as `0`; see
+[Accepted but Ignored Inputs](#accepted-but-ignored-inputs) for the legacy bit.
 Canonical `none` uses scale `1.0`, intercept `0.0`, and clear flags. The current
 decoder accepts other finite coefficients for `none`; correction math ignores
 them and persisted loading canonicalizes them.
@@ -692,20 +690,6 @@ A changed value produces `{"type":"config","log_m":true}`. Use
 |---|---|
 | `"off"` | GPS always off |
 | `"tracking"` | GPS on while a session is Recording or Paused |
-| `"always"` | GPS stays active regardless of tracking state, including during Go's sleep cycles |
-
-#### Compatibility With Earlier Clients
-
-Operating modes are no longer selectable. `op_mode` and `meas_int` are absent
-from Config reads and notifications. A `set` containing either key returns:
-
-```json
-{"type":"cmd_result","cmd":"set","ok":false,"err":"unknown_config_key"}
-```
-
-The entire write is rejected without changing settings. Use `idle_int` and
-`tracking_int` for intervals. There is no direct replacement for `op_mode`:
-Wi-Fi preference and tracking commands are independent.
 
 #### Example
 
@@ -750,8 +734,8 @@ ATT PDU regardless of how many config fields exist. A write carrying more than
 one recognized config key (or the same key twice) is rejected before any value
 is applied. To change several settings, send one `set` per field.
 
-Deprecated keys (`"pm_int"`, `"other_int"`, `"disp_int"`) are accepted and
-silently ignored for backward compatibility. They do not modify any setting.
+For older config keys, values, and commands, see
+[Legacy and Removed API](#14-legacy-and-removed-api).
 
 #### Config Key Types for Writes
 
@@ -765,7 +749,7 @@ silently ignored for backward compatibility. They do not modify any setting.
 | `"alt_ft"` | bool | Altitude display unit: `true` = feet |
 | `"pm_aqi"` | bool | |
 | `"pchart"` | uint | 0–8, using the Read payload metric IDs |
-| `"gps_mode"` | text | `"off"`, `"tracking"`, or `"always"` |
+| `"gps_mode"` | text | `"off"` or `"tracking"` |
 | `"auto_lock"` | uint | 0 (disabled), 10, 30, or 60 seconds |
 | `"bledi"` | text | `"aqi"` or `"co2"` |
 | `"bled"` | uint | 0–3 (back LED brightness) |
@@ -2000,6 +1984,64 @@ errors and [Config Response](#response) for validation and persistence behavior.
   download from `start` after reconnecting.
 - The device is a single-connection peripheral. Only one phone can connect
   at a time.
+
+---
+
+## 14. Legacy and Removed API
+
+Use this section when updating an older client or supporting older firmware.
+The tables distinguish rejected requests, ignored inputs, and legacy Status
+payloads. New clients should use the supported Config fields and commands in
+[Config Characteristic](#7-config-characteristic).
+
+### Rejected Requests
+
+Removed config keys are absent from Config reads and notifications. A rejected
+`set` applies no settings, including other fields supplied in the same request,
+and emits no Config delta. Errors arrive as `cmd_result` notifications; normal
+[validation precedence](#response) still applies.
+
+| Field, Value, or Command | Current Behavior | Client Action |
+|---|---|---|
+| Config `meas_int`, `normal_int` | Rejected with `unknown_config_key` | Use `idle_int` for Idle cadence and `tracking_int` for Recording/Paused cadence |
+| Config `op_mode` | Rejected with `unknown_config_key` | Set `wifi` and use tracking commands independently; there is no single replacement mode |
+| Commands `portable`, `stationary`, `offline`, `set_mode` | Rejected with `unknown_command` | Use the Wi-Fi preference and tracking commands |
+| Config `dev_name` | Rejected with `unknown_config_key` | No rename setting; use the serial-derived [advertised name](#advertised-name) |
+| Config `gps_mode: "always"` | Rejected with `invalid_config_value` | Select `"tracking"` or `"off"` |
+| PM2.5 correction algorithm ID `1` (EPA 2021) | Unsupported; rejected with `invalid_config_value` | Use `0` (none) or `2` (custom linear correction); neither reproduces EPA 2021 |
+
+For example, `{"op":"set","meas_int":30}` returns:
+
+```json
+{"type":"cmd_result","cmd":"set","ok":false,"err":"unknown_config_key"}
+```
+
+An unknown command returns `cmd:"unknown"` with `err:"unknown_command"`; the
+response does not echo the supplied command name.
+
+### Accepted but Ignored Inputs
+
+These inputs remain accepted for compatibility but do not enable their former
+behavior. Other fields in the request still follow normal validation.
+
+| Input | Current Behavior | Client Action |
+|---|---|---|
+| Config `pm_int`, `other_int`, `disp_int` | Ignored; absent from reads and notifications; do not count toward the single-config-field limit | Remove them; use `idle_int` and `tracking_int` for measurement cadence |
+| PM2.5 schema-v1 flag bit 0 (EPA option) | Ignored on `custom_via_pm25_raw` writes; emitted clear in reads and notifications | Send flags as `0`; do not infer EPA correction from a successful write |
+
+A write containing only ignored interval keys leaves settings unchanged and
+produces no Config delta.
+
+### Legacy Status Payloads
+
+| Field or Value | Current Behavior | Client Handling |
+|---|---|---|
+| Status `tracking` | Still emitted alongside `trk`; `true` for Recording or Paused, `false` for Idle | Prefer `trk`. Fall back to `tracking` on older firmware without `trk`; that firmware cannot report Paused |
+| Status `disc: "overheat"` | Still emitted for both hot and cold battery safety shutdowns | Treat it as a temperature safety shutdown, not exclusively overheating |
+| Status `disc: "op_stationary"`, `"op_offline"` | Not emitted by the current application | Older clients may recognize these as expected disconnects; current Wi-Fi and tracking changes do not use them |
+
+See [Status Characteristic](#6-status-characteristic) for current payloads and
+notification handling.
 
 ---
 

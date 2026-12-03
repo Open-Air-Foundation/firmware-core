@@ -1227,16 +1227,15 @@ after `stop()` to ensure the worker task is no longer using the SPI bus.
 | GpsMode | Result |
 |---|---|
 | `AlwaysOff` | `false` |
-| `AlwaysOn` | `true` |
 | `OnWhenTracking` | `tracking_session_active(_tracking_state)` — Recording or Paused |
 
 This method gates cached GPS updates and the start/stop decisions for the
 receiver. Pause and Resume leave the receiver and cached fix intact. Inactive
 GPS maintains timed sleep after onboarding. Before onboarding and during
-manufacturing, inactive GPS leaves the worker stopped and UART closed; Always On
-and explicit GPS tests can start it. Completing onboarding restores the normal
-sleep policy. An existing
-receiver sleep deadline remains in force. See [GPS Service](gps_service.md#sleep-policy).
+manufacturing, inactive GPS leaves the worker stopped and UART closed. Tracking
+with On When Tracking selected and explicit GPS tests can start acquisition.
+Completing onboarding restores the normal sleep policy. An existing receiver
+sleep deadline remains in force. See [GPS Service](gps_service.md#sleep-policy).
 
 ## Sensor Scheduling
 

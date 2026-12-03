@@ -209,9 +209,8 @@ and other active work; see [sleep entry](orchestrator.md#sleep-cycle).
 
 ## GPS Sleep and System Reset
 
-Receiver power is independent of MCU sleep. Inactive GPS sleeps for the active
-measurement interval; Always On keeps it running across deep sleep. Explicit
-Tracking start can request `PowerService::request_system_power_reset()` if more
+Receiver power is independent of MCU sleep. After onboarding, inactive GPS
+sleeps for the active measurement interval. Explicit Tracking start can request `PowerService::request_system_power_reset()` if more
 than one minute of receiver sleep remains. The one-shot start intent produces a
 silent boot and a new tracking session. See the authoritative
 [GPS policy](gps_service.md#sleep-policy) and

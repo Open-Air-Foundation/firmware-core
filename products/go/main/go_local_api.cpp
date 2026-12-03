@@ -38,7 +38,6 @@ constexpr const char *CONFIG_CONTROL_LOCAL = "local";
 constexpr const char *CONFIG_CONTROL_BOTH = "both";
 constexpr const char *GPS_MODE_OFF = "off";
 constexpr const char *GPS_MODE_TRACKING = "tracking";
-constexpr const char *GPS_MODE_ALWAYS = "always";
 constexpr const char *BACK_LED_INDICATOR_AQI = "aqi";
 constexpr const char *BACK_LED_INDICATOR_CO2 = "co2";
 constexpr int LOCAL_SERVER_CO2_ABC_DAYS_DISABLED = 0;
@@ -488,9 +487,6 @@ LocalServerConfig GoLocalApiService::map_config(const ActiveConfigSnapshot &acti
   case GpsMode::OnWhenTracking:
     config.gps_mode = GPS_MODE_TRACKING;
     break;
-  case GpsMode::AlwaysOn:
-    config.gps_mode = GPS_MODE_ALWAYS;
-    break;
   }
 
   Corrections corrections{};
@@ -643,8 +639,6 @@ ConfigSubmitResult GoLocalApiService::translate_config(const LocalServerConfig &
       update.gps_mode = GpsMode::AlwaysOff;
     } else if (*partial.gps_mode == GPS_MODE_TRACKING) {
       update.gps_mode = GpsMode::OnWhenTracking;
-    } else if (*partial.gps_mode == GPS_MODE_ALWAYS) {
-      update.gps_mode = GpsMode::AlwaysOn;
     } else {
       return {ConfigSubmitStatus::InvalidValue, ConfigFieldId::GpsMode};
     }

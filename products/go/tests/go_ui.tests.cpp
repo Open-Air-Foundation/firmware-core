@@ -273,7 +273,7 @@ TEST_CASE("UIManager: group choice returns and exit gestures", "[UIManager][nav]
   };
   const ChoiceCase choices[] = {
       {"Operations", "Tracking int.", "10s", Screen::Operations},
-      {"Operations", "GPS:", "Always On", Screen::Operations},
+      {"Operations", "GPS:", "Always Off", Screen::Operations},
       {"Operations", "Buzzer:", "On", Screen::Operations},
       {"Operations", "Log Measurement", "On", Screen::Operations},
       {"Display & Touch", "PM Display:", "USAQI", Screen::DisplayTouch},
@@ -1564,7 +1564,7 @@ TEST_CASE("UIManager: sync_settings from GoSettings", "[UIManager][sync]") {
     s.use_feet = true;
     s.pm_use_usaqi = true;
     s.tracking_interval_seconds = 60;
-    s.gps_mode = GpsMode::AlwaysOn;
+    s.gps_mode = GpsMode::OnWhenTracking;
     s.wifi_enabled = true;
     s.auto_lock_seconds = 30;
 
@@ -1637,9 +1637,9 @@ TEST_CASE("UIManager: sync_settings from GoSettings", "[UIManager][sync]") {
     ui.sync_settings(s);
     // Internal state is _setting_gps_mode = 0. Verified indirectly.
 
-    s.gps_mode = GpsMode::AlwaysOn;
+    s.gps_mode = GpsMode::OnWhenTracking;
     ui.sync_settings(s);
-    // Internal state is _setting_gps_mode = 2.
+    // Internal state is _setting_gps_mode = 1.
   }
 }
 
@@ -3189,5 +3189,25 @@ TEST_CASE("UIManager: duration choices return minutes and expiry leaves the pick
       CHECK(double_press(ui).action == UIAction::None);
       CHECK(ui.current_screen() == Screen::Home);
     }
+  }
+}
+
+TEST_CASE("UIManager: GPS choices contain only Off and On When Tracking", "[UIManager][gps]") {
+  for (const auto initial : {GpsMode::AlwaysOff, GpsMode::OnWhenTracking}) {
+    UIManager ui(DEFAULT_UI_CONFIG);
+    GoSettings settings{};
+    settings.gps_mode = initial;
+    ui.sync_settings(settings);
+    go_to_group(ui, "Operations");
+    open_row(ui, "GPS:");
+    check_rows(ui, {"Exit", "Back", "Always Off", "On When Tracking"});
+    auto values = ui.build_values(make_default_ctx());
+    CHECK(std::string(values.list.rows[values.list.selected_row].text) ==
+          (initial == GpsMode::AlwaysOff ? "Always Off" : "On When Tracking"));
+    const auto next = initial == GpsMode::AlwaysOff ? GpsMode::OnWhenTracking : GpsMode::AlwaysOff;
+    CHECK(open_row(ui, next == GpsMode::AlwaysOff ? "Always Off" : "On When Tracking").action ==
+          UIAction::SettingsChanged);
+    ui.apply_to_settings(settings);
+    CHECK(settings.gps_mode == next);
   }
 }

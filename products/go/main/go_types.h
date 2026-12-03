@@ -67,9 +67,8 @@ enum class WakeCause : uint8_t {
 };
 
 enum class GpsMode : uint8_t {
-  AlwaysOff,
-  OnWhenTracking,
-  AlwaysOn,
+  AlwaysOff = 0,
+  OnWhenTracking = 1,
 };
 
 enum class InputSource : uint8_t {

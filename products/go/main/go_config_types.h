@@ -79,7 +79,7 @@ inline bool is_idle_interval_seconds_valid(int value) {
 
 inline bool is_gps_mode_valid(int value) {
   return value >= static_cast<int>(GpsMode::AlwaysOff) &&
-         value <= static_cast<int>(GpsMode::AlwaysOn);
+         value <= static_cast<int>(GpsMode::OnWhenTracking);
 }
 
 inline bool is_led_brightness_valid(int value) {

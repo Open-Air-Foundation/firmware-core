@@ -166,8 +166,8 @@ scheduled measurement.
 
 GPS Test is available independently of the Wi-Fi preference. Before onboarding,
 GPS sleep is suppressed so a fresh receiver can be tested without restarting or
-selecting Always On. Acquisition still waits for any pre-existing receiver sleep
-deadline; see [GPS Service](gps_service.md#sleep-policy).
+changing the saved GPS setting. Acquisition still waits for any pre-existing
+receiver sleep deadline; see [GPS Service](gps_service.md#sleep-policy).
 
 `start_gps_test()` starts a TTFF timer from screen entry, ungates the receiver
 if settings leave GPS inactive, and speeds posting to 1 Hz. Refresh is
@@ -241,9 +241,10 @@ See [`fg_learning.md`](fg_learning.md) for the runner.
   only.
 - **AQ warm-up.** SGP41 (TVOC/NOx) and CO2 may read invalid until conditioned,
   so a still-warming unit can report those roles as FAIL in the summary.
-- **GPS already active.** In `AlwaysOn` mode the receiver is left running on exit.
-  TTFF is entry-relative and latches on the next valid fix event; an already
-  fixed receiver does not guarantee an immediate zero value.
+- **GPS already active.** With On When Tracking selected and a session Recording
+  or Paused, the receiver is left running on exit. TTFF is entry-relative and
+  latches on the next valid fix event; an already fixed receiver does not
+  guarantee an immediate zero value.
 - **Mid-flow exit.** Any exit gesture that bypasses a flow's on-screen control
   (double-press Back, long-press Home) still restores hardware: the orchestrator
   detects the screen transition and runs the matching `finish_*`.

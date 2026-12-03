@@ -294,7 +294,7 @@ tasks, no input handling. Returns a `FastPathResult` for testability.
 |---|---|
 | Initialize | Initialize core, battery devices, and sensors; release GPIO holds and enable PM. BMS gets two attempts before continuing degraded. |
 | Wi-Fi scan | If enabled with saved credentials, start an asynchronous recovery scan before GPS and warmup. See [scan timing](power_management.md#fast-path-timer-wake). |
-| GPS | If inactive, probe at 9600 baud and request Idle-interval sleep. Active Always On GPS remains running. This overlaps PM warmup. |
+| GPS | After onboarding, preserve an unexpired receiver sleep deadline or probe at 9600 baud and request Idle-interval sleep. This overlaps PM warmup. See [GPS sleep policy](gps_service.md#sleep-policy). |
 | Gas | Start SGP41 conditioning, use timer-only light sleep, discard the first raw sample, wait 500 ms, retain the second, then turn the heater off. |
 | Measure | Wait out any remaining cold PM warmup, then read PM and other sensors once. No PM discard reads run during fast-path warmup. |
 | Store and display | Sleep PM early if a long sleep is expected; cache measurements, poll battery, append/close the measurement log when enabled, and paint the dashboard. No route points are written. |

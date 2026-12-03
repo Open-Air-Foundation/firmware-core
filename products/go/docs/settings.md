@@ -61,7 +61,7 @@ See [`go_settings.h`](../main/go_settings.h) for full signatures.
 
 | Field | NVS Key | Type | Default | Valid Range | Notes |
 |---|---|---|---|---|---|
-| `gps_mode` | `"gpm"` | `int` (stored) / `GpsMode` (in struct) | `OnWhenTracking` (1) | 0 .. 2 | GPS operating mode: AlwaysOff / OnWhenTracking / AlwaysOn |
+| `gps_mode` | `"gpm"` | `int` (stored) / `GpsMode` (in struct) | `OnWhenTracking` (1) | 0 .. 1 | GPS operating mode: AlwaysOff / OnWhenTracking |
 | `wifi_enabled` | `"wifi"` | `bool` | `false` | — | Saved Wi-Fi preference; separate from connection state |
 | `auto_lock_seconds` | `"als"` | `int` | `10` | 0, 10, 30, 60 | Runtime auto-lock timeout; `0` = disabled |
 | `disable_cloud` | `"dc"` | `bool` | `false` | — | Outbound cloud transport kill switch. Suppresses POST, FETCH, and Wi-Fi OTA checks; does not disable the local API. |
@@ -86,6 +86,13 @@ Touch LED intensity defaults to Off. On V2, its UI control is hidden, BLE and
 local-server writes are rejected, and cloud updates ignore the field. The NVS
 key and read fields remain for compatibility; valid values saved by older
 firmware are still loaded, with no automatic reset to Off.
+
+### GPS Mode
+
+Missing or invalid `gps_mode` values load as On When Tracking without rewriting
+NVS. A later successful save persists the effective value. See
+[GPS Service](gps_service.md#sleep-policy) for acquisition, diagnostics, and sleep
+behavior.
 
 ### Measurement Interval Presentation
 

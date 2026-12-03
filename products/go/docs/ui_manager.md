@@ -381,7 +381,7 @@ place while a choice is open.
 | Idle Interval | Idle cadence | 5m, 15m, 1h. A non-fixed saved value prepends `Custom (<seconds>s)` |
 | Tracking Interval | Recording and Paused cadence | 3s, 10s, 30s, 60s, 5m, 15m, 1h. A non-fixed saved value prepends `Custom (<seconds>s)` |
 | Log Measurement | `Log Measurement Off / On` under Operations | Off, On; default Off |
-| GPS Mode | `GPS: ...` (summary uses `When tracking`) | Always Off, On When Tracking, Always On |
+| GPS Mode | `GPS: ...` (summary uses `When tracking`) | Always Off, On When Tracking |
 | Wi-Fi | `Wi-Fi: Off / On` under Settings → Wi-Fi | Off, On |
 | Auto Lock | `Auto Lock: Off / 10s / 30s / 60s` | Off, 10 Seconds, 30 Seconds, 60 Seconds |
 | Back LED Indicator | `LED Indicator: AQI / CO2` | AQI, CO2 |

@@ -69,14 +69,13 @@ session exists. There is no separate maximum GPS sleep duration.
 |---|---|
 | Always Off | Maintain timed sleep |
 | On When Tracking | Acquire during Recording and Paused; otherwise maintain timed sleep |
-| Always On | Keep the receiver running, including across MCU deep sleep |
 
 Before onboarding finishes, inactive GPS leaves the worker stopped and sends no
 sleep commands, including on timer wakes and charging-only boot. GPS Test starts
 acquisition on demand and stops the worker on exit; it does not change the saved
 GPS setting. Completing onboarding resumes the selected GPS policy, after any
-open GPS Test exits. This keeps a fresh receiver
-available for manufacturing tests without a restart or an Always On override.
+open GPS Test exits. This keeps a fresh receiver available for manufacturing
+tests without a restart or a change to the saved GPS setting.
 
 Stopping the worker closes UART but does not power down the receiver. Inactive
 GPS in manufacturing also releases the worker instead of maintaining repeated sleep.
@@ -86,8 +85,8 @@ Explicit GPS tests can start acquisition and wait for that deadline.
 
 The absolute `uint64_t` wake deadline uses `RTOS::get_retained_time_ms()` and is
 stored in `RtcAppState::gps_wake_deadline_ms`; it is not UTC. Baud is not retained:
-boot infers the expected baud from GPS policy and normal probing permits an
-alternate baud. Timer-wake sleep probing uses only 9600.
+boot starts in Idle and expects 9600 baud; normal probing permits an alternate
+baud. Timer-wake sleep probing uses only 9600.
 
 Interactive callers and timer wakes preserve an unexpired sleep deadline. Once
 it expires, timer wakes probe before issuing another interval sleep command.
@@ -109,9 +108,9 @@ Before onboarding and during manufacturing it releases the worker instead.
 A fresh or sleep-woken receiver is expected at 9600 baud. Normal connection tries the
 expected baud, then the other supported baud, using a MON-VER response to
 identify the module. Sending sleep does not switch the module to 115200.
-Active acquisition switches to 115200 when needed, including Always On without
-tracking. Receiver configuration polls MON-VER, enables ephemeris saving, and
-sets/polls the constellation mask before GNSS start.
+Active acquisition for tracking or GPS Test switches to 115200 when needed.
+Receiver configuration polls MON-VER, enables ephemeris saving, and sets/polls
+the constellation mask before GNSS start.
 
 The worker waits for the scheduled wake with an interruptible notification
 wait, capped at one hour per wait. It then configures acquisition and reads

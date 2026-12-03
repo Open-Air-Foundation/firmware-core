@@ -132,7 +132,7 @@ objects from the same subset. Device behavior fields are:
 | `idleInterval` | Integer 300 .. 3600 | Measurement interval in seconds while Idle; default 300 |
 | `trackingInterval` | Integer 1 .. 3600 | Measurement interval in seconds while Recording or Paused; default 10 |
 | `logMeasurements` | Boolean | Saved raw Idle measurement logging preference; default `false` |
-| `gpsMode` | `off`, `tracking`, `always` | Disable GPS, run it only while tracking, or keep it active |
+| `gpsMode` | `off`, `tracking` | Disable GPS or acquire during Recording and Paused |
 | `backLedIndicator` | `aqi`, `co2` | Select the back LED indicator; default `aqi` |
 | `backLedBrightness` | Integer 0 .. 3 | Set back LED brightness: off, dim, mid, or bright |
 | `touchLedIntensity` | Integer 0 .. 2 | V1 only: set touch LED intensity to off, dim, or bright |

@@ -241,7 +241,7 @@ def validate_config(payload: dict[str, Any]) -> None:
     assert payload["configurationControl"] in {"cloud", "local", "both"}
     _assert_integer(payload["idleInterval"], 300, 3600)
     _assert_integer(payload["trackingInterval"], 1, 3600)
-    assert payload["gpsMode"] in {"off", "tracking", "always"}
+    assert payload["gpsMode"] in {"off", "tracking"}
     assert payload["backLedIndicator"] in {"aqi", "co2"}
     _assert_integer(payload["backLedBrightness"], 0, 3)
     _assert_integer(payload["touchLedIntensity"], 0, 2)

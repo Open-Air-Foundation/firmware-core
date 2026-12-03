@@ -1017,11 +1017,6 @@ TEST_CASE("is_gps_active: GpsMode determines GPS activity", "[Orchestrator][pure
     REQUIRE_FALSE(A::is_gps_active(orch));
   }
 
-  SECTION("AlwaysOn returns true regardless of tracking") {
-    A::settings(orch).gps_mode = GpsMode::AlwaysOn;
-    REQUIRE(A::is_gps_active(orch));
-  }
-
   SECTION("OnWhenTracking returns true when tracking") {
     A::settings(orch).gps_mode = GpsMode::OnWhenTracking;
     // Start tracking to set _tracking_active = true
@@ -3893,31 +3888,6 @@ TEST_CASE("manufacturing: idle GPS releases its worker and explicit tests restar
   CHECK(test_spy::gps_sleeping_start_count == 0);
 }
 
-TEST_CASE("manufacturing: Always On GPS stays active and can restart after idle",
-          "[Orchestrator][manufacturing][gps_sleep]") {
-  TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
-  auto orch = f.make_orchestrator();
-  FORBID_CALL(f.mock_config, commit());
-  orch.init(WakeCause::PowerOn);
-  A::enter_manufacturing_mode(orch);
-  CHECK(test_spy::gps_task_stop_count == 0);
-  CHECK(test_spy::gps_sleeping_start_count == 0);
-
-  auto candidate = A::settings(orch);
-  candidate.gps_mode = GpsMode::AlwaysOff;
-  REQUIRE(A::activate_settings_candidate(orch, candidate, false));
-  CHECK(test_spy::gps_task_stop_count == 1);
-  candidate.gps_mode = GpsMode::AlwaysOn;
-  REQUIRE(A::activate_settings_candidate(orch, candidate, false));
-  CHECK(test_spy::gps_task_start_count == 2);
-
-  A::pause_sensitive_services(orch);
-  A::resume_sensitive_services(orch);
-  CHECK(test_spy::gps_task_start_count == 3);
-  CHECK(test_spy::gps_sleeping_start_count == 0);
-}
-
 TEST_CASE("manufacturing: service resume preserves an explicit GPS test",
           "[Orchestrator][manufacturing][gps_sleep]") {
   TestFixture f;
@@ -4601,8 +4571,9 @@ TEST_CASE("on_sensor_data: does not append route point when not tracking",
 
 TEST_CASE("on_gps_fix: caches data when GPS is active", "[Orchestrator][events]") {
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
 
   GpsData fix{};
   fix.position.latitude = 48.8566;
@@ -4633,8 +4604,9 @@ TEST_CASE("on_gps_fix: ignores data when GPS is inactive", "[Orchestrator][event
 TEST_CASE("on_gps_fix: Home repaints only when fix validity changes",
           "[Orchestrator][events][gps_icons]") {
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
   REQUIRE(A::update_display(orch));
   const auto updates = DisplayService::spy_update_count;
   GpsData fix{};
@@ -4663,8 +4635,9 @@ TEST_CASE("on_gps_fix: busy Home retries fix acquisition and loss",
           "[Orchestrator][events][gps_icons]") {
   const bool had_fix = GENERATE(false, true);
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
   uint32_t now = 100;
   ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
   GpsData fix{};
@@ -4696,8 +4669,9 @@ TEST_CASE("on_gps_fix: validity transitions preserve background screen suppressi
   const auto screen =
       GENERATE(Screen::Settings, Screen::TrackingStatus, Screen::PairingPasskey, Screen::Info);
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
   f.ui_manager.set_screen(screen);
   A::set_setup_session_active(orch, screen == Screen::Info);
   const auto updates = DisplayService::spy_update_count;
@@ -4715,8 +4689,9 @@ TEST_CASE("on_gps_fix: validity transitions preserve background screen suppressi
 
 TEST_CASE("on_gps_fix: NoFix data clears cached fix when GPS is active", "[Orchestrator][events]") {
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
 
   // First, cache a valid fix.
   GpsData valid_fix{};
@@ -6163,11 +6138,12 @@ TEST_CASE("generate_tracking_session_id: returns 0 when all retries collide",
 
 TEST_CASE("build_context: populates sensor data and status flags", "[Orchestrator][display]") {
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   f.settings.use_fahrenheit = true;
   f.settings.use_feet = true;
   f.settings.pm_use_usaqi = true;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
   f.ui_manager.sync_settings(f.settings); // This test skips init().
 
   // Feed sensor data
@@ -6419,7 +6395,7 @@ TEST_CASE("dispatch: cloud applies shared config fields and ignores policy field
   evt.fetch_config.update.disable_cloud = true;
   evt.fetch_config.update.configuration_control = ConfigurationControl::Local;
   evt.fetch_config.update.tracking_interval_seconds = 30;
-  evt.fetch_config.update.gps_mode = GpsMode::AlwaysOn;
+  evt.fetch_config.update.gps_mode = GpsMode::AlwaysOff;
   evt.fetch_config.update.back_led_brightness = LedBrightness::Mid;
   evt.fetch_config.update.touch_led_intensity = TouchLedIntensity::Bright;
   evt.fetch_config.update.buzzer_enabled = true;
@@ -6441,13 +6417,14 @@ TEST_CASE("dispatch: cloud applies shared config fields and ignores policy field
   CHECK_FALSE(A::settings(orch).disable_cloud);
   CHECK(A::settings(orch).configuration_control == ConfigurationControl::Both);
   CHECK(A::settings(orch).tracking_interval_seconds == 30);
-  CHECK(A::settings(orch).gps_mode == GpsMode::AlwaysOn);
+  CHECK(A::settings(orch).gps_mode == GpsMode::AlwaysOff);
   CHECK(A::settings(orch).back_led_brightness == LedBrightness::Mid);
   CHECK(A::settings(orch).touch_led_intensity ==
         (variant == BoardVariant::V1 ? TouchLedIntensity::Bright : TouchLedIntensity::Off));
   CHECK(A::settings(orch).buzzer_enabled);
   CHECK(test_spy::gps_posting_interval_ms == 0);
-  CHECK(test_spy::gps_started);
+  CHECK_FALSE(test_spy::gps_started);
+  CHECK_FALSE(A::is_gps_active(orch));
   REQUIRE(A::corrected_measures(orch).pm_a.pm_25 == 21.0f);
   REQUIRE(A::corrected_measures(orch).temp_hum_a.temperature == 29.0f);
   REQUIRE(A::corrected_measures(orch).temp_hum_a.humidity == 47.0f);
@@ -6753,8 +6730,9 @@ TEST_CASE("dispatch: routes InputPress to on_input", "[Orchestrator][dispatch]")
 
 TEST_CASE("dispatch: routes GpsFixUpdate to on_gps_fix", "[Orchestrator][dispatch]") {
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
 
   Event evt{};
   evt.type = EventType::GpsFixUpdate;
@@ -7502,13 +7480,13 @@ TEST_CASE("GPS Test: entry starts receiver + fast posting, first fix freezes TTF
   CHECK(test_spy::gps_sleeping_started);
 }
 
-TEST_CASE("GPS Test: AlwaysOn leaves the receiver running on entry and exit",
+TEST_CASE("GPS Test: active tracking leaves the receiver running on entry and exit",
           "[Orchestrator][hwtest][gps]") {
   TestFixture f;
   auto orch = f.make_orchestrator();
 
   A::unlock(orch);
-  A::settings(orch).gps_mode = GpsMode::AlwaysOn; // GPS already active
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
   test_spy::reset();
 
   enter_gps_test(f, orch);
@@ -8453,8 +8431,9 @@ TEST_CASE("BMS icons: unchanged charging and source only refresh the BLE snapsho
 TEST_CASE("GPS time acquisition refreshes the clock icon without a position fix",
           "[Orchestrator][status]") {
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
   REQUIRE(A::build_context(orch).datetime_valid);
   GpsData data{};
   const auto updates = DisplayService::spy_update_count;
@@ -8474,8 +8453,9 @@ TEST_CASE("GPS time acquisition refreshes the clock icon without a position fix"
 
 TEST_CASE("Clock status waits for Home when menus suppress GPS updates", "[Orchestrator][status]") {
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
   GpsData data{};
   data.timestamp.valid = true;
   f.ui_manager.set_screen(Screen::Settings);
@@ -8492,8 +8472,9 @@ TEST_CASE("Clock status waits for Home when menus suppress GPS updates", "[Orche
 TEST_CASE("Clock status uses the existing busy-display retry without repeated GPS requests",
           "[Orchestrator][status]") {
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
   uint32_t now = 100;
   ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
   GpsData data{};
@@ -9506,15 +9487,16 @@ TEST_CASE("PM sleep: reschedule powers on and wakes PM when interval decreases b
 // GPS Power Mode Sync — GNSS start/stop transitions
 // ============================================================================
 
-TEST_CASE("apply_settings_change: AlwaysOff to AlwaysOn starts GPS service",
+TEST_CASE("apply_settings_change: AlwaysOff to OnWhenTracking starts GPS service",
           "[Orchestrator][gps_sync]") {
   TestFixture f;
   f.settings.gps_mode = GpsMode::AlwaysOff;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
 
-  // Change to AlwaysOn via UIManager
+  // Change to OnWhenTracking via UIManager
   GoSettings updated = f.settings;
-  updated.gps_mode = GpsMode::AlwaysOn;
+  updated.gps_mode = GpsMode::OnWhenTracking;
   f.ui_manager.sync_settings(updated);
 
   ALLOW_CALL(f.mock_config, set_int(trompeloeil::_, trompeloeil::_)).RETURN(ConfigStoreResult::OK);
@@ -9530,11 +9512,13 @@ TEST_CASE("apply_settings_change: AlwaysOff to AlwaysOn starts GPS service",
   CHECK_FALSE(test_spy::gps_sleeping_started);
 }
 
-TEST_CASE("apply_settings_change: AlwaysOn to AlwaysOff sleeps GPS", "[Orchestrator][gps_sync]") {
+TEST_CASE("apply_settings_change: OnWhenTracking to AlwaysOff sleeps GPS",
+          "[Orchestrator][gps_sync]") {
   TestFixture f;
   f.settings.onboarding_done = true;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
 
   // Change to AlwaysOff via UIManager
   GoSettings updated = f.settings;
@@ -9559,8 +9543,9 @@ TEST_CASE("AlwaysOff clears an existing fix and keeps GPS inactive when tracking
   TestFixture f;
   f.settings.onboarding_done = true;
   f.settings.wifi_enabled = false;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
   A::unlock(orch);
 
   GpsData fix{};
@@ -9587,6 +9572,7 @@ TEST_CASE("AlwaysOff clears an existing fix and keeps GPS inactive when tracking
   CHECK(A::latest_gps(orch).position.latitude == GPS_LATITUDE_INVALID);
   CHECK(A::latest_gps(orch).position.longitude == GPS_LONGITUDE_INVALID);
 
+  A::stop_tracking(orch);
   REQUIRE(A::start_tracking(orch));
   CHECK(test_spy::route_started);
   CHECK(A::tracking_state(orch) == TrackingState::Recording);
@@ -9610,17 +9596,17 @@ TEST_CASE("AlwaysOff clears an existing fix and keeps GPS inactive when tracking
   CHECK(std::string(details.list.rows[8].text) == "Lon: --");
 }
 
-TEST_CASE("OnWhenTracking clears an existing fix and stays inactive while idle",
+TEST_CASE("Stopping tracking clears an existing fix and keeps GPS inactive while idle",
           "[Orchestrator][gps_sync][tracking]") {
   TestFixture f;
   f.settings.onboarding_done = true;
   f.settings.wifi_enabled = false;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
   uint32_t now_ms = 0;
   ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now_ms);
   A::unlock(orch);
-  REQUIRE(A::tracking_state(orch) == TrackingState::Idle);
 
   GpsData fix{};
   fix.position = {47.376, 8.541};
@@ -9634,10 +9620,7 @@ TEST_CASE("OnWhenTracking clears an existing fix and stays inactive while idle",
       .RETURN(ConfigStoreResult::OK);
   ALLOW_CALL(f.mock_config, commit()).RETURN(ConfigStoreResult::OK);
 
-  GoSettings updated = f.settings;
-  updated.gps_mode = GpsMode::OnWhenTracking;
-  f.ui_manager.sync_settings(updated);
-  A::apply_settings_change(orch);
+  A::stop_tracking(orch);
 
   CHECK(test_spy::gps_sleeping_start_count == 1);
   CHECK(test_spy::gps_sleep_interval_ms == 300000u);
@@ -9690,41 +9673,10 @@ TEST_CASE("stop_tracking: OnWhenTracking mode sleeps GPS", "[Orchestrator][gps_s
   CHECK(test_spy::gps_sleeping_started);
 }
 
-TEST_CASE("start_tracking: AlwaysOn mode does not re-start GPS", "[Orchestrator][gps_sync]") {
-  TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
-  auto orch = f.make_orchestrator();
-
-  test_spy::gps_started = false;
-  A::start_tracking(orch);
-
-  // GPS was already active (AlwaysOn) — should not call start() again
-  CHECK_FALSE(test_spy::gps_started);
-}
-
-TEST_CASE("stop_tracking: AlwaysOn mode does not stop GPS", "[Orchestrator][gps_sync]") {
-  TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
-  auto orch = f.make_orchestrator();
-
-  ALLOW_CALL(f.mock_config, get_int(trompeloeil::_, trompeloeil::_))
-      .RETURN(ConfigStoreResult::NOT_FOUND);
-  ALLOW_CALL(f.mock_config, set_int(trompeloeil::_, trompeloeil::_)).RETURN(ConfigStoreResult::OK);
-  ALLOW_CALL(f.mock_config, commit()).RETURN(ConfigStoreResult::OK);
-
-  A::start_tracking(orch);
-  test_spy::gps_sleeping_started = false;
-
-  A::stop_tracking(orch);
-
-  // GPS still active (AlwaysOn) — should not call request_sleep()
-  CHECK_FALSE(test_spy::gps_sleeping_started);
-}
-
 TEST_CASE("prepare_for_sleep: active GPS calls stop (no GNSS stop)",
           "[Orchestrator][gps_sync][sleep]") {
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
 
   ALLOW_CALL(f.mock_config, get_int(trompeloeil::_, trompeloeil::_))
@@ -9735,6 +9687,7 @@ TEST_CASE("prepare_for_sleep: active GPS calls stop (no GNSS stop)",
       .RETURN(ConfigStoreResult::NOT_FOUND);
 
   orch.init(WakeCause::PowerOn);
+  A::set_tracking_state(orch, TrackingState::Recording);
   test_spy::reset();
 
   A::prepare_for_sleep(orch);
@@ -9769,16 +9722,18 @@ TEST_CASE("prepare_for_sleep: inactive GPS calls request_sleep",
   CHECK(test_spy::gps_stopped);
 }
 
-TEST_CASE("BLE config set: AlwaysOff to AlwaysOn starts GPS", "[Orchestrator][gps_sync][ble]") {
+TEST_CASE("BLE config set: AlwaysOff to OnWhenTracking starts GPS",
+          "[Orchestrator][gps_sync][ble]") {
   TestFixture f;
   f.settings.gps_mode = GpsMode::AlwaysOff;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
 
   test_spy::ble_pending_config_len = 1;
   test_spy::ble_config_decode_result.op = BleConfigOp::Set;
   test_spy::ble_decode_updates_settings = true;
   test_spy::ble_decoded_settings = f.settings;
-  test_spy::ble_decoded_settings.gps_mode = GpsMode::AlwaysOn;
+  test_spy::ble_decoded_settings.gps_mode = GpsMode::OnWhenTracking;
 
   ALLOW_CALL(f.mock_config, set_int(trompeloeil::_, trompeloeil::_)).RETURN(ConfigStoreResult::OK);
   ALLOW_CALL(f.mock_config, set_bool(trompeloeil::_, trompeloeil::_)).RETURN(ConfigStoreResult::OK);
@@ -9796,11 +9751,13 @@ TEST_CASE("BLE config set: AlwaysOff to AlwaysOn starts GPS", "[Orchestrator][gp
   CHECK_FALSE(test_spy::gps_sleeping_started);
 }
 
-TEST_CASE("BLE config set: AlwaysOn to AlwaysOff sleeps GPS", "[Orchestrator][gps_sync][ble]") {
+TEST_CASE("BLE config set: OnWhenTracking to AlwaysOff sleeps GPS",
+          "[Orchestrator][gps_sync][ble]") {
   TestFixture f;
   f.settings.onboarding_done = true;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, GENERATE(TrackingState::Recording, TrackingState::Paused));
 
   test_spy::ble_pending_config_len = 1;
   test_spy::ble_config_decode_result.op = BleConfigOp::Set;
@@ -12820,19 +12777,21 @@ TEST_CASE("GPS sleep: tracking waits when receiver wake is within one minute",
   CHECK(test_spy::gps_started);
 }
 
-TEST_CASE("Idle boot clears retained tracking and honors Always On GPS",
+TEST_CASE("Idle boot clears retained tracking and keeps GPS inactive",
           "[Orchestrator][gps_sleep]") {
   TestFixture f;
   f.settings.wifi_enabled = false;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.onboarding_done = true;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   test_spy::state_to_load.tracking_state = TrackingState::Recording;
   test_spy::state_to_load.tracking_session_id = 42000;
   auto orch = f.make_orchestrator();
   orch.init(WakeCause::Button);
   CHECK_FALSE(A::tracking_active(orch));
   CHECK_FALSE(test_spy::route_resumed);
-  CHECK(test_spy::gps_started);
-  CHECK(test_spy::gps_sleep_interval_ms == 0);
+  CHECK_FALSE(test_spy::gps_started);
+  CHECK(test_spy::gps_sleeping_started);
+  CHECK(test_spy::gps_sleep_interval_ms == 300000);
 }
 
 TEST_CASE("GPS stays out of sleep maintenance before and during manufacturing",
@@ -12904,9 +12863,10 @@ TEST_CASE("Completing onboarding resumes GPS sleep policy", "[Orchestrator][gps_
 TEST_CASE("Onboarding GPS reconciliation preserves existing workers",
           "[Orchestrator][gps_onboarding]") {
   TestFixture f;
-  f.settings.gps_mode = GpsMode::AlwaysOn;
+  f.settings.gps_mode = GpsMode::OnWhenTracking;
   auto orch = f.make_orchestrator();
   orch.init(WakeCause::PowerOn);
+  REQUIRE(A::start_tracking(orch));
   REQUIRE(test_spy::gps_task_start_count == 1);
   GoSettings candidate = A::settings(orch);
   candidate.onboarding_done = true;
@@ -12923,29 +12883,18 @@ TEST_CASE("GPS sleep: initialization selects GPS mode without restoring tracking
   TestFixture f;
   f.settings.onboarding_done = true;
   WakeCause cause = WakeCause::Button;
-  bool expected_active = true;
   test_spy::state_to_load.tracking_state = TrackingState::Recording;
   test_spy::state_to_load.tracking_session_id = 42000;
   SECTION("Recording") {}
   SECTION("Paused") { test_spy::state_to_load.tracking_state = TrackingState::Paused; }
-  SECTION("Failed route reopen") {
-    test_spy::resume_route_result = false;
-    expected_active = false;
-  }
-  SECTION("Always Off while tracking") {
-    f.settings.gps_mode = GpsMode::AlwaysOff;
-    expected_active = false;
-  }
-  SECTION("Always On without tracking") {
-    f.settings.gps_mode = GpsMode::AlwaysOn;
-    cause = WakeCause::PowerOn;
-  }
+  SECTION("Failed route reopen") { test_spy::resume_route_result = false; }
+  SECTION("Always Off while tracking") { f.settings.gps_mode = GpsMode::AlwaysOff; }
+  SECTION("Cold boot") { cause = WakeCause::PowerOn; }
   auto orch = f.make_orchestrator();
-  expected_active = f.settings.gps_mode == GpsMode::AlwaysOn;
   orch.init(cause);
   CHECK(test_spy::gps_task_start_count == 1);
-  CHECK(test_spy::gps_start_count == (expected_active ? 1 : 0));
-  CHECK(test_spy::gps_sleeping_start_count == (expected_active ? 0 : 1));
+  CHECK(test_spy::gps_start_count == 0);
+  CHECK(test_spy::gps_sleeping_start_count == 1);
   CHECK_FALSE(test_spy::gps_stopped);
 }
 

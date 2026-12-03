@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "1f3a94a",
+  "rev": "d5e1918",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -532,20 +532,20 @@
         "A nearby indoor location with poor GPS reception where the display and logging connection can remain visible.",
         "A portable computer with access to the AirGradient logging tool.",
         "A USB data cable.",
-        "The saved Idle Interval is not a custom value."
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record GPS, Auto Lock and Idle Interval under Settings > Operations. Select GPS Always On, Auto Lock Off and Idle Interval 1 hour.",
+          "action": "Stop tracking if active. Record GPS and Tracking Interval under Settings > Operations. Select GPS On When Tracking and Tracking Interval 1 hour.",
           "expected_result": "Original settings are recorded and the test choices are selected."
         },
         {
-          "action": "Disconnect USB. Hold Power until Powered off is fully displayed, release it and wait ten seconds. Press and release Power; allow up to five minutes for Home, then unlock it. Connect USB and open the AirGradient logging tool.",
-          "expected_result": "Home is unlocked and logs are visible."
+          "action": "Connect USB and open the AirGradient logging tool. Select Main Menu > Start Tracking, then Off in the duration picker. Go may restart to wake GPS; allow up to one minute for Home and reconnect the logger if needed. If Home is unlocked, press and release Power to lock it. Wait for the Locked message and display refresh to finish.",
+          "expected_result": "Tracking is active, Home is locked and logs are visible. If tracking cannot be started, record this case as blocked."
         },
         {
           "action": "Keep Go outdoors on Home and observe the gps_fix log entries for up to five minutes. Identify an entry with fix=2 or fix=3, then inspect Home for 10 seconds without touching the controls or shaking Go.",
-          "expected_result": "A valid fix is reported and the GPS icon is visible, readable and separate from the adjacent icons."
+          "expected_result": "A valid fix is reported and the GPS icon is visible, readable and separate from the adjacent icons. If no valid fix arrives, record this case as blocked; the icon transitions have not been exercised."
         },
         {
           "action": "Move Go and the connected computer to the indoor location while keeping Home visible. Observe gps_fix entries for up to two minutes for fix=0. Once it appears, inspect Home for 10 seconds without input. Do not open GPS Test or a menu.",
@@ -563,7 +563,7 @@
         }
       ],
       "cleanup": [
-        "Restore the recorded GPS, Idle Interval and Auto Lock settings, including after interruption. Confirm the choices and return Home; record any restoration failure.",
+        "Stop the test session and restore the recorded GPS and Tracking Interval settings, including after interruption. Confirm the choices and return Home; record any restoration failure. Leave saved routes intact; the test route is expendable.",
         "Save the relevant logs, close the logging tool and disconnect USB."
       ],
       "references": [
@@ -585,7 +585,8 @@
       ],
       "setup": [
         "An outdoor location with an unobstructed view of the sky.",
-        "The saved Idle Interval is not a custom value."
+        "The saved Idle Interval is not a custom value.",
+        "The saved Tracking Interval is not a custom value."
       ],
       "steps": [
         {
@@ -593,20 +594,24 @@
           "expected_result": "Tracking is stopped and no phone is connected to supply time."
         },
         {
-          "action": "Under Settings > Operations, record GPS, Auto Lock and Idle Interval. Set GPS to Always Off, Auto Lock to Off and Idle Interval to 5 minutes.",
+          "action": "Under Settings > Operations, record GPS, Idle Interval and Tracking Interval. Set GPS to Always Off, Idle Interval to 5 minutes and Tracking Interval to 5 minutes.",
           "expected_result": "The test settings are selected."
         },
         {
-          "action": "Disconnect USB. Hold Power until Powered off appears, release it and wait ten seconds. Press and release Power to start Go. Allow up to five minutes for Home, then unlock it.",
+          "action": "Disconnect USB. Hold Power until Powered off appears, release it and wait ten seconds. Press and release Power to start Go. Allow up to five minutes for Home.",
           "expected_result": "A centered clock with a bottom-left X is visible. The hands and X are distinguishable."
         },
         {
-          "action": "Move outdoors. Set Settings > Operations > GPS to Always On and return Home. Leave Home unlocked and watch for up to 11 minutes, allowing for GPS sleep and acquisition.",
-          "expected_result": "The icon disappears without leftover pixels. If it remains, do not mark this step passed; GPS time acquisition must be checked before diagnosing a display fault."
+          "action": "Move outdoors. Unlock as needed and, with GPS still set to Always Off, select Main Menu > Start Tracking, then Off in the duration picker. Return Home.",
+          "expected_result": "Tracking is active and the missing-time clock remains visible."
+        },
+        {
+          "action": "Set Settings > Operations > GPS to On When Tracking and return Home. If Home is unlocked, press and release Power to lock it. Wait for the Locked message and display refresh to finish, then confirm the missing-time clock is still visible. Watch Home without further input for up to 11 minutes from selecting the GPS setting, allowing for receiver sleep and acquisition. Keep phones disconnected.",
+          "expected_result": "The missing-time clock is visible after setup redraws finish, then disappears without leftover pixels. If it disappears before that baseline can be observed, record this step as blocked. If it remains after 11 minutes, do not mark this step passed; GPS time acquisition must be checked before diagnosing a display fault."
         }
       ],
       "cleanup": [
-        "Restore the recorded GPS, Auto Lock and Idle Interval settings, including after interruption. Return Home and leave USB disconnected."
+        "Stop the test session and restore the recorded GPS, Idle Interval and Tracking Interval settings, including after interruption. Return Home and leave USB disconnected. Leave saved routes intact; the test route is expendable. Record any restoration failure."
       ],
       "references": [
         "products/go/docs/display_service.md#status-bar--missing-datetime",

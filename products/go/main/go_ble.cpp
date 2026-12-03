@@ -1735,8 +1735,6 @@ static const char *gps_mode_to_wire(GpsMode mode) {
     return BLE_VAL_GPS_OFF;
   case GpsMode::OnWhenTracking:
     return BLE_VAL_GPS_TRACKING;
-  case GpsMode::AlwaysOn:
-    return BLE_VAL_GPS_ALWAYS;
   default:
     return BLE_VAL_GPS_TRACKING;
   }
@@ -2020,10 +2018,6 @@ static bool str_to_gps_mode(const char *s, GpsMode &mode) {
   }
   if (strcmp(s, BLE_VAL_GPS_TRACKING) == 0) {
     mode = GpsMode::OnWhenTracking;
-    return true;
-  }
-  if (strcmp(s, BLE_VAL_GPS_ALWAYS) == 0) {
-    mode = GpsMode::AlwaysOn;
     return true;
   }
   return false;

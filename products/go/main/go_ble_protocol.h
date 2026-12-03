@@ -192,7 +192,6 @@ inline constexpr const char *BLE_VAL_ERR_SINGLE_FIELD_ONLY = "single_field_only"
 
 inline constexpr const char *BLE_VAL_GPS_OFF = "off";
 inline constexpr const char *BLE_VAL_GPS_TRACKING = "tracking";
-inline constexpr const char *BLE_VAL_GPS_ALWAYS = "always";
 
 // ---------------------------------------------------------------------------
 // Back LED indicator string values
