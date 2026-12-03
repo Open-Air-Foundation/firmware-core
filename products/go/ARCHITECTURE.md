@@ -86,8 +86,9 @@ stateDiagram-v2
 Idle uses Idle Interval. Recording and Paused use Tracking Interval, keep BLE
 available, and stop/release Wi-Fi regardless of its saved preference. Start
 failure leaves Idle; Resume failure leaves Paused. Lock/unlock does not end a
-session. GPS Always On remains active through MCU sleep; On When Tracking
-acquires during Recording and Paused. See [Runtime Policy](docs/orchestrator.md#runtime-policy).
+session. GPS On When Tracking acquires during Recording and Paused; Always Off
+leaves GPS inactive. GPS Test can acquire independently of the saved setting.
+See [GPS Policy](docs/gps_service.md#sleep-policy).
 
 ## Boot and Lifecycle
 

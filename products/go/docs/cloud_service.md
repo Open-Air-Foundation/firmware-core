@@ -191,7 +191,7 @@ and queues a value-only `FetchConfigEventPayload`. Supported fields map into
 | `pmStandard` | `"ugm3"`, `"us-aqi"` | `pm_use_usaqi` |
 | `temperatureUnit` | `"c"`, `"f"` | `use_fahrenheit` |
 | `measurementInterval` | Integer 1 .. 3600 | `tracking_interval_seconds`; Idle interval is not configured by cloud |
-| `gpsMode` | `"off"`, `"tracking"`, `"always"` | `gps_mode` |
+| `gpsMode` | `"off"`, `"tracking"` | `gps_mode` |
 | `backLedIndicator` | `"aqi"`, `"co2"` | `back_led_indicator` |
 | `backLedBrightness` | Integer 0 .. 3 | `back_led_brightness` |
 | `touchLedIntensity` | Integer 0 .. 2 | `touch_led_intensity` |
@@ -218,8 +218,9 @@ Sensor and correction fields are:
 | `corrections.atmp` | `none`, `custom` | Temperature correction |
 | `corrections.rhum` | `none`, `custom` | Humidity correction |
 
-Each valid scalar or correction sets its own update-mask bit. A malformed field
-does not prevent valid siblings from being delivered. Missing fields retain the
+Each valid scalar or correction sets its own update-mask bit. An invalid or
+unsupported field leaves its setting unchanged and does not prevent valid
+siblings from being delivered. Missing fields retain the
 active setting, and linear coefficients must be finite JSON numbers with exact
 property names. Both linear PM2.5 algorithms require `slr.scalingFactorViaPm25`
 and `slr.intercept`; Go ignores `useEpa2021` for both.

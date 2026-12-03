@@ -78,14 +78,16 @@ paused.
 
 Pause stops new sensor/GPS route points while retaining the session. Resume
 continues the same route without filling in the paused interval. Live readings,
-charts, GPS, and existing data export continue. The display replaces the recording
-dot with a pause icon. A paused route must be stopped before it can be deleted.
+charts, GPS when enabled for tracking, and existing data export continue. The
+display replaces the recording dot with a pause icon. A paused route must be
+stopped before it can be deleted.
 
 Starting tracking turns Wi-Fi off and makes Bluetooth available. Locking or
 unlocking does not end the session. GPS may still be obtaining a fix while
 sensor points are recorded. If GPS has more than a minute of sleep remaining,
 Start can silently restart Go to wake it; a connected app must reconnect.
-Selecting GPS Always Off permits recording without location.
+GPS On When Tracking is the default and keeps GPS running while recording or
+paused. Selecting Always Off permits recording without location.
 
 The device also keeps a short temporary measurement history for on-device charts.
 This chart data is separate from the persistent route log.
@@ -302,8 +304,8 @@ may leave too little time to sleep.
 
 Eligible measurement wakes update the display and briefly broadcast readings
 that nearby scanners can receive without pairing. Pressing Power wakes Go for
-interaction and Bluetooth access. GPS follows its saved preference; Always On
-keeps the receiver running even while Go sleeps.
+interaction and Bluetooth access. GPS saves power while Go sleeps between
+measurements.
 
 ## Battery and Charging Features
 
@@ -404,7 +406,7 @@ Common configurable settings include:
 - Temperature unit: Celsius or Fahrenheit.
 - Altitude unit: meters or feet.
 - PM display: micrograms per cubic meter or US AQI.
-- GPS mode: always off, on when tracking, or always on.
+- GPS mode: Always Off or On When Tracking (default).
 - Wi-Fi On/Off and Home Assistant On/Off.
 - Auto-lock timeout.
 - LED Indicator (AQI or CO2) and LED Brightness.
