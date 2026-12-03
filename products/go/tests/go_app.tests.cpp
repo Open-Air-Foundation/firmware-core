@@ -7,6 +7,7 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <functional>
 #include <string>
@@ -1338,6 +1339,18 @@ TEST_CASE("measures_to_ago: invalid fields preserved") {
 // ============================================================================
 // Tests: build_fast_path_display
 // ============================================================================
+
+TEST_CASE("Clock status uses live UTC on timer and button wake", "[status]") {
+  const int64_t utc = GENERATE(int64_t{-1}, int64_t{0}, GO_MIN_VALID_UTC - 1, GO_MIN_VALID_UTC,
+                               GO_MIN_VALID_UTC + 1000);
+  const auto fast = build_fast_path_display({}, {}, GoSettings{}, false, utc);
+  CHECK(fast.header.datetime_valid == (utc >= GO_MIN_VALID_UTC));
+
+  RtcDisplaySnapshot snapshot{};
+  const bool snapshot_valid = GENERATE(false, true);
+  const auto wake = build_wake_values(snapshot, snapshot_valid, utc);
+  CHECK(wake.header.datetime_valid == fast.header.datetime_valid);
+}
 
 TEST_CASE("build_fast_path_display: valid sensors -> values populated") {
   MeasuresAGo m{};

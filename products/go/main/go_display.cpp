@@ -1647,7 +1647,8 @@ bool DisplayService::_is_header_changed(const DisplayHeader &a, const DisplayHea
          a.connectivity.wifi_enabled != b.connectivity.wifi_enabled ||
          a.connectivity.wifi_connected != b.connectivity.wifi_connected ||
          a.connectivity.gps_enabled != b.connectivity.gps_enabled ||
-         a.connectivity.gps_fix != b.connectivity.gps_fix || a.tracking_state != b.tracking_state;
+         a.connectivity.gps_fix != b.connectivity.gps_fix || a.tracking_state != b.tracking_state ||
+         a.datetime_valid != b.datetime_valid;
 }
 
 // ===========================================================================
@@ -1698,6 +1699,26 @@ void DisplayService::_draw_status_bar(const DisplayHeader &header) {
   if (header.connectivity.gps_fix) {
     u8g2_SetFont(&_u8g2, u8g2_font_siji_t_6x10);
     cursor = draw_status_glyph(&_u8g2, cursor, 0xE0A1);
+  }
+
+  // Center the complete missing-time symbol: clock plus its bottom-left X.
+  if (!header.datetime_valid) {
+    constexpr uint16_t CLOCK_GLYPH = 0xE016;
+    constexpr int CLOCK_WIDTH = 8;
+    constexpr int CROSS_SIZE = 3;
+    constexpr int CROSS_LEFT_OVERHANG = 1;
+    constexpr int SYMBOL_WIDTH = CLOCK_WIDTH + CROSS_LEFT_OVERHANG;
+    constexpr int CROSS_X = (SCREEN_W - SYMBOL_WIDTH) / 2;
+    constexpr int CLOCK_X = CROSS_X + CROSS_LEFT_OVERHANG;
+    constexpr int CROSS_Y = ELLIPSE_CY + 2;
+    u8g2_SetFont(&_u8g2, u8g2_font_siji_t_6x10);
+    draw_status_glyph(&_u8g2, CLOCK_X, CLOCK_GLYPH);
+    // White padding separates the X from the clock face.
+    u8g2_SetDrawColor(&_u8g2, 1);
+    u8g2_DrawBox(&_u8g2, CROSS_X - 1, CROSS_Y - 1, CROSS_SIZE + 2, CROSS_SIZE + 2);
+    u8g2_SetDrawColor(&_u8g2, 0);
+    u8g2_DrawLine(&_u8g2, CROSS_X, CROSS_Y, CROSS_X + CROSS_SIZE - 1, CROSS_Y + CROSS_SIZE - 1);
+    u8g2_DrawLine(&_u8g2, CROSS_X, CROSS_Y + CROSS_SIZE - 1, CROSS_X + CROSS_SIZE - 1, CROSS_Y);
   }
 
   // 3. Tracking dot (right-pinned; shifts left when plug icon is present)

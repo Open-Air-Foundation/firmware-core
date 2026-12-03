@@ -8450,6 +8450,69 @@ TEST_CASE("BMS icons: unchanged charging and source only refresh the BLE snapsho
   CHECK(A::latest_power(orch).battery_percentage == 75);
 }
 
+TEST_CASE("GPS time acquisition refreshes the clock icon without a position fix",
+          "[Orchestrator][status]") {
+  TestFixture f;
+  f.settings.gps_mode = GpsMode::AlwaysOn;
+  auto orch = f.make_orchestrator();
+  REQUIRE(A::build_context(orch).datetime_valid);
+  GpsData data{};
+  const auto updates = DisplayService::spy_update_count;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates);
+  data.timestamp.valid = true;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  CHECK_FALSE(A::build_context(orch).connectivity.gps_fix);
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  data.timestamp.valid = false;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  CHECK(A::build_context(orch).datetime_valid);
+}
+
+TEST_CASE("Clock status waits for Home when menus suppress GPS updates", "[Orchestrator][status]") {
+  TestFixture f;
+  f.settings.gps_mode = GpsMode::AlwaysOn;
+  auto orch = f.make_orchestrator();
+  GpsData data{};
+  data.timestamp.valid = true;
+  f.ui_manager.set_screen(Screen::Settings);
+  const auto updates = DisplayService::spy_update_count;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates);
+  f.ui_manager.set_screen(Screen::Home);
+  REQUIRE(A::update_display(orch));
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+}
+
+TEST_CASE("Clock status uses the existing busy-display retry without repeated GPS requests",
+          "[Orchestrator][status]") {
+  TestFixture f;
+  f.settings.gps_mode = GpsMode::AlwaysOn;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  GpsData data{};
+  data.timestamp.valid = true;
+  const auto updates = DisplayService::spy_update_count;
+  DisplayService::spy_worker_busy = true;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  now += 50;
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+  DisplayService::spy_worker_busy = false;
+  now += 50;
+  A::check_timers(orch);
+  CHECK(DisplayService::spy_update_count == updates + 2);
+  A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates + 2);
+}
+
 TEST_CASE("BMS icons: full-poll transitions respect background suppression",
           "[Orchestrator][bms_icons]") {
   const auto screen = GENERATE(Screen::Settings, Screen::PairingPasskey, Screen::Info);

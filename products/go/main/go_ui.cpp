@@ -315,6 +315,7 @@ DisplayValues UIManager::build_values(const BuildContext &ctx) const {
   v.header.connectivity = ctx.connectivity;
   v.header.locked = ctx.locked;
   v.header.tracking_state = ctx.tracking_state;
+  v.header.datetime_valid = ctx.datetime_valid;
   v.home.display_off = ctx.display_off;
   v.preferences.use_fahrenheit = (_setting_units == 1);
   v.preferences.use_feet = (_setting_altitude_unit == 1);

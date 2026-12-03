@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "ag_log.h"
+#include "go_types.h"
 #include "rtos.h"
 
 #ifdef TEST_HOST
@@ -39,7 +40,6 @@ static constexpr size_t MAX_FILE_PATH_LEN = 512;
 namespace {
 constexpr uint32_t LOG_MAGIC = 0x41474c31;
 constexpr uint32_t LOG_VERSION = 1;
-constexpr int64_t MIN_VALID_UTC = 1577836800; // 2020-01-01
 struct LogHeader {
   uint32_t magic = LOG_MAGIC;
   uint32_t version = LOG_VERSION;
@@ -981,7 +981,7 @@ bool StorageService::append_measurement(const MeasurementLogRecord &record) {
     return false;
   }
   MeasurementLogRecord stored = record;
-  if (stored.timestamp < MIN_VALID_UTC) {
+  if (stored.timestamp < GO_MIN_VALID_UTC) {
     stored.timestamp = 0;
   }
   size_t bytes = sizeof(stored);

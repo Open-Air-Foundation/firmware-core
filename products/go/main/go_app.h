@@ -72,10 +72,12 @@ MeasuresAGo measures_to_ago(const Measures &m);
 
 /// Build DisplayValues for the fast-path locked dashboard.
 DisplayValues build_fast_path_display(const MeasuresAGo &measures, const PowerSnapshot &bms,
-                                      const GoSettings &settings, bool wifi_fallback = false);
+                                      const GoSettings &settings, bool wifi_fallback = false,
+                                      int64_t utc_seconds = 0);
 
 /// Build DisplayValues for button-wake early paint (snapshot-based).
-DisplayValues build_wake_values(const RtcDisplaySnapshot &snapshot, bool snapshot_valid);
+DisplayValues build_wake_values(const RtcDisplaySnapshot &snapshot, bool snapshot_valid,
+                                int64_t utc_seconds = 0);
 
 /// Build DisplayValues for the cold-boot splash (Screen::Info, "Booting...").
 /// Used when Interactive boot has no snapshot and no fast-path measurement.

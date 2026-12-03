@@ -128,6 +128,7 @@ struct DisplayHeader {
   ConnectivityStatus connectivity{.gps_enabled = true};
   bool locked = true;
   TrackingState tracking_state = TrackingState::Idle;
+  bool datetime_valid = false;
 };
 
 struct DisplayPreferences {

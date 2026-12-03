@@ -3,6 +3,8 @@
 
 #include <cstdint>
 
+inline constexpr int64_t GO_MIN_VALID_UTC = 1577836800; // 2020-01-01 UTC
+
 // Chart identifiers are persisted in settings; keep numeric values stable.
 enum class Metric : uint8_t {
   None = 0,
