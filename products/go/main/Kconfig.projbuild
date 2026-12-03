@@ -35,6 +35,16 @@ menu "AirGradient Go"
         bool "V3 test: log the LP core's last read every 10 s while awake"
         default n
 
+    config GO_TEST_CHARGER_ADC_OFF
+        bool "Test: keep the charger ADC off"
+        default n
+        help
+            Test builds only, for measuring the charger ADC current
+            (BQ25628 IQ_BAT_ADC 260 uA typ). The ADC stays off awake and
+            asleep, so charger telemetry (VBAT, VBUS, VPMID, IBAT, TS, TDIE)
+            is unavailable: the EDV ship-mode trip, the PMID re-kick and the
+            PMID wait before the SPS30 do not run.
+
     config GO_LP_LED_TEST
         bool "V3 test: LP core blinks LED1 during deep sleep"
         default n

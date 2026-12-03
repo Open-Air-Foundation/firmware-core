@@ -356,7 +356,11 @@ bool GoHardwareBoard::init_bms() {
   config.min_system_voltage_mv = 3520;
   config.precharge_current_ma = 30;
   config.enable_charging = true;
+#if CONFIG_GO_TEST_CHARGER_ADC_OFF
+  config.enable_adc = false;
+#else
   config.enable_adc = true;
+#endif
   if (board_has_v2_parts(variant())) {
     config.charge_voltage_mv = 4200;
     config.charge_current_ma = 520;
@@ -605,6 +609,11 @@ void GoHardwareBoard::_ensure_pmid_ready() {
     AG_LOGW(TAG, "PMID readiness check skipped: BMS unavailable");
     return;
   }
+#if CONFIG_GO_TEST_CHARGER_ADC_OFF
+  // No VPMID reading without the ADC; a failed read would re-kick the boost.
+  AG_LOGW(TAG, "PMID readiness check skipped: charger ADC off (test build)");
+  return;
+#endif
 
   bool rekicked = false;
   uint32_t elapsed_ms = 0;
