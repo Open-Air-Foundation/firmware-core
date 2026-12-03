@@ -664,7 +664,8 @@ PowerService::SleepDecision PowerService::decide_sleep(const GoSettings &setting
 // ---------------------------------------------------------------------------
 
 bool PowerService::should_hold_pm_sensor(uint32_t sleep_duration_ms) const {
-  return _config.pin_pm_power >= 0 && sleep_duration_ms < _config.sensor_hold_max_sleep_ms;
+  return _config.pin_pm_power >= 0 && !_config.pmid_off_in_deep_sleep &&
+         sleep_duration_ms < _config.sensor_hold_max_sleep_ms;
 }
 
 bool PowerService::should_sleep_pm_sensor(uint32_t measure_interval_ms) const {
@@ -701,6 +702,15 @@ void PowerService::enter_sleep(uint32_t sleep_duration_ms) {
   // read enables conversions again; charging and the power path stay active.
   if (_bms != nullptr && !_bms->set_adc_enabled(false)) {
     AG_LOGW(TAG, "charger ADC suspension failed");
+  }
+  if (_config.pmid_off_in_deep_sleep && _bms != nullptr) {
+    // Isolate the SPS30 bus first: an unpowered sensor would load the I2C lines.
+    set_pm_power(false);
+    if (_bms->set_pmid_enabled(false)) {
+      AG_LOGI(TAG, "enter_sleep: PMID boost off");
+    } else {
+      AG_LOGW(TAG, "enter_sleep: PMID boost stop failed");
+    }
   }
 #ifndef TEST_HOST
   // Hold PM sensor power GPIO during short sleeps so the sensor stays warm

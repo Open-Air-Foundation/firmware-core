@@ -166,6 +166,25 @@ TEST_CASE("deep sleep disables charger ADC without requiring a charger", "[Power
   }
 }
 
+TEST_CASE("deep sleep stops PMID only when configured", "[PowerService][sleep]") {
+  MockBmsDevice bms;
+  PowerService::Config config = DEFAULT_CONFIG;
+  config.pin_pm_power = 26;
+  config.pmid_off_in_deep_sleep = true;
+  PowerService power(&bms, test_gpio_hal, config);
+
+  CHECK_FALSE(power.should_hold_pm_sensor(1000));
+  ALLOW_CALL(bms, set_adc_enabled(false)).RETURN(true);
+  SECTION("boost stop succeeds") {
+    REQUIRE_CALL(bms, set_pmid_enabled(false)).RETURN(true);
+    power.enter_sleep(60000);
+  }
+  SECTION("boost stop failure is tolerated") {
+    REQUIRE_CALL(bms, set_pmid_enabled(false)).RETURN(false);
+    power.enter_sleep(60000);
+  }
+}
+
 TEST_CASE("light sleep: timer-only mode ignores a held button", "[PowerService][sleep]") {
   ScopedMockRTOS rtos;
   PowerService power(nullptr, test_gpio_hal, DEFAULT_CONFIG);

@@ -885,6 +885,9 @@ PowerService &GoHardwareBoard::power() {
     } else if (variant() == BoardVariant::V1) {
       config.pin_pm_power = PIN_PM_POWER;
     }
+#if CONFIG_GO_TEST_PMID_OFF_IN_SLEEP
+    config.pmid_off_in_deep_sleep = true;
+#endif
     _power = new PowerService(_bms_driver, gpio::native::hal, config);
     _power->init_ext_watchdog();
     _power->reset_ext_watchdog();

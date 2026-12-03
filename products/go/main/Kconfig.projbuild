@@ -45,6 +45,16 @@ menu "AirGradient Go"
             is unavailable: the EDV ship-mode trip, the PMID re-kick and the
             PMID wait before the SPS30 do not run.
 
+    config GO_TEST_PMID_OFF_IN_SLEEP
+        bool "Test: stop the PMID boost during deep sleep"
+        default n
+        help
+            Test builds only, for measuring the boost quiescent current
+            (BQ25628 IQ_BOOST 220 uA typ) and the Q1 gate divider (R15).
+            The SPS30 loses +5V in sleep and warms up again on every wake.
+            Every wake restarts the boost: the PMID load-switch inrush
+            (Q1 into C20) can trip the cell protection and reset the board.
+
     config GO_LP_LED_TEST
         bool "V3 test: LP core blinks LED1 during deep sleep"
         default n

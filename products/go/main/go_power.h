@@ -166,6 +166,9 @@ public:
     uint32_t sensor_hold_max_sleep_ms = 20000; ///< Max sleep (ms) to keep PM measuring
     uint32_t pm_sleep_threshold_ms = 20000;    ///< Min measure interval (ms) to sleep PM
     const gpio::Hal *pm_gpio = nullptr;        ///< Borrowed expander HAL; null uses native GPIO
+    /// Stop the PMID boost in deep sleep. The SPS30 loses +5V, so it is never
+    /// held warm; BMS init re-arms PMID on the next boot.
+    bool pmid_off_in_deep_sleep = false;
     /// Runs last before deep sleep, after the final HP-core I2C access: hands
     /// the bus to the LP core (V3).  Null leaves deep sleep unchanged.
     void (*deep_sleep_hook)() = nullptr;
