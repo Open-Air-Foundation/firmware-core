@@ -1485,6 +1485,17 @@ TEST_CASE("build_fast_path_display: corrections follow sleep policy and Idle int
 // Tests: build_wake_values
 // ============================================================================
 
+TEST_CASE("build_wake_values: restores external power only from a valid snapshot") {
+  RtcDisplaySnapshot snapshot{};
+  snapshot.is_plugged_in = GENERATE(false, true);
+  snapshot.is_battery_charging = GENERATE(false, true);
+  const bool snapshot_valid = GENERATE(false, true);
+
+  const auto values = build_wake_values(snapshot, snapshot_valid);
+  CHECK(values.header.battery.is_plugged_in == (snapshot_valid && snapshot.is_plugged_in));
+  CHECK(values.header.battery.is_charging == (snapshot_valid && snapshot.is_battery_charging));
+}
+
 TEST_CASE("build_wake_values: snapshot valid -> values seeded") {
   RtcDisplaySnapshot snap{};
   snap.co2_ppm = 500;

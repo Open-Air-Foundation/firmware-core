@@ -257,6 +257,7 @@ struct RtcDisplaySnapshot {
   // Battery
   uint8_t battery_pct;
   bool is_battery_charging;
+  bool is_plugged_in = false;
 
   // Status flags
   bool gps_enabled;

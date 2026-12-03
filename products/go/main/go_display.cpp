@@ -47,6 +47,7 @@ void save_rtc_display_snapshot(const DisplayValues &values) {
   s_rtc_display_snapshot.altitude_m = values.home.readings.altitude_m;
   s_rtc_display_snapshot.battery_pct = values.header.battery.pct;
   s_rtc_display_snapshot.is_battery_charging = values.header.battery.is_charging;
+  s_rtc_display_snapshot.is_plugged_in = values.header.battery.is_plugged_in;
   s_rtc_display_snapshot.logging_active = values.header.logging_active;
   s_rtc_display_snapshot.gps_enabled = values.header.connectivity.gps_enabled;
   s_rtc_display_snapshot.gps_fix = values.header.connectivity.gps_fix;

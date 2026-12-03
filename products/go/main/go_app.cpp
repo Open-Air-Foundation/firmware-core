@@ -1301,6 +1301,7 @@ DisplayValues build_wake_values(const RtcDisplaySnapshot &snapshot, bool snapsho
     v.home.readings.altitude_m = snapshot.altitude_m;
     v.header.battery.pct = snapshot.battery_pct;
     v.header.battery.is_charging = snapshot.is_battery_charging;
+    v.header.battery.is_plugged_in = snapshot.is_plugged_in;
     v.header.connectivity.gps_enabled = snapshot.gps_enabled;
     v.header.connectivity.gps_fix = snapshot.gps_fix;
     v.header.tracking_state = snapshot.tracking_state;
