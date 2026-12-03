@@ -79,3 +79,9 @@ CONFIG_BT_LE_SLEEP_ENABLE=y
 
 # HW v3.x test build: force board V3 (main board 3.0) without programming the eFuse.
 CONFIG_GO_BOARD_ID_OVERRIDE=3
+
+# HW v3.x test build: log the LP core's last read every 10 s while awake.
+CONFIG_GO_LP_LIVE_LOG=y
+
+# HW v3.x test build: PMID boost off during deep sleep (measure its current).
+CONFIG_GO_TEST_PMID_OFF_IN_SLEEP=y
