@@ -41,7 +41,7 @@ public:
   LP5036(const LP5036 &) = delete;
   LP5036 &operator=(const LP5036 &) = delete;
 
-  bool init() override;
+  bool init(bool preserve_output = false) override;
   bool set_channel(uint8_t channel, uint8_t pwm) override;
   bool set_rgb(uint8_t b_channel, uint8_t r, uint8_t g, uint8_t b) override;
 

@@ -46,7 +46,7 @@ public:
   LedService(const LedService &) = delete;
   LedService &operator=(const LedService &) = delete;
 
-  bool init();
+  bool init(bool preserve_output = false);
   bool start();
 
   // --- Back (animated) ---
@@ -57,6 +57,8 @@ public:
   void back_chase(Rgb color, uint32_t step_ms);
   void back_off();
   void back_set_brightness(LedBrightness brightness);
+  /// Load the wake preference without requesting a render or restoring color.
+  void back_restore_brightness(LedBrightness brightness);
 
   // --- Back (sequences) ---
 
@@ -106,6 +108,7 @@ private:
       BackChase,
       BackOff,
       BackSetBrightness,
+      BackRestoreBrightness,
       BackPlay,
       TouchFlash,
       TouchSetAll,

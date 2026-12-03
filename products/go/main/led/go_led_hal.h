@@ -23,7 +23,8 @@ class LedDriver {
 public:
   virtual ~LedDriver() = default;
 
-  virtual bool init() = 0;
+  // Preserve output registers when reconnecting after MCU deep sleep.
+  virtual bool init(bool preserve_output = false) = 0;
   virtual bool set_channel(uint8_t channel, uint8_t pwm) = 0;
   virtual bool set_rgb(uint8_t b_channel, uint8_t r, uint8_t g, uint8_t b) = 0;
 

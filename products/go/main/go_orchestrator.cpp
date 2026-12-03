@@ -320,8 +320,12 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
 
   _svc.ui_manager.sync_tracking_state(_tracking_state);
 
-  // --- LED brightness from settings ---
-  _svc.led_service.back_set_brightness(_settings.back_led_brightness);
+  // Load wake brightness without rendering over the controller's retained output.
+  if (cause == WakeCause::PowerOn) {
+    _svc.led_service.back_set_brightness(_settings.back_led_brightness);
+  } else {
+    _svc.led_service.back_restore_brightness(_settings.back_led_brightness);
+  }
   _svc.led_service.touch_set_intensity(_settings.touch_led_intensity);
 
   // --- Common tail ---
@@ -2440,13 +2444,16 @@ void Orchestrator::apply_settings_runtime_delta(const GoSettings &previous_setti
         _raw_measures,
         effective_measurement_corrections(_settings, _tracking_state, _wifi_fallback));
   }
-  if ((corrected_measures_changed ||
+  const bool brightness_changed =
+      previous_settings.back_led_brightness != _settings.back_led_brightness;
+  // An explicit brightness change needs a color even before the first wake measurement.
+  if ((corrected_measures_changed || brightness_changed ||
        previous_settings.back_led_indicator != _settings.back_led_indicator) &&
       !_periph.active && _svc.ui_manager.current_screen() != Screen::AccelTest) {
     update_back_led_indicator();
   }
 
-  if (previous_settings.back_led_brightness != _settings.back_led_brightness) {
+  if (brightness_changed) {
     _svc.led_service.back_set_brightness(_settings.back_led_brightness);
   }
   if (previous_settings.touch_led_intensity != _settings.touch_led_intensity) {

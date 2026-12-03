@@ -124,7 +124,7 @@ LedService::~LedService() {
 // Lifecycle
 // ===========================================================================
 
-bool LedService::init() {
+bool LedService::init(bool preserve_output) {
   if (_init_called) {
     return _init_ok;
   }
@@ -141,7 +141,7 @@ bool LedService::init() {
     return false;
   }
 
-  if (!_config.driver->init()) {
+  if (!_config.driver->init(preserve_output)) {
     AG_LOGE(TAG, "driver init failed");
     _init_ok = false;
     return false;
@@ -230,6 +230,13 @@ void LedService::back_off() {
 void LedService::back_set_brightness(LedBrightness brightness) {
   Cmd cmd{};
   cmd.kind = Cmd::Kind::BackSetBrightness;
+  cmd.brightness = brightness;
+  _enqueue(cmd);
+}
+
+void LedService::back_restore_brightness(LedBrightness brightness) {
+  Cmd cmd{};
+  cmd.kind = Cmd::Kind::BackRestoreBrightness;
   cmd.brightness = brightness;
   _enqueue(cmd);
 }
@@ -416,6 +423,10 @@ void LedService::_process_cmd(const Cmd &cmd, uint32_t now_ms) {
     // Does NOT clear saved effect (brightness is orthogonal)
     break;
   }
+
+  case Cmd::Kind::BackRestoreBrightness:
+    _back_brightness = cmd.brightness;
+    break;
 
   case Cmd::Kind::BackPlay: {
     // Save current effect if static and no prior saved effect
