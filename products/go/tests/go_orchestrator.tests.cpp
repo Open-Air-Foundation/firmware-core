@@ -9094,9 +9094,10 @@ TEST_CASE("PM sleep: PmSensorAsleep event isolates the PM bus", "[Orchestrator][
 TEST_CASE("PM sleep: on_sensor_data does NOT request PM sleep for short interval",
           "[Orchestrator][pm_sleep]") {
   PmSleepFixture f;
-  f.settings.idle_interval_seconds = 10; // below threshold
+  f.settings.tracking_interval_seconds = 10; // below threshold
   auto orch = f.make_orchestrator();
   orch.init(WakeCause::PowerOn);
+  A::set_tracking_state(orch, TrackingState::Paused);
 
   test_spy::pm_sleep_requested = false;
 
@@ -9174,17 +9175,18 @@ TEST_CASE("PM sleeps between hourly measurements while Offline remains unlocked"
   }
 }
 
-TEST_CASE("Offline interval edits control PM sleep without MCU sleep policy",
+TEST_CASE("Tracking interval edits control PM sleep without MCU sleep policy",
           "[Orchestrator][pm_sleep][pm_independent]") {
   PmSleepFixture f;
   f.settings.wifi_enabled = false;
-  f.settings.idle_interval_seconds = 10;
+  f.settings.tracking_interval_seconds = 10;
   auto orch = f.make_orchestrator();
+  A::set_tracking_state(orch, TrackingState::Paused);
   uint32_t now = 1000;
   ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
 
   const GoSettings short_interval = A::settings(orch);
-  A::settings(orch).idle_interval_seconds = 3600;
+  A::settings(orch).tracking_interval_seconds = 3600;
   A::reschedule_sensor_timer(orch, short_interval);
   REQUIRE(test_spy::pm_sleep_requested);
 
@@ -9196,7 +9198,7 @@ TEST_CASE("Offline interval edits control PM sleep without MCU sleep policy",
   }
   SECTION("shortening during sleep entry prepares after the sleep command completes") {
     const GoSettings long_interval = A::settings(orch);
-    A::settings(orch).idle_interval_seconds = 10;
+    A::settings(orch).tracking_interval_seconds = 10;
     A::reschedule_sensor_timer(orch, long_interval);
     CHECK_FALSE(test_spy::prepare_requested);
     A::dispatch(orch, asleep);
@@ -9287,7 +9289,7 @@ TEST_CASE("PM pre-wake follows the measurement deadline independently of sleep e
           "[Orchestrator][pm_sleep][pm_prewake]") {
   PmSleepFixture f;
   f.settings.wifi_enabled = GENERATE(false, true);
-  f.settings.idle_interval_seconds = GENERATE(10, 60);
+  f.settings.idle_interval_seconds = GENERATE(300, 900);
   CAPTURE(f.settings.wifi_enabled, f.settings.idle_interval_seconds);
   auto orch = f.make_orchestrator();
   A::sensor_asleep(orch);
@@ -9345,7 +9347,7 @@ TEST_CASE("PM pre-wake survives Wi-Fi off while BLE keeps the MCU awake",
   PmSleepFixture f;
   f.settings.wifi_enabled = true;
   f.settings.onboarding_done = true;
-  f.settings.idle_interval_seconds = 60;
+  f.settings.idle_interval_seconds = 300;
   auto orch = f.make_orchestrator();
   A::ready(orch);
   A::set_last_measurement_ms(orch, 4000);
@@ -9373,7 +9375,7 @@ TEST_CASE("PM pre-wake survives Wi-Fi off while BLE keeps the MCU awake",
   CHECK(A::last_measurement_ms(orch) == 4000);
   CHECK_FALSE(test_spy::prepare_requested);
 
-  now = 53999;
+  now = 293999;
   A::check_timers(orch);
   CHECK_FALSE(test_spy::prepare_requested);
   CHECK(A::compute_queue_timeout_ms(orch) == 1);
@@ -9381,17 +9383,17 @@ TEST_CASE("PM pre-wake survives Wi-Fi off while BLE keeps the MCU awake",
   A::check_timers(orch);
   REQUIRE(test_spy::prepare_requested);
 
-  now = 58023;
+  now = 298023;
   A::auto_lock(orch);
   REQUIRE(A::window_active(orch));
-  now = 64000;
+  now = 304000;
   Event prepared{};
   prepared.type = EventType::PmPrepared;
   A::dispatch(orch, prepared);
   A::check_timers(orch);
   CHECK(test_spy::ble_initialized);
   CHECK(test_spy::measurement_requested);
-  CHECK(A::last_measurement_ms(orch) == 64000);
+  CHECK(A::last_measurement_ms(orch) == 304000);
 }
 
 TEST_CASE("PM sleep: reschedule requests PM sleep when interval increases above threshold",
@@ -11765,7 +11767,7 @@ TEST_CASE("local altitude activation persists syncs redraws publishes and conver
 TEST_CASE("local pinned chart activation persists updates UI and publishes config",
           "[Orchestrator][local-api][config][chart]") {
   TestFixture f;
-  f.settings.idle_interval_seconds = 30;
+  f.settings.idle_interval_seconds = 420;
   auto orch = f.make_orchestrator();
   A::set_wifi(orch, true);
   ALLOW_CALL(f.mock_config, set_int(trompeloeil::_, trompeloeil::_)).RETURN(ConfigStoreResult::OK);
@@ -11792,7 +11794,7 @@ TEST_CASE("local pinned chart activation persists updates UI and publishes confi
   CHECK_FALSE(test_spy::ble_notify_config_called);
   const auto values = f.ui_manager.build_values(A::build_context(orch));
   CHECK(values.home.pinned_chart == Metric::Humidity);
-  CHECK(values.chart_metric() == Metric::None);
+  CHECK(values.chart_metric() == Metric::Humidity);
 
   REQUIRE(f.local_api.submit_config(partial).status == ConfigSubmitStatus::Accepted);
   DisplayService::spy_update_count = 0;
@@ -13924,6 +13926,22 @@ TEST_CASE("independent interval updates reschedule only the currently selected c
   }
 }
 
+TEST_CASE("Idle intervals below five minutes cannot activate",
+          "[Orchestrator][settings][interval]") {
+  for (int seconds : {1, 17, 299}) {
+    CAPTURE(seconds);
+    TestFixture f;
+    f.settings.idle_interval_seconds = 900;
+    auto orch = f.make_orchestrator();
+    const auto original = A::settings(orch);
+    auto candidate = original;
+    candidate.idle_interval_seconds = seconds;
+    FORBID_CALL(f.mock_config, commit());
+    CHECK_FALSE(A::activate_settings_candidate(orch, candidate));
+    CHECK(A::settings(orch).equals(original));
+  }
+}
+
 TEST_CASE("corrections follow Idle interval and tracking without changing on unlock",
           "[Orchestrator][correction][settings]") {
   TestFixture f;
@@ -13961,7 +13979,7 @@ TEST_CASE("corrections follow Idle interval and tracking without changing on unl
   A::lock(orch);
   check_corrections(true);
 
-  for (int interval : {299, 300, 60, 301}) {
+  for (int interval : {300, 301, 420, 3600}) {
     CAPTURE(interval);
     auto candidate = A::settings(orch);
     candidate.idle_interval_seconds = interval;

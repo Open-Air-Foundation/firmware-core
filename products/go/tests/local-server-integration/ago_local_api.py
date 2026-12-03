@@ -70,7 +70,7 @@ CONFIG_ROUND_TRIP_VALUES: dict[str, tuple[object, object]] = {
     "temperatureUnit": ("c", "f"),
     "altitudeUnit": ("m", "ft"),
     "pinnedChart": ("none", "pm25"),
-    "idleInterval": (1, 3600),
+    "idleInterval": (300, 3600),
     "trackingInterval": (1, 3600),
     "logMeasurements": (False, True),
     "gpsMode": ("off", "tracking"),
@@ -239,7 +239,7 @@ def validate_config(payload: dict[str, Any]) -> None:
     assert isinstance(payload["cloudConnection"], bool)
     assert type(payload["logMeasurements"]) is bool
     assert payload["configurationControl"] in {"cloud", "local", "both"}
-    _assert_integer(payload["idleInterval"], 1, 3600)
+    _assert_integer(payload["idleInterval"], 300, 3600)
     _assert_integer(payload["trackingInterval"], 1, 3600)
     assert payload["gpsMode"] in {"off", "tracking", "always"}
     assert payload["backLedIndicator"] in {"aqi", "co2"}
