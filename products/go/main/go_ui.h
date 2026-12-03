@@ -145,6 +145,7 @@ struct BuildContext {
   bool locked = true;
   TrackingState tracking_state = TrackingState::Idle;
   bool datetime_valid = false;
+  bool logging_active = false;
   bool display_off = false;
   ChartHistoryView history{};
 

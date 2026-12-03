@@ -64,6 +64,14 @@ TEST_CASE("UI status header preserves clock validity independently of connectivi
   CHECK(values.header.datetime_valid == ctx.datetime_valid);
 }
 
+TEST_CASE("UI status header preserves active logging state", "[ui][status]") {
+  UIManager ui(DEFAULT_UI_CONFIG);
+  auto ctx = make_default_ctx();
+  ctx.logging_active = GENERATE(false, true);
+  const auto values = ui.build_values(ctx);
+  CHECK(values.header.logging_active == ctx.logging_active);
+}
+
 /// Simulate a short press from the given source.
 static UIActionResult press(UIManager &ui, InputSource source) {
   return ui.handle_input(source, InputType::ShortPress);

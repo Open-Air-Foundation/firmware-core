@@ -3826,6 +3826,7 @@ BuildContext Orchestrator::build_context() const {
       .locked = (_lock_state == LockState::Locked),
       .tracking_state = _tracking_state,
       .datetime_valid = is_utc_time_valid(time(nullptr)),
+      .logging_active = _settings.log_measurements && _tracking_state == TrackingState::Idle,
       .display_off = false,
       .history =
           {

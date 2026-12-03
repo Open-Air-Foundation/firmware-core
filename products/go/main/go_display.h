@@ -129,6 +129,7 @@ struct DisplayHeader {
   bool locked = true;
   TrackingState tracking_state = TrackingState::Idle;
   bool datetime_valid = false;
+  bool logging_active = false;
 };
 
 struct DisplayPreferences {
@@ -262,6 +263,7 @@ struct RtcDisplaySnapshot {
   bool gps_fix;
   TrackingState tracking_state;
   bool ble_enabled;
+  bool logging_active = false;
 
   // Rendering settings
   bool use_fahrenheit;

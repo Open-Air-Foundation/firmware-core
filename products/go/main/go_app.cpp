@@ -1264,6 +1264,7 @@ DisplayValues build_fast_path_display(const MeasuresAGo &measures, const PowerSn
 
   v.header.locked = true;
   v.header.datetime_valid = is_utc_time_valid(utc_seconds);
+  v.header.logging_active = settings.log_measurements;
   v.screen = Screen::Home;
 
   v.preferences.use_fahrenheit = settings.use_fahrenheit;
@@ -1303,6 +1304,8 @@ DisplayValues build_wake_values(const RtcDisplaySnapshot &snapshot, bool snapsho
     v.header.connectivity.gps_enabled = snapshot.gps_enabled;
     v.header.connectivity.gps_fix = snapshot.gps_fix;
     v.header.tracking_state = snapshot.tracking_state;
+    v.header.logging_active =
+        snapshot.logging_active && snapshot.tracking_state == TrackingState::Idle;
     v.header.connectivity.ble_enabled = snapshot.ble_enabled;
     v.preferences.use_fahrenheit = snapshot.use_fahrenheit;
     v.preferences.use_feet = snapshot.use_feet;

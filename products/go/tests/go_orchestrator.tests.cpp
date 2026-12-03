@@ -16012,6 +16012,7 @@ TEST_CASE("Measurement logging records raw Idle samples and suspends throughout 
   TestFixture f;
   f.settings.log_measurements = true;
   auto orch = f.make_orchestrator();
+  CHECK(f.ui_manager.build_values(A::build_context(orch)).header.logging_active);
   MeasuresAGo raw{};
   raw.pm_a.pm_25 = 12.5f;
   raw.temp_hum_a.temperature = 23;
@@ -16020,14 +16021,17 @@ TEST_CASE("Measurement logging records raw Idle samples and suspends throughout 
   CHECK(test_spy::last_measurement.sensors.pm_a.pm_25 == raw.pm_a.pm_25);
   CHECK(test_spy::last_measurement.sensors.temp_hum_a.humidity == MeasuresInvalid::HUMIDITY);
   REQUIRE(A::start_tracking(orch));
+  CHECK_FALSE(f.ui_manager.build_values(A::build_context(orch)).header.logging_active);
   CHECK(test_spy::measurement_closes > 0);
   A::on_sensor_data(orch, raw);
   CHECK(test_spy::measurement_appends == 1);
   A::pause_tracking(orch);
+  CHECK_FALSE(f.ui_manager.build_values(A::build_context(orch)).header.logging_active);
   A::on_sensor_data(orch, raw);
   CHECK(test_spy::measurement_appends == 1);
   CHECK(A::settings(orch).log_measurements);
   A::stop_tracking(orch);
+  CHECK(f.ui_manager.build_values(A::build_context(orch)).header.logging_active);
   A::on_sensor_data(orch, raw);
   CHECK(test_spy::measurement_appends == 2);
   CHECK(test_spy::cache_measurement_called);
@@ -16054,6 +16058,7 @@ TEST_CASE("Logging setting activates only after persistence and disable preserve
       .RETURN(saved ? ConfigStoreResult::OK : ConfigStoreResult::ERROR);
   A::apply_settings_change(orch);
   CHECK(A::settings(orch).log_measurements == !saved);
+  CHECK(f.ui_manager.build_values(A::build_context(orch)).header.logging_active == !saved);
   CHECK_FALSE(test_spy::measurements_cleared);
   CHECK(test_spy::measurement_closes == (saved ? 1 : 0));
   A::on_sensor_data(orch, MeasuresAGo{});

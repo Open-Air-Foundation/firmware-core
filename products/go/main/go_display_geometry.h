@@ -14,6 +14,21 @@ inline constexpr size_t PHYSICAL_BYTES = ROW_BYTES * PHYSICAL_ROWS;
 inline constexpr uint16_t BODY_Y = 18;
 inline constexpr uint16_t BODY_HEIGHT = 232;
 
+struct StatusRightLayout {
+  int battery_left;
+  int plug_left;
+  int tracking_center;
+};
+
+// Widths exclude font side bearings; every gap is measured between visible pixels.
+constexpr StatusRightLayout status_right_layout(int screen_width, int battery_width, int plug_width,
+                                                int gap, int tracking_radius) {
+  const int battery_left = screen_width - battery_width;
+  const int plug_left = battery_left - gap - plug_width;
+  const int neighbor_left = plug_width > 0 ? plug_left : battery_left;
+  return {battery_left, plug_left, neighbor_left - gap - 1 - tracking_radius};
+}
+
 struct PartialRegion {
   uint16_t y;
   uint16_t height;

@@ -1352,6 +1352,25 @@ TEST_CASE("Clock status uses live UTC on timer and button wake", "[status]") {
   CHECK(wake.header.datetime_valid == fast.header.datetime_valid);
 }
 
+TEST_CASE("Logging status survives timer and button wake", "[status][logs]") {
+  const bool logging = GENERATE(false, true);
+  GoSettings settings{};
+  settings.log_measurements = logging;
+  const auto fast = build_fast_path_display({}, {}, settings);
+  CHECK(fast.header.logging_active == logging);
+
+  RtcDisplaySnapshot snapshot{};
+  snapshot.logging_active = logging;
+  snapshot.tracking_state = TrackingState::Idle;
+  const auto wake = build_wake_values(snapshot, true);
+  CHECK(wake.header.logging_active == logging);
+
+  snapshot.tracking_state = GENERATE(TrackingState::Recording, TrackingState::Paused);
+  CHECK_FALSE(build_wake_values(snapshot, true).header.logging_active);
+  const auto invalid = build_wake_values(snapshot, false);
+  CHECK_FALSE(invalid.header.logging_active);
+}
+
 TEST_CASE("build_fast_path_display: valid sensors -> values populated") {
   MeasuresAGo m{};
   m.co2.co2 = 600;
