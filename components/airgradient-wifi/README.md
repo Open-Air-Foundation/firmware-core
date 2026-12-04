@@ -18,8 +18,9 @@ This component owns:
   networks in a dedicated NVS namespace, via an injected `ConfigStore`
 - Auto-connect (empty SSID): scan, intersect visible APs with saved
   networks, rank by RSSI, and fail over single-attempt across candidates
-- Explicit-SSID transient connect (never writes the store)
-- Async Wi-Fi scan while STA is disconnected or has an IP
+- Explicit-SSID transient connect without creating saved credentials
+- Last connected band per saved SSID, learned after getting an IP
+- Async Wi-Fi scan with per-request band selection and a fixed 5 GHz channel set
 - Soft-AP control with caller-provided SSID / password
 - Retained mDNS profiles with automatic STA-IP or explicit manual lifecycle
 - Static IP configuration as an alternative to DHCP
@@ -30,7 +31,8 @@ This component does not own:
 
 - Provisioning UX / transport (BLE provisioning, SmartConfig, …)
 - Sockets, HTTP, MQTT, or any application-level protocol
-- Channel-biased scanning, regulatory / country configuration
+- Product scan scheduling and selection of bands from saved-network metadata
+- Regulatory / country configuration
 - Dynamic mDNS service add / remove after initial configuration
 - AP SSID auto-generation from MAC
 
@@ -100,6 +102,32 @@ It rejects association, DHCP acquisition, and internal auto-selection so a produ
 scan cannot interrupt connection establishment. Results arrive asynchronously via
 `on_scan_complete`; scanning an established link does not require disconnecting.
 
+### Scan Bands and Channels
+
+[`WifiScanConfig::band`](types/wifi_types.h) selects `WifiScanBand::Both`
+(default), `Ghz2_4`, or `Ghz5` for one scan. A restricted request does not change
+the next scan's default or pin the radio's connection band. On hardware without
+5 GHz support, `Both` scans 2.4 GHz and `Ghz5` returns `InvalidArgument`.
+
+[`EspWifiHal::start_scan`](drivers/esp_wifi_hal.cpp) applies these channel sets,
+subject to the driver's current country restrictions:
+
+| Band | Eligible Channels |
+|---|---|
+| 2.4 GHz | 1–14 |
+| 5 GHz | 36, 40, 44, 48, 149, 153, 157, 161 |
+
+The fixed 5 GHz set reduces time spent scanning other channels. It applies to
+every explicit component scan, including provisioning and the manager's scan
+used to rank multiple saved networks. An AP operating only on an excluded
+channel cannot appear in these results.
+
+The driver supplies per-scan channel bitmaps and leaves AUTO country behavior
+intact. Country policy still determines which channels are allowed and whether
+they are scanned actively or passively. ESP-IDF's internal connection and
+reconnection scans do not use these bitmaps and remain unrestricted by this
+component's scan channel set.
+
 ## Usage
 
 ```cpp
@@ -134,8 +162,27 @@ overflow; re-adding an SSID refreshes its password and marks it newest):
 - `add_network(ssid, password)` — validate, insert at the front
 - `remove_network(ssid)` — drop by SSID
 - `list_networks(out, max)` — copy SSIDs newest-first, returns the count
+- `list_saved_networks(out, max)` — copy SSIDs and last connected bands without
+  passwords; returns the total saved count, copying at most `max` entries
 - `has_saved_networks()` — true when at least one network is saved
 - `clear_networks()` — erase all (factory reset / reprovision)
+
+Each saved SSID carries a `WifiBand`: `Unknown`, `Ghz2_4`, or `Ghz5`.
+On got-IP, the manager refreshes the matching saved entry from the connected
+AP's band before notifying the caller. Association alone does not update it.
+Learning a band does not reorder credentials, and an unchanged or unknown
+observation does not trigger a flash commit. A band-persistence failure is
+logged without suppressing the successful connection callback.
+
+When provisioning calls `add_network()` after got-IP for the same SSID, the
+credentials and current band are saved together. Adding another SSID cannot
+inherit the active connection's band. Refreshing credentials without a known
+band preserves that SSID's previous band. Older credentials without band
+metadata load as `Unknown` without a migration write; invalid stored band values
+are repaired through the store's existing self-healing path.
+
+The metadata records only the last successful band. It does not describe every
+band a dual-band SSID supports, and no country or channel history is stored.
 
 `select_saved_network(results, count, ssid)` selects the strongest visible saved
 SSID, breaking RSSI ties by newest saved entry. It copies into the caller's
@@ -147,7 +194,8 @@ without scanning again. Empty input is invalid; an absent saved SSID returns
 `connect()` resolves the SSID:
 
 - **Explicit `config.ssid`** — one-shot transient connect using the normal
-  retry / backoff path. Never writes the store.
+  retry / backoff path. Does not create credentials; got-IP can refresh the band
+  of an already-saved SSID.
 - **Empty `config.ssid` (auto-connect)** —
   - `0` saved → `NotFound` (no driver call).
   - `1` saved → connect it directly with the caller's retry / backoff (no
@@ -229,6 +277,8 @@ the top-level [tests runner](../../tests/README.md). They cover:
 - credential store helper (add, dedup-and-refresh-to-newest, evict-oldest,
   list newest-first, clear, load resilience / self-heal, validation,
   commit-failure surfacing)
+- band persistence after got-IP, provisioning capture, legacy and corrupt
+  metadata, reconnect band changes, and suppression of redundant writes
 - auto-connect with mocked scan results: `0` / `1` / `>1` saved branches,
   per-SSID RSSI dedup, best-RSSI selection, deterministic tie-break,
   single-attempt failover, exhaustion, scan-failure, DHCP-timeout-in-sweep
@@ -238,12 +288,14 @@ the top-level [tests runner](../../tests/README.md). They cover:
 - DHCP timeout policy (treated as `dhcp_failed`, non-retriable)
 - mode enforcement on `connect` / `start_scan` / `start_ap`
 - scan admission while disconnected or holding an IP; rejection during association, DHCP, or auto-selection
+- per-request scan band forwarding and default scans after restricted requests
 - `set_mode` leaving STA emits `requested_by_user` and swallows the
   driver echo (no phantom retry in non-STA mode)
 - `status_snapshot` zeroes STA-only fields when disconnected
 
-Hardware-only behaviour (real STA association, AP DHCP, mDNS resolution,
-static IP application, power-save effects, NVS clear) requires manual
+Hardware-only behaviour (channel bitmap enforcement, scan timing, real STA
+association, AP DHCP, mDNS resolution, static IP application, power-save effects,
+NVS clear) requires manual
 verification on an ESP32. Host tests cover manager policy through HAL mocks.
 
 ## Notes
@@ -256,42 +308,30 @@ exposes two single-shot timers — `arm_dhcp_timeout` /
 can keep all timing decisions in pure C++. The driver backs both with
 `esp_timer`.
 
-### Active-scan dwell
+### Active-Scan Dwell
 
 `EspWifiHal::start_scan` requests a 60 ms per-channel active dwell
-(`scan_time.active.max = 60`). The intent is to keep a full 42-channel
-AUTO-band scan inside the ~10 s PMF SA-Query tolerance of any client
-associated to a co-resident SoftAP, so the captive-portal provisioning
-flow does not lose its legitimate client to a SA-Query disassoc while
-the scan is in flight.
+(`scan_time.active.max = 60`) to reduce time away from a co-resident SoftAP.
+This is a request, not a bound on total scan duration: passive channels and
+radio coexistence also contribute to elapsed time.
 
-When BLE is enabled on the same chip, ESP-IDF silently overrides the
-requested dwell back to BT-coex-safe defaults (~240 ms/channel) and
-logs `"Should use default active scan time parameter for WiFi scan
-when Bluetooth is enabled"` at warning level. The 60 ms request is
-still honoured for `WifiOnly` provisioning flows and for any path
-where BLE has already been deinit'd before the scan starts (e.g. the
-`airgradient-provisioning` "first AP client commits" teardown). No
-public-API change; `WifiScanConfig` is unchanged.
+With BLE enabled, ESP-IDF warns that default active scan timing should be used.
+BLE coexistence can override the requested timing and shares radio time with
+Wi-Fi. A BLE provisioning scan therefore need not take the same time as a
+portal scan with BLE disabled. Verify timing in the intended radio state.
 
-### PMF on SoftAP is not configurable
+### PMF on SoftAP Is Not Configurable
 
 `EspWifiHal::start_ap` does not attempt to disable PMF on the
 soft-AP. ESP-IDF documents `pmf_cfg.capable` as deprecated and always
 forces PMF when the peer advertises support; setting `capable=false`
 is silently dropped. Mitigation for the resulting SA-Query disassoc
-under BT-coex lives entirely in `airgradient-provisioning` (transport
-selector, first-client-wins teardown, shortened scan dwell above).
+under BT-coex combines `airgradient-provisioning` transport teardown with the
+shared scan limits and shortened active dwell above.
 
-### Band mode is not pinned
+### Band Mode Is Not Pinned
 
-ESP-IDF persists `band_mode` to NVS via `WIFI_STORAGE_FLASH`. A
-one-time `esp_wifi_set_band_mode(WIFI_BAND_MODE_2G_ONLY)` call
-survives reboots, which can silently mask regressions during
-diagnosis. Products that want a specific band policy must call
-`esp_wifi_set_band_mode()` explicitly on every boot; otherwise a
-fresh-NVS unit falls back to AUTO. This driver intentionally does
-not pin the band — leaving the radio on AUTO preserves 5 GHz scan
-visibility, and product-side mitigation (e.g. transport-aware
-teardown in `airgradient-provisioning`) handles the SoftAP / scan
-interaction without needing to disable a whole band.
+Per-request [scan band selection](#scan-bands-and-channels) does not call
+`esp_wifi_set_band_mode()`. It uses channel bitmaps, including the driver's
+bypass bit for a skipped band. Connection and reconnection band choice remains
+with ESP-IDF.

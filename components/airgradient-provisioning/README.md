@@ -20,6 +20,12 @@ application-level server checks, and persistence of static IP and cloud policy.
 The manager saves verified Wi-Fi credentials through `WifiManager`; the saved
 network store belongs to `airgradient-wifi`.
 
+Portal and BLE scan requests use the shared
+[scan bands and channels](../airgradient-wifi/README.md#scan-bands-and-channels)
+with both bands eligible by default. Successful provisioning also records the
+connected band through the shared
+[saved-network API](../airgradient-wifi/README.md#saved-networks-and-auto-connect).
+
 ## Directory Layout
 
 ```text

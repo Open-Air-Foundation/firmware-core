@@ -533,13 +533,31 @@ A timer wake with retained Locked state selects `run_fast_path()`. It either
 sleeps or promotes to interactive operation. `execute_fast_path()` returns a
 host-testable result carrying completed measurement and display state.
 
-When Wi-Fi is enabled and credentials exist, an asynchronous scan starts before
-GPS sleep preparation and sensor warmup. Its callback selects one saved SSID
-from the RSSI-ordered results and delivers it through a queue. The scan has a
-10-second budget overlapping warmup; there is no scan polling. The warmup wait
-can wait on that result, and the pre-broadcast check collects an already-ready
-result without adding another scan wait. A failed radio stop is logged and does
-not prevent sleep.
+When Wi-Fi is enabled, credentials exist, and the button is not already pressed,
+one asynchronous scan starts before GPS sleep preparation and sensor warmup.
+Go chooses the scan bands from every saved SSID's last successful band:
+
+| Saved Bands | Timer-Wake Scan |
+|---|---|
+| All 2.4 GHz | 2.4 GHz only |
+| All 5 GHz | 5 GHz only |
+| Mixed bands or any `Unknown` | Both bands |
+
+The shared component owns [band persistence](../../../components/airgradient-wifi/README.md#saved-networks-and-auto-connect)
+and the [eligible channel sets](../../../components/airgradient-wifi/README.md#scan-bands-and-channels).
+Go does not retry on another band if this scan finds no saved SSID. An AP that
+moves to the other band can therefore be missed until a later connection
+refreshes its saved band. A dual-band SSID contributes only its last connected
+band. Normal-startup selection and provisioning scans keep the default of both
+bands, subject to the same shared channel limits.
+
+The callback selects the strongest visible saved SSID, breaking RSSI ties by
+saved order, and delivers it through a queue. The scan retains its 10-second
+budget overlapping warmup; there is no scan polling. The warmup wait can wait
+on that result, then stops Wi-Fi before using light sleep for the remaining
+warmup time. The pre-broadcast check collects an already-ready result without
+adding another scan wait. BLE starts only after the scan is stopped. A failed
+radio stop is logged and does not prevent sleep.
 
 A saved SSID found by the scan promotes to the orchestrator, which starts a fresh
 30-second connection attempt. The scan does not connect. The completed measurement
@@ -887,6 +905,9 @@ See [`fg_learning.md`](fg_learning.md) for the full factory boot path.
   recovery, PM bus control, sleep decisions, and RTC state.
 - [Application tests](../tests/go_app.tests.cpp) cover charging-only entry,
   status-poll failures, wake handoff, fast-path acquisition, and PM warm state.
+  Wi-Fi cases cover saved-band selection, unknown metadata, one-scan promotion,
+  no match, scan failure, button interruption, and the shared warmup timeout.
+  Radio scan timing and band exclusion require device verification.
 - [Orchestrator tests](../tests/go_orchestrator.tests.cpp) cover shutdown routing,
   PM scheduling, mode transitions, and sleep preparation. PM pre-wake cases cover
   short intervals, sensitive-services pauses, and Wi-Fi being disabled while BLE
