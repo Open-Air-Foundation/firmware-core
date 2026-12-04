@@ -254,3 +254,109 @@ TEST_CASE("self-heal does not rewrite a clean store", "[wifi-creds][load]") {
   (void)list_ssids(store);
   REQUIRE(backend.commit_count == before);
 }
+
+TEST_CASE("legacy credentials load with unknown band without rewriting", "[wifi-creds][band]") {
+  FakeConfigStore backend;
+  backend.set_int("count", 1);
+  backend.set_string("ssid0", "Legacy");
+  backend.set_string("pw0", "secret");
+  WifiCredentialStore store(backend);
+  WifiCredential saved[WIFI_MAX_SAVED_NETWORKS];
+  REQUIRE(store.load_all(saved, WIFI_MAX_SAVED_NETWORKS) == 1);
+  CHECK(std::string(saved[0].password) == "secret");
+  CHECK(saved[0].last_band == WifiBand::Unknown);
+  CHECK(backend.commit_count == 0);
+}
+
+TEST_CASE("connected band survives reload without reordering or redundant commits",
+          "[wifi-creds][band]") {
+  FakeConfigStore backend;
+  WifiCredentialStore store(backend);
+  REQUIRE(store.add("Home", "homepass") == WifiStatus::Ok);
+  REQUIRE(store.add("Office", "officepass") == WifiStatus::Ok);
+  REQUIRE(store.remember_band("Home", WifiBand::Ghz5) == WifiStatus::Ok);
+  const int commits = backend.commit_count;
+  REQUIRE(store.remember_band("Home", WifiBand::Ghz5) == WifiStatus::Ok);
+  REQUIRE(store.remember_band("Home", WifiBand::Unknown) == WifiStatus::Ok);
+  CHECK(backend.commit_count == commits);
+
+  WifiCredentialStore reloaded(backend);
+  WifiCredential saved[WIFI_MAX_SAVED_NETWORKS];
+  REQUIRE(reloaded.load_all(saved, WIFI_MAX_SAVED_NETWORKS) == 2);
+  CHECK(std::string(saved[0].ssid) == "Office");
+  CHECK(saved[0].last_band == WifiBand::Unknown);
+  CHECK(std::string(saved[1].ssid) == "Home");
+  CHECK(std::string(saved[1].password) == "homepass");
+  CHECK(saved[1].last_band == WifiBand::Ghz5);
+  REQUIRE(reloaded.remember_band("Home", WifiBand::Ghz2_4) == WifiStatus::Ok);
+  REQUIRE(reloaded.load_all(saved, WIFI_MAX_SAVED_NETWORKS) == 2);
+  CHECK(saved[1].last_band == WifiBand::Ghz2_4);
+  CHECK(backend.commit_count == commits + 1);
+}
+
+TEST_CASE("bands follow credentials through refresh compaction and eviction",
+          "[wifi-creds][band]") {
+  FakeConfigStore backend;
+  WifiCredentialStore store(backend);
+  REQUIRE(store.add("A", "a", WifiBand::Ghz2_4) == WifiStatus::Ok);
+  REQUIRE(store.add("B", "b", WifiBand::Ghz5) == WifiStatus::Ok);
+  REQUIRE(store.add("C", "c", WifiBand::Ghz5) == WifiStatus::Ok);
+  // Re-add the oldest entry, which is beyond the new list's tail capacity.
+  REQUIRE(store.add("A", "new-a") == WifiStatus::Ok);
+  WifiCredential saved[WIFI_MAX_SAVED_NETWORKS];
+  REQUIRE(store.load_all(saved, WIFI_MAX_SAVED_NETWORKS) == 3);
+  CHECK(std::string(saved[0].ssid) == "A");
+  CHECK(std::string(saved[0].password) == "new-a");
+  CHECK(saved[0].last_band == WifiBand::Ghz2_4);
+  REQUIRE(store.add("D", "d") == WifiStatus::Ok); // Evicts B.
+  REQUIRE(store.remove("A") == WifiStatus::Ok);
+  REQUIRE(store.load_all(saved, WIFI_MAX_SAVED_NETWORKS) == 2);
+  CHECK(std::string(saved[0].ssid) == "D");
+  CHECK(saved[0].last_band == WifiBand::Unknown);
+  CHECK(std::string(saved[1].ssid) == "C");
+  CHECK(saved[1].last_band == WifiBand::Ghz5);
+  CHECK(backend._ints.count("band2") == 0);
+  REQUIRE(store.clear() == WifiStatus::Ok);
+  CHECK(backend._ints.count("band0") == 0);
+  CHECK(backend._ints.count("band1") == 0);
+}
+
+TEST_CASE("invalid band updates do not write or create credentials", "[wifi-creds][band]") {
+  FakeConfigStore backend;
+  WifiCredentialStore store(backend);
+  REQUIRE(store.add("Home", "pw", WifiBand::Ghz2_4) == WifiStatus::Ok);
+  const int commits = backend.commit_count;
+  const auto invalid = static_cast<WifiBand>(255);
+  REQUIRE(store.remember_band("Home", invalid) == WifiStatus::InvalidArgument);
+  REQUIRE(store.add("Other", "pw", invalid) == WifiStatus::InvalidArgument);
+  REQUIRE(store.remember_band("Missing", WifiBand::Ghz5) == WifiStatus::NotFound);
+  REQUIRE(store.remember_band(nullptr, WifiBand::Ghz5) == WifiStatus::InvalidArgument);
+  REQUIRE(store.remember_band("", WifiBand::Ghz5) == WifiStatus::InvalidArgument);
+  CHECK(backend.commit_count == commits);
+  WifiCredential saved[WIFI_MAX_SAVED_NETWORKS];
+  REQUIRE(store.load_all(saved, WIFI_MAX_SAVED_NETWORKS) == 1);
+  CHECK(saved[0].last_band == WifiBand::Ghz2_4);
+}
+
+TEST_CASE("corrupt bands are discarded without losing credentials", "[wifi-creds][band]") {
+  for (int invalid : {-1, 3, 257}) {
+    FakeConfigStore backend;
+    WifiCredentialStore store(backend);
+    REQUIRE(store.add("Home", "pw") == WifiStatus::Ok);
+    backend.set_int("band0", invalid);
+    WifiCredential saved[WIFI_MAX_SAVED_NETWORKS];
+    REQUIRE(store.load_all(saved, WIFI_MAX_SAVED_NETWORKS) == 1);
+    CHECK(std::string(saved[0].ssid) == "Home");
+    CHECK(std::string(saved[0].password) == "pw");
+    CHECK(saved[0].last_band == WifiBand::Unknown);
+    CHECK(backend._ints.at("band0") == static_cast<int>(WifiBand::Unknown));
+  }
+}
+
+TEST_CASE("band commit errors are reported", "[wifi-creds][band]") {
+  FakeConfigStore backend;
+  WifiCredentialStore store(backend);
+  REQUIRE(store.add("Home", "pw") == WifiStatus::Ok);
+  backend.commit_should_fail = true;
+  REQUIRE(store.remember_band("Home", WifiBand::Ghz2_4) == WifiStatus::Failed);
+}

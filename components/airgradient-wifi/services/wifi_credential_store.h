@@ -17,6 +17,7 @@ class ConfigStore;
 struct WifiCredential {
   char ssid[33] = {};
   char password[64] = {};
+  WifiBand last_band = WifiBand::Unknown;
 };
 
 /// Pure-C++ credential store over an injected ConfigStore: up to
@@ -35,7 +36,11 @@ public:
   /// (re-add refreshes password + marks newest), tail capped to the max.
   /// InvalidArgument: null/empty/overlong SSID or overlong password.
   /// Failed: commit failed.
-  WifiStatus add(const char *ssid, const char *password);
+  WifiStatus add(const char *ssid, const char *password, WifiBand band = WifiBand::Unknown);
+
+  /// Remember the last successful band for an existing SSID without reordering.
+  /// Unknown observations preserve the saved band; unchanged values do not commit.
+  WifiStatus remember_band(const char *ssid, WifiBand band);
 
   /// Remove the entry matching ssid (case-sensitive exact).
   /// InvalidArgument: null/empty SSID. NotFound: no match. Failed: commit

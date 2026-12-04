@@ -42,6 +42,8 @@ uint32_t led_animation_count = 0;
 bool led_preserve_output = false;
 uint32_t synced_melody_count = 0;
 WifiScanCompleteCallback wake_wifi_scan_callback;
+WifiScanConfig wake_wifi_scan_config;
+std::vector<WifiSavedNetwork> wake_wifi_saved_networks;
 std::string wake_wifi_selected_ssid;
 WifiStatus wake_wifi_start_result = WifiStatus::Ok;
 WifiStatus wake_wifi_stop_result = WifiStatus::Ok;
@@ -202,6 +204,8 @@ void reset() {
   led_preserve_output = false;
   synced_melody_count = 0;
   wake_wifi_scan_callback = nullptr;
+  wake_wifi_scan_config = {};
+  wake_wifi_saved_networks.clear();
   wake_wifi_selected_ssid.clear();
   wake_wifi_start_result = WifiStatus::Ok;
   wake_wifi_stop_result = WifiStatus::Ok;
@@ -1260,6 +1264,13 @@ uint32_t play_synced(BuzzerService & /*buzzer*/, LedService & /*led*/, MelodySel
 
 WifiStatus WifiManager::initialize() { return WifiStatus::Ok; }
 bool WifiManager::has_saved_networks() const { return test_spy::wifi_has_saved_networks; }
+uint8_t WifiManager::list_saved_networks(WifiSavedNetwork *out, uint8_t max) const {
+  const auto &saved = test_spy::wake_wifi_saved_networks;
+  for (size_t i = 0; i < saved.size() && i < max; ++i) {
+    out[i] = saved[i];
+  }
+  return static_cast<uint8_t>(saved.size());
+}
 WifiStatus WifiManager::set_mode(WifiMode mode) {
   if (mode == WifiMode::Off) {
     ++test_spy::wake_wifi_stop_count;
@@ -1270,8 +1281,9 @@ WifiStatus WifiManager::set_mode(WifiMode mode) {
 WifiStatus WifiManager::set_static_ip(const WifiStaticIpConfig &) { return WifiStatus::Ok; }
 WifiStatus WifiManager::clear_static_ip() { return WifiStatus::Ok; }
 WifiStatus WifiManager::set_power_save(WifiPowerSave) { return WifiStatus::Ok; }
-WifiStatus WifiManager::start_scan(const WifiScanConfig &) {
+WifiStatus WifiManager::start_scan(const WifiScanConfig &config) {
   ++test_spy::wake_wifi_scan_count;
+  test_spy::wake_wifi_scan_config = config;
   return test_spy::wake_wifi_start_result;
 }
 void WifiManager::set_on_scan_complete(WifiScanCompleteCallback callback) {

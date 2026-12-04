@@ -81,7 +81,8 @@ public:
   }
   WifiStatus stop_ap() override { return WifiStatus::Ok; }
 
-  WifiStatusSnapshot get_status() const override { return {}; }
+  WifiStatusSnapshot get_status() const override { return snapshot; }
+  WifiStatusSnapshot snapshot;
   WifiStatus set_power_save(WifiPowerSave) override { return WifiStatus::Ok; }
 
   WifiStatus start_mdns(const WifiMdnsConfig &config) override {
@@ -645,13 +646,19 @@ TEST_CASE("ProvisioningManager: got-IP persists the verified credential", "[prov
   // Nothing persisted until got-IP verifies the network.
   REQUIRE_FALSE(f.wifi.has_saved_networks());
 
-  A::on_sta_connected(f.prov, 0x0100007f);
+  std::strcpy(f.hal.snapshot.ssid, "HomeWiFi");
+  f.hal.snapshot.band = WifiBand::Ghz5;
+  f.hal.fire_got_ip(0x0100007f);
   REQUIRE(f.prov.state() == ProvisioningState::Connected);
 
   REQUIRE(f.wifi.has_saved_networks());
   char out[WIFI_MAX_SAVED_NETWORKS][33] = {};
   REQUIRE(f.wifi.list_networks(out, WIFI_MAX_SAVED_NETWORKS) == 1);
   REQUIRE(std::string(out[0]) == "HomeWiFi");
+
+  WifiSavedNetwork saved[WIFI_MAX_SAVED_NETWORKS];
+  REQUIRE(f.wifi.list_saved_networks(saved, WIFI_MAX_SAVED_NETWORKS) == 1);
+  CHECK(saved[0].last_band == WifiBand::Ghz5);
 
   f.prov.stop();
 }

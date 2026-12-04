@@ -50,8 +50,9 @@ public:
     return WifiStatus::Ok;
   }
 
-  WifiStatus start_scan(const WifiScanConfig &) override {
+  WifiStatus start_scan(const WifiScanConfig &config) override {
     scan_calls += 1;
+    last_scan_config = config;
     return scan_status;
   }
 
@@ -62,7 +63,7 @@ public:
   WifiStatus stop_ap() override { return WifiStatus::Ok; }
 
   WifiStatusSnapshot get_status() const override {
-    WifiStatusSnapshot snap;
+    WifiStatusSnapshot snap = snapshot;
     snap.mode = _mode;
     return snap;
   }
@@ -133,7 +134,9 @@ public:
   int retry_cancel_calls = 0;
 
   WifiStatus connect_status = WifiStatus::Ok;
+  WifiStatusSnapshot snapshot;
   WifiStatus scan_status = WifiStatus::Ok;
+  WifiScanConfig last_scan_config;
   WifiStatus start_mdns_status = WifiStatus::Ok;
   WifiStatus stop_mdns_status = WifiStatus::Ok;
   WifiMode last_mode_set = WifiMode::Off;
@@ -412,6 +415,32 @@ TEST_CASE("start_ap requires AP or APSTA mode", "[wifi-manager][enforcement]") {
   REQUIRE(mgr.start_ap(cfg) == WifiStatus::InvalidState);
   mgr.set_mode(WifiMode::Ap);
   REQUIRE(mgr.start_ap(cfg) == WifiStatus::Ok);
+}
+
+TEST_CASE("scan band restriction applies only to the requested scan", "[wifi-manager][scan]") {
+  FakeWifiHal hal;
+  FakeConfigStore store;
+  WifiManager mgr(hal, store);
+  REQUIRE(mgr.set_mode(WifiMode::Sta) == WifiStatus::Ok);
+  for (const auto band : {WifiScanBand::Ghz2_4, WifiScanBand::Ghz5}) {
+    WifiScanConfig config;
+    config.band = band;
+    config.show_hidden = true;
+    config.max_results = 7;
+    REQUIRE(mgr.start_scan(config) == WifiStatus::Ok);
+    CHECK(hal.last_scan_config.band == band);
+    CHECK(hal.last_scan_config.show_hidden);
+    CHECK(hal.last_scan_config.max_results == 7);
+    hal.scan_complete_cb(nullptr, 0);
+
+    REQUIRE(mgr.start_scan() == WifiStatus::Ok);
+    CHECK(hal.last_scan_config.band == WifiScanBand::Both);
+    hal.scan_complete_cb(nullptr, 0);
+  }
+  REQUIRE(mgr.add_network("Home", "pw") == WifiStatus::Ok);
+  REQUIRE(mgr.add_network("Office", "pw") == WifiStatus::Ok);
+  REQUIRE(mgr.connect(WifiStaConfig{}) == WifiStatus::Ok);
+  CHECK(hal.last_scan_config.band == WifiScanBand::Both);
 }
 
 TEST_CASE("start_scan rejected in Off and AP modes", "[wifi-manager][scan]") {
@@ -1649,4 +1678,112 @@ TEST_CASE("Selected saved network connects directly using its current credential
     CHECK(hal.connect_calls == 0);
   }
   CHECK(hal.scan_calls == 0);
+}
+
+TEST_CASE("saved network band is learned only after getting IP and refreshed on reconnect",
+          "[wifi-manager][band]") {
+  FakeWifiHal hal;
+  FakeConfigStore backend;
+  WifiManager mgr(hal, backend);
+  REQUIRE(mgr.add_network("Home", "secret") == WifiStatus::Ok);
+  REQUIRE(mgr.add_network("Office", "office") == WifiStatus::Ok);
+  REQUIRE(mgr.set_mode(WifiMode::Sta) == WifiStatus::Ok);
+  REQUIRE(mgr.connect_saved_network("Home", make_sta_config("Home")) == WifiStatus::Ok);
+  std::strcpy(hal.snapshot.ssid, "Home");
+  hal.snapshot.band = WifiBand::Ghz2_4;
+  const int commits = backend.commit_count;
+  hal.sta_connected_cb();
+  WifiSavedNetwork saved[WIFI_MAX_SAVED_NETWORKS];
+  REQUIRE(mgr.list_saved_networks(saved, WIFI_MAX_SAVED_NETWORKS) == 2);
+  CHECK(saved[1].last_band == WifiBand::Unknown);
+  CHECK(backend.commit_count == commits);
+  hal.got_ip_cb(0x01010101);
+  REQUIRE(mgr.list_saved_networks(saved, WIFI_MAX_SAVED_NETWORKS) == 2);
+  CHECK(std::string(saved[0].ssid) == "Office");
+  CHECK(saved[0].last_band == WifiBand::Unknown);
+  CHECK(std::string(saved[1].ssid) == "Home");
+  CHECK(saved[1].last_band == WifiBand::Ghz2_4);
+  hal.got_ip_cb(0x01010101); // DHCP renewal / unchanged reconnect.
+  CHECK(backend.commit_count == commits + 1);
+
+  hal.sta_disconnected_cb(200);
+  hal.snapshot.band = WifiBand::Ghz5;
+  hal.retry_due_cb();
+  hal.sta_connected_cb();
+  hal.got_ip_cb(0x01010101);
+  REQUIRE(mgr.list_saved_networks(saved, WIFI_MAX_SAVED_NETWORKS) == 2);
+  CHECK(saved[1].last_band == WifiBand::Ghz5);
+  CHECK(backend.commit_count == commits + 2);
+
+  REQUIRE(mgr.set_mode(WifiMode::Off) == WifiStatus::Ok);
+  CHECK(mgr.status_snapshot().band == WifiBand::Unknown);
+  CHECK(mgr.status_snapshot().channel == 0);
+  hal.got_ip_cb(0x01010101);
+  CHECK(backend.commit_count == commits + 2);
+}
+
+TEST_CASE("provisioning can save credentials and current band in one commit from got-IP",
+          "[wifi-manager][band]") {
+  FakeWifiHal hal;
+  FakeConfigStore backend;
+  WifiManager mgr(hal, backend);
+  REQUIRE(mgr.set_mode(WifiMode::Sta) == WifiStatus::Ok);
+  REQUIRE(mgr.connect(make_sta_config("New")) == WifiStatus::Ok);
+  std::strcpy(hal.snapshot.ssid, "New");
+  hal.snapshot.band = WifiBand::Ghz5;
+  mgr.set_on_got_ip([&](uint32_t) { CHECK(mgr.add_network("New", "secret") == WifiStatus::Ok); });
+  hal.sta_connected_cb();
+  CHECK(backend.commit_count == 0);
+  hal.got_ip_cb(0x01010101);
+  CHECK(backend.commit_count == 1);
+  WifiSavedNetwork saved[WIFI_MAX_SAVED_NETWORKS];
+  REQUIRE(mgr.list_saved_networks(saved, WIFI_MAX_SAVED_NETWORKS) == 1);
+  CHECK(std::string(saved[0].ssid) == "New");
+  CHECK(saved[0].last_band == WifiBand::Ghz5);
+  REQUIRE(mgr.add_network("Different", "pw") == WifiStatus::Ok);
+  REQUIRE(mgr.list_saved_networks(saved, WIFI_MAX_SAVED_NETWORKS) == 2);
+  CHECK(saved[0].last_band == WifiBand::Unknown);
+}
+
+TEST_CASE("transient and failed connections do not populate band", "[wifi-manager][band]") {
+  FakeWifiHal hal;
+  FakeConfigStore backend;
+  WifiManager mgr(hal, backend);
+  REQUIRE(mgr.set_mode(WifiMode::Sta) == WifiStatus::Ok);
+  REQUIRE(mgr.connect(make_sta_config("Transient")) == WifiStatus::Ok);
+  std::strcpy(hal.snapshot.ssid, "Transient");
+  hal.snapshot.band = WifiBand::Ghz2_4;
+  hal.sta_connected_cb();
+  SECTION("association alone does not supply saved band") {
+    REQUIRE(mgr.add_network("Transient", "pw") == WifiStatus::Ok);
+    hal.sta_disconnected_cb(202);
+    WifiSavedNetwork saved[WIFI_MAX_SAVED_NETWORKS];
+    REQUIRE(mgr.list_saved_networks(saved, WIFI_MAX_SAVED_NETWORKS) == 1);
+    CHECK(saved[0].last_band == WifiBand::Unknown);
+  }
+  SECTION("successful transient connection creates no credential") {
+    hal.got_ip_cb(0x01010101);
+    CHECK_FALSE(mgr.has_saved_networks());
+    CHECK(backend.commit_count == 0);
+  }
+}
+
+TEST_CASE("band persistence failure does not suppress a successful connection",
+          "[wifi-manager][band]") {
+  FakeWifiHal hal;
+  FakeConfigStore backend;
+  WifiManager mgr(hal, backend);
+  REQUIRE(mgr.add_network("Home", "pw") == WifiStatus::Ok);
+  REQUIRE(mgr.set_mode(WifiMode::Sta) == WifiStatus::Ok);
+  REQUIRE(mgr.connect(make_sta_config("Home")) == WifiStatus::Ok);
+  std::strcpy(hal.snapshot.ssid, "Home");
+  hal.snapshot.band = WifiBand::Ghz2_4;
+  backend.commit_should_fail = true;
+  bool connected = false;
+  mgr.set_on_got_ip([&](uint32_t) { connected = true; });
+  hal.sta_connected_cb();
+  hal.got_ip_cb(0x01010101);
+  CHECK(connected);
+  CHECK(mgr.status_snapshot().sta_state == WifiStaState::GotIp);
+  CHECK(backend.commit_count == 2);
 }
