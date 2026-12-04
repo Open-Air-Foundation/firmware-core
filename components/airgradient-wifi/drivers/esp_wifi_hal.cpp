@@ -22,6 +22,17 @@ static constexpr const char *TAG = "EspWifiHal";
 
 namespace {
 
+constexpr uint8_t LAST_2G_CHANNEL = 14;
+#if CONFIG_SOC_WIFI_SUPPORT_5G
+constexpr uint16_t SCAN_2G_CHANNEL_MASK =
+    WIFI_CHANNEL_1 | WIFI_CHANNEL_2 | WIFI_CHANNEL_3 | WIFI_CHANNEL_4 | WIFI_CHANNEL_5 |
+    WIFI_CHANNEL_6 | WIFI_CHANNEL_7 | WIFI_CHANNEL_8 | WIFI_CHANNEL_9 | WIFI_CHANNEL_10 |
+    WIFI_CHANNEL_11 | WIFI_CHANNEL_12 | WIFI_CHANNEL_13 | WIFI_CHANNEL_14;
+constexpr uint32_t SCAN_5G_CHANNEL_MASK = WIFI_CHANNEL_36 | WIFI_CHANNEL_40 | WIFI_CHANNEL_44 |
+                                          WIFI_CHANNEL_48 | WIFI_CHANNEL_149 | WIFI_CHANNEL_153 |
+                                          WIFI_CHANNEL_157 | WIFI_CHANNEL_161;
+#endif
+
 WifiAuthMode _map_auth_mode(wifi_auth_mode_t raw) {
   switch (raw) {
   case WIFI_AUTH_OPEN:
@@ -283,9 +294,13 @@ WifiStatus EspWifiHal::start_scan(const WifiScanConfig &config) {
   wifi_scan_config_t scan_cfg = {};
   scan_cfg.show_hidden = config.show_hidden;
   scan_cfg.scan_type = WIFI_SCAN_TYPE_ACTIVE;
-  // 60 ms/channel keeps a full 42-channel scan inside the ~10 s PMF
-  // SA-Query window of any client on a co-resident SoftAP. Silently
-  // overridden to BT-coex defaults (~240 ms) when BLE is enabled.
+  // Limit explicit scans component-wide. Country/AUTO policy still controls
+  // active/passive behavior; esp_wifi_connect's internal scans are unaffected.
+#if CONFIG_SOC_WIFI_SUPPORT_5G
+  scan_cfg.channel_bitmap.ghz_2_channels = SCAN_2G_CHANNEL_MASK;
+  scan_cfg.channel_bitmap.ghz_5_channels = SCAN_5G_CHANNEL_MASK;
+#endif
+  // Short active dwell reduces SoftAP stalls. BLE coexistence may override it.
   scan_cfg.scan_time.active.min = 0;
   scan_cfg.scan_time.active.max = 60;
   // Non-blocking: completion arrives as WIFI_EVENT_SCAN_DONE.
@@ -339,6 +354,9 @@ WifiStatusSnapshot EspWifiHal::get_status() const {
       std::memcpy(snapshot.ssid, ap.ssid, sizeof(snapshot.ssid) - 1);
       snapshot.ssid[sizeof(snapshot.ssid) - 1] = '\0';
       snapshot.channel = ap.primary;
+      if (ap.primary != 0) {
+        snapshot.band = ap.primary <= LAST_2G_CHANNEL ? WifiBand::Ghz2_4 : WifiBand::Ghz5;
+      }
     }
   }
   return snapshot;

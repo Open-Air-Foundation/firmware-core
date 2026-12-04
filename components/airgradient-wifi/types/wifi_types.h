@@ -133,6 +133,13 @@ enum class WifiPowerSave : uint8_t {
   MaxModem,
 };
 
+// Persisted values: keep assignments stable.
+enum class WifiBand : uint8_t {
+  Unknown = 0,
+  Ghz2_4 = 1,
+  Ghz5 = 2,
+};
+
 enum class WifiMdnsLifecycle : uint8_t {
   StaIpAuto,
   Manual,
@@ -150,6 +157,11 @@ enum class WifiStatus : uint8_t {
 };
 
 // -- Data Structs --
+
+struct WifiSavedNetwork {
+  char ssid[33] = {};
+  WifiBand last_band = WifiBand::Unknown;
+};
 
 struct WifiScanEntry {
   char ssid[33] = {};
@@ -218,6 +230,7 @@ struct WifiStatusSnapshot {
   uint8_t channel = 0;
   char ssid[33] = {};
   uint8_t ap_client_count = 0;
+  WifiBand band = WifiBand::Unknown;
 };
 
 // -- Callbacks --

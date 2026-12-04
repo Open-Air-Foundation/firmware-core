@@ -406,6 +406,12 @@ WifiStatus WifiManager::start_ap(const WifiApConfig &config) {
 // ---------------------------------------------------------------------------
 
 WifiStatus WifiManager::add_network(const char *ssid, const char *password) {
+  if (_sta_state == WifiStaState::GotIp && ssid != nullptr) {
+    const WifiStatusSnapshot snapshot = status_snapshot();
+    if (std::strcmp(snapshot.ssid, ssid) == 0) {
+      return _creds.add(ssid, password, snapshot.band);
+    }
+  }
   return _creds.add(ssid, password);
 }
 
@@ -413,6 +419,16 @@ WifiStatus WifiManager::remove_network(const char *ssid) { return _creds.remove(
 
 uint8_t WifiManager::list_networks(char (*out)[33], uint8_t max) const {
   return _creds.list(out, max);
+}
+
+uint8_t WifiManager::list_saved_networks(WifiSavedNetwork *out, uint8_t max) const {
+  WifiCredential saved[WIFI_MAX_SAVED_NETWORKS];
+  const uint8_t count = _creds.load_all(saved, WIFI_MAX_SAVED_NETWORKS);
+  for (uint8_t i = 0; i < count && i < max; ++i) {
+    std::memcpy(out[i].ssid, saved[i].ssid, sizeof(out[i].ssid));
+    out[i].last_band = saved[i].last_band;
+  }
+  return count;
 }
 
 bool WifiManager::has_saved_networks() const { return _creds.has_networks(); }
@@ -433,6 +449,7 @@ WifiStatusSnapshot WifiManager::status_snapshot() const {
     snapshot.ip = WIFI_IP_INVALID;
     snapshot.rssi = WIFI_RSSI_INVALID;
     snapshot.channel = 0;
+    snapshot.band = WifiBand::Unknown;
     for (uint8_t i = 0; i < sizeof(snapshot.bssid); ++i) {
       snapshot.bssid[i] = 0;
     }
@@ -551,6 +568,11 @@ void WifiManager::_on_hal_got_ip(uint32_t ip) {
   _sta_state = WifiStaState::GotIp;
   _retry_attempt = 0;
   AG_LOGI(TAG, "connected to '%s' (got IP)", _sta_config.ssid);
+  const WifiStatusSnapshot snapshot = status_snapshot();
+  if (snapshot.ssid[0] != '\0' &&
+      _creds.remember_band(snapshot.ssid, snapshot.band) == WifiStatus::Failed) {
+    AG_LOGW(TAG, "could not save connected band for '%s'", snapshot.ssid);
+  }
   _start_mdns_auto_if_configured();
   if (_on_got_ip) {
     _on_got_ip(ip);

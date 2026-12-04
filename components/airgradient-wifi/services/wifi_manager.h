@@ -25,8 +25,8 @@ class ConfigStore;
 /// Callbacks fire in the ESP-IDF system event loop task context.
 /// Callers must not block inside callbacks or call back into WifiManager,
 /// except the credential APIs (add_network / remove_network /
-/// list_networks / has_saved_networks / clear_networks / select_saved_network), which only touch
-/// the ConfigStore and are safe to call from a callback.
+/// list_networks / list_saved_networks / has_saved_networks / clear_networks /
+/// select_saved_network), which are safe to call from a callback.
 ///
 /// ISR-safe: no
 /// Thread-safe: no
@@ -146,11 +146,12 @@ public:
   //
   // Up to WIFI_MAX_SAVED_NETWORKS networks, newest-first, persisted via the
   // injected ConfigStore. Safe to call from a callback (e.g. got-IP): these
-  // only touch the store and never re-enter the connection state machine.
+  // never re-enter the connection state machine.
   // Mutations perform a bounded blocking flash commit.
 
   /// Add (or refresh) a saved network and mark it newest. See
   /// WifiCredentialStore::add for validation and return codes.
+  /// Includes the current band when this SSID has a successful IP connection.
   WifiStatus add_network(const char *ssid, const char *password);
 
   /// Remove a saved network by SSID. See WifiCredentialStore::remove.
@@ -159,6 +160,10 @@ public:
   /// Copy up to max saved SSIDs (newest-first) into out. Returns the saved
   /// entry count.
   uint8_t list_networks(char (*out)[33], uint8_t max) const;
+
+  /// Copy saved SSIDs and last connected bands, without passwords, newest-first.
+  /// Returns the total saved count, copying at most max entries.
+  uint8_t list_saved_networks(WifiSavedNetwork *out, uint8_t max) const;
 
   /// True when at least one network is saved.
   bool has_saved_networks() const;
