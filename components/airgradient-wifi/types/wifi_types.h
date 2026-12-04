@@ -171,9 +171,17 @@ struct WifiScanEntry {
   uint8_t channel = 0;
 };
 
+enum class WifiScanBand : uint8_t {
+  Both,
+  Ghz2_4,
+  Ghz5,
+};
+
 struct WifiScanConfig {
   uint16_t max_results = 20;
   bool show_hidden = false;
+  // Applies only to this explicit scan, not connection/reconnection scans.
+  WifiScanBand band = WifiScanBand::Both;
 };
 
 struct WifiStaConfig {

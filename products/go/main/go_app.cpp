@@ -95,6 +95,29 @@ struct FastPathWifiScan {
   uint64_t deadline_ms = 0;
 };
 
+WifiScanBand saved_network_scan_band(WifiManager &manager) {
+  WifiSavedNetwork saved[WIFI_MAX_SAVED_NETWORKS];
+  const uint8_t count = manager.list_saved_networks(saved, WIFI_MAX_SAVED_NETWORKS);
+  bool has_2g = false;
+  bool has_5g = false;
+  for (uint8_t i = 0; i < count; ++i) {
+    switch (saved[i].last_band) {
+    case WifiBand::Ghz2_4:
+      has_2g = true;
+      break;
+    case WifiBand::Ghz5:
+      has_5g = true;
+      break;
+    default:
+      return WifiScanBand::Both;
+    }
+  }
+  if (has_2g == has_5g) {
+    return WifiScanBand::Both;
+  }
+  return has_2g ? WifiScanBand::Ghz2_4 : WifiScanBand::Ghz5;
+}
+
 void finish_wifi_scan(FastPathWifiScan &scan, const volatile bool &button_pressed,
                       uint32_t max_wait_ms) {
   if (scan.manager == nullptr) {
@@ -504,6 +527,8 @@ GoApp::FastPathResult GoApp::execute_fast_path(const RtcAppState &state,
     wifi_scan.result = RTOS::queue_create(1, sizeof(wifi_scan.ssid));
     if (wifi_scan.result != nullptr && wifi_scan.manager->initialize() == WifiStatus::Ok &&
         wifi_scan.manager->set_mode(WifiMode::Sta) == WifiStatus::Ok) {
+      WifiScanConfig scan_config;
+      scan_config.band = saved_network_scan_band(*wifi_scan.manager);
       wifi_scan.manager->set_on_scan_complete(
           [manager = wifi_scan.manager, result = wifi_scan.result](const WifiScanEntry *results,
                                                                    uint16_t count) {
@@ -512,7 +537,7 @@ GoApp::FastPathResult GoApp::execute_fast_path(const RtcAppState &state,
             RTOS::queue_send(result, ssid);
           });
       const uint64_t scan_started_ms = RTOS::get_time_ms();
-      if (wifi_scan.manager->start_scan() == WifiStatus::Ok) {
+      if (wifi_scan.manager->start_scan(scan_config) == WifiStatus::Ok) {
         wifi_scan.deadline_ms = scan_started_ms + WIFI_RECOVERY_SCAN_TIMEOUT_MS;
       }
     }

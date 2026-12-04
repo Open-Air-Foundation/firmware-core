@@ -50,8 +50,9 @@ public:
     return WifiStatus::Ok;
   }
 
-  WifiStatus start_scan(const WifiScanConfig &) override {
+  WifiStatus start_scan(const WifiScanConfig &config) override {
     scan_calls += 1;
+    last_scan_config = config;
     return scan_status;
   }
 
@@ -135,6 +136,7 @@ public:
   WifiStatus connect_status = WifiStatus::Ok;
   WifiStatusSnapshot snapshot;
   WifiStatus scan_status = WifiStatus::Ok;
+  WifiScanConfig last_scan_config;
   WifiStatus start_mdns_status = WifiStatus::Ok;
   WifiStatus stop_mdns_status = WifiStatus::Ok;
   WifiMode last_mode_set = WifiMode::Off;
@@ -413,6 +415,32 @@ TEST_CASE("start_ap requires AP or APSTA mode", "[wifi-manager][enforcement]") {
   REQUIRE(mgr.start_ap(cfg) == WifiStatus::InvalidState);
   mgr.set_mode(WifiMode::Ap);
   REQUIRE(mgr.start_ap(cfg) == WifiStatus::Ok);
+}
+
+TEST_CASE("scan band restriction applies only to the requested scan", "[wifi-manager][scan]") {
+  FakeWifiHal hal;
+  FakeConfigStore store;
+  WifiManager mgr(hal, store);
+  REQUIRE(mgr.set_mode(WifiMode::Sta) == WifiStatus::Ok);
+  for (const auto band : {WifiScanBand::Ghz2_4, WifiScanBand::Ghz5}) {
+    WifiScanConfig config;
+    config.band = band;
+    config.show_hidden = true;
+    config.max_results = 7;
+    REQUIRE(mgr.start_scan(config) == WifiStatus::Ok);
+    CHECK(hal.last_scan_config.band == band);
+    CHECK(hal.last_scan_config.show_hidden);
+    CHECK(hal.last_scan_config.max_results == 7);
+    hal.scan_complete_cb(nullptr, 0);
+
+    REQUIRE(mgr.start_scan() == WifiStatus::Ok);
+    CHECK(hal.last_scan_config.band == WifiScanBand::Both);
+    hal.scan_complete_cb(nullptr, 0);
+  }
+  REQUIRE(mgr.add_network("Home", "pw") == WifiStatus::Ok);
+  REQUIRE(mgr.add_network("Office", "pw") == WifiStatus::Ok);
+  REQUIRE(mgr.connect(WifiStaConfig{}) == WifiStatus::Ok);
+  CHECK(hal.last_scan_config.band == WifiScanBand::Both);
 }
 
 TEST_CASE("start_scan rejected in Off and AP modes", "[wifi-manager][scan]") {

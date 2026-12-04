@@ -99,6 +99,8 @@ extern uint32_t led_animation_count;
 extern bool led_preserve_output;
 extern uint32_t synced_melody_count;
 extern WifiScanCompleteCallback wake_wifi_scan_callback;
+extern WifiScanConfig wake_wifi_scan_config;
+extern std::vector<WifiSavedNetwork> wake_wifi_saved_networks;
 extern std::string wake_wifi_selected_ssid;
 extern WifiStatus wake_wifi_start_result;
 extern WifiStatus wake_wifi_stop_result;
@@ -3202,6 +3204,11 @@ TEST_CASE("fast path: Energy Saving charts raw temperature and humidity", "[corr
 TEST_CASE("Fallback measurement wake scans once and hands only the selected SSID to runtime",
           "[app][wifi-fallback]") {
   test_spy::reset();
+  const auto band = GENERATE(WifiScanBand::Both, WifiScanBand::Ghz2_4, WifiScanBand::Ghz5);
+  const auto last_band = band == WifiScanBand::Ghz2_4 ? WifiBand::Ghz2_4
+                         : band == WifiScanBand::Ghz5 ? WifiBand::Ghz5
+                                                      : WifiBand::Unknown;
+  test_spy::wake_wifi_saved_networks = {{"HomeNet", last_band}};
   ScopedRetainedClock clock(1000);
   clock.now = 1234;
   MockBoard board;
@@ -3251,6 +3258,7 @@ TEST_CASE("Fallback measurement wake scans once and hands only the selected SSID
   GoApp app(board);
   const auto result = GoAppTestAccess(app).execute_fast_path(state, button);
   CHECK(test_spy::wake_wifi_scan_count == 1);
+  CHECK(test_spy::wake_wifi_scan_config.band == band);
   CHECK(test_spy::cached_measurements.size() == 1);
   CHECK(result.has_measures);
   CHECK((result.handoff.wifi_state == BootWifiState::NetworkFound) == expect_found);
@@ -3274,18 +3282,66 @@ TEST_CASE("Fallback measurement wake scans once and hands only the selected SSID
   CHECK(clock.queue_waits.front() <= 10000);
 }
 
-TEST_CASE("Fallback wake skips WiFi when disabled", "[app][wifi-fallback]") {
+TEST_CASE("Timer wake selects scan bands from every saved SSID", "[app][wifi-fallback]") {
+  test_spy::reset();
+  ScopedRetainedClock clock(1000);
+  MockBoard board;
+  board.settings.wifi_enabled = true;
+  test_spy::wifi_has_saved_networks = true;
+  test_spy::gas_begin_ok = true;
+  WifiScanBand expected = WifiScanBand::Both;
+  auto &saved = test_spy::wake_wifi_saved_networks;
+  SECTION("all three are 2.4 GHz") {
+    saved = {{"Home", WifiBand::Ghz2_4}, {"Office", WifiBand::Ghz2_4}, {"Phone", WifiBand::Ghz2_4}};
+    expected = WifiScanBand::Ghz2_4;
+  }
+  SECTION("all three are 5 GHz") {
+    saved = {{"Home", WifiBand::Ghz5}, {"Office", WifiBand::Ghz5}, {"Phone", WifiBand::Ghz5}};
+    expected = WifiScanBand::Ghz5;
+  }
+  SECTION("mixed bands include the oldest SSID") {
+    saved = {{"Home", WifiBand::Ghz2_4}, {"Office", WifiBand::Ghz2_4}, {"Phone", WifiBand::Ghz5}};
+  }
+  SECTION("unknown in any slot requires both bands") {
+    const auto known = GENERATE(WifiBand::Ghz2_4, WifiBand::Ghz5);
+    const size_t unknown_slot = GENERATE(0, 1, 2);
+    saved = {{"Home", known}, {"Office", known}, {"Phone", known}};
+    saved[unknown_slot].last_band = WifiBand::Unknown;
+  }
+  SECTION("legacy credentials without band metadata") {
+    saved = {{"Home", WifiBand::Unknown}, {"Office", WifiBand::Unknown}};
+  }
+  clock.on_queue_wait = [&](uint32_t) {
+    clock.now += 100;
+    REQUIRE(test_spy::wake_wifi_scan_callback);
+    test_spy::wake_wifi_scan_callback(nullptr, 0);
+  };
+  volatile bool button = false;
+  GoApp app(board);
+  const auto result = GoAppTestAccess(app).execute_fast_path(RtcAppState{}, button);
+  CHECK(test_spy::wake_wifi_scan_config.band == expected);
+  CHECK(test_spy::wake_wifi_scan_count == 1);
+  CHECK(result.outcome == GoAppTestAccess::Outcome::Sleep);
+  CHECK(test_spy::wake_wifi_stop_count == 1);
+}
+
+TEST_CASE("Fallback wake skips WiFi when disabled, unsaved, or already unlocked",
+          "[app][wifi-fallback]") {
   test_spy::reset();
   ScopedRetainedClock clock(1000);
   MockBoard board;
   test_spy::wifi_has_saved_networks = true;
   RtcAppState state{};
-  board.settings.wifi_enabled = false;
+  board.settings.wifi_enabled = true;
   volatile bool button = false;
+  SECTION("Wi-Fi disabled") { board.settings.wifi_enabled = false; }
+  SECTION("no credentials") { test_spy::wifi_has_saved_networks = false; }
+  SECTION("button already pressed") { button = true; }
   GoApp app(board);
   const auto result = GoAppTestAccess(app).execute_fast_path(state, button);
   CHECK(test_spy::wake_wifi_scan_count == 0);
-  CHECK(result.outcome == GoAppTestAccess::Outcome::Sleep);
+  CHECK(result.outcome ==
+        (button ? GoAppTestAccess::Outcome::Promote : GoAppTestAccess::Outcome::Sleep));
 }
 
 TEST_CASE("Finding Wi-Fi keeps fallback corrections until runtime actually connects",

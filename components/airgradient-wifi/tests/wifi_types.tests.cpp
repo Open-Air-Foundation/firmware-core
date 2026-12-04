@@ -27,6 +27,9 @@ TEST_CASE("airgradient-wifi public types expose invalid sentinels", "[airgradien
   REQUIRE(entry.channel == 0);
   REQUIRE(entry.ssid[0] == '\0');
 
+  const WifiScanConfig scan_config;
+  REQUIRE(scan_config.band == WifiScanBand::Both);
+
   const WifiStaConfig sta_config;
   REQUIRE(sta_config.max_retry_count == 5);
   REQUIRE(sta_config.initial_retry_interval_ms == 1000);

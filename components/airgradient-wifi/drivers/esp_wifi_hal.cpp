@@ -24,6 +24,8 @@ namespace {
 
 constexpr uint8_t LAST_2G_CHANNEL = 14;
 #if CONFIG_SOC_WIFI_SUPPORT_5G
+// ESP-IDF channel bitmap bit 0 skips the whole band; zero does not skip it.
+constexpr uint32_t SCAN_BAND_BYPASS = 1U;
 constexpr uint16_t SCAN_2G_CHANNEL_MASK =
     WIFI_CHANNEL_1 | WIFI_CHANNEL_2 | WIFI_CHANNEL_3 | WIFI_CHANNEL_4 | WIFI_CHANNEL_5 |
     WIFI_CHANNEL_6 | WIFI_CHANNEL_7 | WIFI_CHANNEL_8 | WIFI_CHANNEL_9 | WIFI_CHANNEL_10 |
@@ -291,14 +293,25 @@ WifiStatus EspWifiHal::clear_static_ip() {
 }
 
 WifiStatus EspWifiHal::start_scan(const WifiScanConfig &config) {
+  if (config.band != WifiScanBand::Both && config.band != WifiScanBand::Ghz2_4 &&
+      config.band != WifiScanBand::Ghz5) {
+    return WifiStatus::InvalidArgument;
+  }
+#if !CONFIG_SOC_WIFI_SUPPORT_5G
+  if (config.band == WifiScanBand::Ghz5) {
+    return WifiStatus::InvalidArgument;
+  }
+#endif
   wifi_scan_config_t scan_cfg = {};
   scan_cfg.show_hidden = config.show_hidden;
   scan_cfg.scan_type = WIFI_SCAN_TYPE_ACTIVE;
   // Limit explicit scans component-wide. Country/AUTO policy still controls
   // active/passive behavior; esp_wifi_connect's internal scans are unaffected.
 #if CONFIG_SOC_WIFI_SUPPORT_5G
-  scan_cfg.channel_bitmap.ghz_2_channels = SCAN_2G_CHANNEL_MASK;
-  scan_cfg.channel_bitmap.ghz_5_channels = SCAN_5G_CHANNEL_MASK;
+  scan_cfg.channel_bitmap.ghz_2_channels =
+      config.band == WifiScanBand::Ghz5 ? SCAN_BAND_BYPASS : SCAN_2G_CHANNEL_MASK;
+  scan_cfg.channel_bitmap.ghz_5_channels =
+      config.band == WifiScanBand::Ghz2_4 ? SCAN_BAND_BYPASS : SCAN_5G_CHANNEL_MASK;
 #endif
   // Short active dwell reduces SoftAP stalls. BLE coexistence may override it.
   scan_cfg.scan_time.active.min = 0;
