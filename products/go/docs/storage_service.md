@@ -230,6 +230,53 @@ a known zero count from an unavailable count. The legacy
 `get_session_point_count()` and its callers keep their file-size-only behavior,
 returning zero for both empty and unavailable sessions.
 
+### Companion Timing Metadata
+
+Storage can persist and reload timing metadata in `route_NNNNN.meta`, alongside
+`route_NNNNN.bin`. This is storage support only: tracking does not yet create
+metadata or capture clock synchronization, and route reads still return stored
+timestamps unchanged.
+
+The text format uses decimal `key=value` lines terminated by LF:
+
+| Key | Field | Meaning |
+|---|---|---|
+| `c` | `start_clock_s` | Device clock at tracking start |
+| `u` | `start_utc_s` | Resolved tracking start in Unix UTC seconds |
+| `n` | `unsynced_record_count` | Initial complete records using the old clock |
+
+A file containing only `c` loads with `resolved=false`. A resolved mapping
+requires all three fields exactly once. The parser reads by key, ignores
+unknown keys, and rejects incomplete lines, malformed numbers, duplicates,
+and out-of-range fields. Clock values use signed 64-bit seconds; resolved UTC
+must be at least 2020-01-01, and the count fits `uint32_t`.
+Failed reads leave the caller's output unchanged. Missing or invalid metadata
+does not prevent reading route records.
+
+`write_route_time_metadata()` requires an existing route. It writes the complete
+replacement to `route_NNNNN.meta.tmp`, flushes, synchronizes, and closes it,
+then removes the old companion and renames the temporary file to the final
+name. Readers use only the final file. Calls are synchronous and must be
+serialized by the caller; metadata operations do not change the route writer
+or its sync budget.
+
+ESP-IDF FATFS refuses rename over an existing destination, so replacement has
+a gap where no final companion exists. A failed write, flush, sync, or close
+leaves the old companion untouched; a failed rename after removal leaves no
+final mapping. A later write retries the full sequence. Temporary files are
+never promoted automatically. The installed FATFS implementation synchronizes
+unlink and rename through `sync_fs()`; the NAND `CTRL_SYNC` path calls
+`spi_nand_flash_sync()`. This does not establish atomic replacement or guarantee
+filesystem integrity during power interruption; on-device verification remains
+necessary.
+
+Deleting a route removes its companion and temporary file first. A cleanup
+failure returns false and preserves the route file, though one companion may
+already have been removed. Clearing routes also removes orphan metadata files.
+Creating a fresh route removes stale companions for that ID before opening
+the binary file and fails if cleanup fails. Refusing an existing route or
+resuming it preserves its metadata. Companions never appear in session lists.
+
 ### Durability Budget
 
 Route creation, the first append, and subsequent appends have separate
@@ -310,7 +357,8 @@ surfacing, and `_last_fsync_ms` update behavior directly via call counts
 without depending on libc buffering or FATFS cache semantics. Production
 builds compile to direct `fflush` / `fsync` calls with no overhead.
 
-The seam also injects partial measurement writes, capacity-query failure, and
+The seam also injects metadata write, flush, sync, close, removal, and rename
+failures, partial measurement writes, capacity-query failure, and
 free-space/reclamation results for log tests. The normal host capacity query
 uses `statvfs()`; firmware uses `esp_vfs_fat_info()`.
 
@@ -492,6 +540,9 @@ because each one is at least one window after the previous successful sync.
 empty-file and first-append synchronization, sync failures, and torn-record
 truncation, shared-writer ownership, measurement rotation, sequence recovery,
 oldest-file reclamation, download protection, and log read/delete failures.
+Metadata tests cover resolved and unresolved round trips, field validation,
+replacement failures and retries, final-file-only reads, companion cleanup,
+session ID reuse, and unchanged route bytes.
 [`go_orchestrator.tests.cpp`](../tests/go_orchestrator.tests.cpp) and
 [`go_app.tests.cpp`](../tests/go_app.tests.cpp) cover logging policy and boot paths.
 Use the
