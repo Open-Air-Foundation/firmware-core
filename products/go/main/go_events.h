@@ -20,6 +20,7 @@ enum class EventType : uint8_t {
   PmSensorAsleep,       // no payload (PM sleep done; orchestrator may isolate now)
   SensorTestDone,       // payload: SensorTestResults sensor_test_results (bulk AQ self-test)
   GpsFixUpdate,         // payload: GpsData
+  GpsTimeSynced,        // no payload; system clock already synchronized
   InputPress,           // payload: InputEventData
   ShakeDetected,        // payload: uint32_t shake_detected_ms (monotonic uptime)
 

@@ -862,6 +862,9 @@ void Orchestrator::dispatch(const Event &event) {
   case EventType::GpsFixUpdate:
     on_gps_fix(event.gps_data);
     break;
+  case EventType::GpsTimeSynced:
+    request_background_display_update();
+    break;
   case EventType::InputPress:
     on_input(event.input);
     break;
@@ -1387,8 +1390,6 @@ void Orchestrator::on_gps_fix(const GpsData &data) {
     return; // GPS disabled in settings and not testing; ignore
   }
   const bool fix_changed = is_fix_valid(_latest_gps.fix) != is_fix_valid(data.fix);
-  const bool time_acquired =
-      !is_gps_timestamp_valid(_latest_gps.timestamp) && is_gps_timestamp_valid(data.timestamp);
   _latest_gps = data;
 
   AG_LOGI(TAG, "gps_fix: lat=%.6f lon=%.6f alt=%.1f fix=%d sat=%d hdop=%.1f",
@@ -1405,8 +1406,7 @@ void Orchestrator::on_gps_fix(const GpsData &data) {
       _svc.led_service.back_breathe({0, 255, 0}, GPS_TEST_FIX_BREATHE_MS);
     }
     update_display();
-  } else if (fix_changed || (time_acquired && is_utc_time_valid(time(nullptr)))) {
-    // GPS can establish UTC without changing position-fix validity.
+  } else if (fix_changed) {
     request_background_display_update();
   }
 }
@@ -2889,7 +2889,7 @@ void Orchestrator::on_ble_config_write() {
         _svc.gps_service.set_aiding_data(result.aiding);
       }
       if (has_time) {
-        // GPSService might delay the execution, hence if time available, still can sync it
+        // Apply immediately here; the GPS worker only forwards aiding to the receiver.
         RTOS::set_system_time_from_epoch(result.aiding.epoch_s);
         if (time_was_valid != is_utc_time_valid(time(nullptr))) {
           request_background_display_update();

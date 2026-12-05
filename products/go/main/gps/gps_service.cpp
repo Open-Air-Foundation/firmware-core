@@ -12,6 +12,7 @@
 #include "ag_log.h"
 #include "decimal64.h"
 #include "go_events.h"
+#include "go_type_helpers.hpp"
 #include "rtos.h"
 
 #include <algorithm>
@@ -254,7 +255,6 @@ bool GpsService::activate_receiver() {
 void GpsService::run() {
   while (_running) {
     update_latest_fix({});
-    _clock_synced = false;
     if (_sleep_interval_ms != 0) {
       run_sleep_loop(_sleep_interval_ms);
     } else {
@@ -299,6 +299,8 @@ void GpsService::run_acquisition() {
 
   uint64_t last_post_ms = 0;
   uint32_t wait_ms = 0;
+  bool time_announced = false;
+  bool clock_synced = false;
 
   // Complete each aiding/read/publish iteration before handling the next job.
   // The first check also handles requests received during receiver setup.
@@ -322,10 +324,7 @@ void GpsService::run_acquisition() {
                 aid_local.latitude, aid_local.longitude, aid_local.altitude_m, aid_local.pos_acc_m,
                 format_int64_decimal(aid_local.epoch_s, epoch_text),
                 static_cast<unsigned>(aid_local.time_acc_ms));
-        if (!_clock_synced && has_aiding_time(aid_local)) {
-          RTOS::set_system_time_from_epoch(aid_local.epoch_s);
-          // Do not set _clock_synced: GPS-derived time from RMC is more accurate
-        }
+        // BLE already applied this time on the orchestrator task.
         _driver.inject_aiding(aid_local);
       }
     }
@@ -334,11 +333,12 @@ void GpsService::run_acquisition() {
     if (had_data) {
       const GpsData data = _driver.get_data();
       update_latest_fix(data);
-
-      if (!_clock_synced && is_gps_timestamp_valid(data.timestamp)) {
-        sync_system_clock(data.timestamp);
-        _clock_synced = true;
+      if (!clock_synced) {
+        clock_synced = sync_system_clock(data.timestamp);
       }
+    }
+    if (clock_synced && !time_announced) {
+      time_announced = post_time_synced_event();
     }
 
     const uint64_t now_ms = RTOS::get_time_ms();
@@ -378,9 +378,11 @@ void GpsService::post_fix_event() {
   RTOS::queue_send(_event_queue, &evt, 0);
 }
 
-void GpsService::sync_system_clock(const GpsTimestamp &ts) {
-  // GPS timestamps are UTC.  On ESP-IDF the default timezone is UTC, so
-  // mktime() produces the correct POSIX epoch without timezone adjustment.
+bool GpsService::sync_system_clock(const GpsTimestamp &ts) {
+  if (!is_gps_timestamp_valid(ts)) {
+    return false;
+  }
+  // GPS timestamps and the ESP-IDF default timezone are UTC.
   struct tm t{};
   t.tm_year = ts.year - 1900;
   t.tm_mon = ts.month - 1;
@@ -390,7 +392,16 @@ void GpsService::sync_system_clock(const GpsTimestamp &ts) {
   t.tm_sec = ts.second;
   t.tm_isdst = 0;
   const time_t epoch = mktime(&t);
-  if (epoch != static_cast<time_t>(-1)) {
-    RTOS::set_system_time_from_epoch(static_cast<int64_t>(epoch));
+  if (!is_utc_time_valid(epoch)) {
+    return false;
   }
+  RTOS::set_system_time_from_epoch(epoch);
+  return true;
+}
+
+bool GpsService::post_time_synced_event() {
+  Event event{};
+  event.type = EventType::GpsTimeSynced;
+  // Retry only the notification if the queue is full; the clock is already set.
+  return RTOS::queue_send(_event_queue, &event, 0);
 }

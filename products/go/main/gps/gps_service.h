@@ -2,7 +2,7 @@
  * AirGradient Go — GPS Service
  *
  * Runs as an independent RTOS task that calls GpsDriver::read() in a loop,
- * updates the latest fix, syncs the system clock on the first valid timestamp,
+ * updates the latest fix, synchronizes the clock and announces completion,
  * and posts GpsFixUpdate events to the orchestrator event queue at the
  * configured interval.
  *
@@ -96,7 +96,8 @@ public:
   /// Provide A-GNSS aiding data for injection.  Thread-safe: may be called
   /// before start() or while the task is running (e.g. when new data arrives
   /// via BLE).  The data is forwarded to GpsDriver::inject_aiding() on the
-  /// next task-loop iteration.
+  /// next task-loop iteration. The caller owns system-clock updates; receiver
+  /// injection does not reapply aiding time to the system clock.
   void set_aiding_data(const GpsAidingData &data);
 
 #ifdef TEST_HOST
@@ -113,9 +114,8 @@ private:
   RtosTaskHandle _task_handle = nullptr;
   mutable RtosMutex _mutex;
   RtosBinarySemaphore _done_sem; // signalled by task before self-delete
-  bool _clock_synced = false;
-  GpsAidingData _aiding_data;   // protected by _mutex
-  bool _aiding_pending = false; // protected by _mutex
+  GpsAidingData _aiding_data;    // protected by _mutex
+  bool _aiding_pending = false;  // protected by _mutex
   // Worker owns baud while running; lifecycle caller joins before accessing it.
   int _baud_rate;
   uint64_t _wake_deadline_ms; // worker-owned; external reads only after stop()
@@ -132,7 +132,8 @@ private:
   bool send_sleep(uint32_t duration_ms, bool maintenance = false);
   bool activate_receiver(); // cancellable wait, then acquisition setup
 
-  void update_latest_fix(const GpsData &data);    // writes under mutex
-  void post_fix_event();                          // post GpsData to event queue
-  void sync_system_clock(const GpsTimestamp &ts); // set ESP32 RTC from GPS time
+  void update_latest_fix(const GpsData &data); // writes under mutex
+  void post_fix_event();                       // post GpsData to event queue
+  bool sync_system_clock(const GpsTimestamp &ts);
+  bool post_time_synced_event();
 };

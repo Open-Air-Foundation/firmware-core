@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <functional>
+#include <cstdio>
 #include <deque>
 #include <vector>
 
@@ -54,6 +55,9 @@ public:
   }
   static RtosTaskHandle task_handle(const GpsService &service) { return service._task_handle; }
   static uint32_t active_interval(const GpsService &service) { return service._sleep_interval_ms; }
+  static bool sync_time(GpsService &service, const GpsTimestamp &ts) {
+    return service.sync_system_clock(ts);
+  }
   static void seed_fix(GpsService &service) {
     GpsData data;
     data.position.latitude = 13.0;
@@ -72,6 +76,12 @@ public:
   std::function<void()> on_wait;
   std::vector<uint32_t> waits;
   std::vector<Event> events;
+  int reject_time_events = 0;
+  int time_event_attempts = 0;
+  std::vector<int64_t> clock_updates;
+  void set_system_time_from_epoch_impl(int64_t epoch_s) override {
+    clock_updates.push_back(epoch_s);
+  }
   bool notification_pending = false;
   uint32_t notification_value = 0;
 
@@ -81,7 +91,15 @@ public:
   }
 
   bool queue_send_impl(RtosQueueHandle, const void *item, uint32_t) override {
-    events.push_back(*static_cast<const Event *>(item));
+    const auto &event = *static_cast<const Event *>(item);
+    if (event.type == EventType::GpsTimeSynced) {
+      ++time_event_attempts;
+      if (reject_time_events > 0) {
+        --reject_time_events;
+        return false;
+      }
+    }
+    events.push_back(event);
     return true;
   }
 
@@ -212,7 +230,7 @@ struct Fixture {
   ServiceClock clock;
   ServiceSerial serial;
   GpsDriver driver{serial};
-  GpsService service{driver, nullptr, GpsService::Config{}};
+  GpsService service{driver, reinterpret_cast<RtosQueueHandle>(&clock), GpsService::Config{}};
 
   Fixture() { RTOS::set_instance(&clock); }
   ~Fixture() {
@@ -251,6 +269,76 @@ TEST_CASE_METHOD(Fixture, "GPS connection probe waits three seconds at each baud
   CHECK(clock.retained_ms - start_ms == 6000);
   CHECK(serial.opened_bauds == std::vector<int>{9600, 115200});
   CHECK_FALSE(serial.open);
+}
+
+TEST_CASE_METHOD(Fixture, "GPS synchronizes valid UTC immediately", "[gps_service][time_event]") {
+  GpsTimestamp timestamp{.year = 2026, .month = 1, .day = 1, .valid = true};
+  REQUIRE(GpsServiceTestAccess::sync_time(service, timestamp));
+  CHECK(clock.clock_updates == std::vector<int64_t>{1767225600});
+}
+
+TEST_CASE_METHOD(Fixture, "GPS ignores unavailable or pre-2020 UTC", "[gps_service][time_event]") {
+  GpsTimestamp timestamp{.year = 2026, .month = 1, .day = 1, .valid = true};
+  SECTION("invalid timestamp") { timestamp.valid = false; }
+  SECTION("before minimum UTC") { timestamp.year = 2019; }
+  CHECK_FALSE(GpsServiceTestAccess::sync_time(service, timestamp));
+  CHECK(clock.events.empty());
+  CHECK(clock.clock_updates.empty());
+}
+
+TEST_CASE_METHOD(Fixture,
+                 "GPS synchronizes before notification and retries without resynchronizing",
+                 "[gps_service][time_event]") {
+  clock.reject_time_events = 1;
+  clock.on_wait = [&] {
+    if (clock.waits.size() == 1) {
+      std::string sentence = "GPRMC,000000.00,A,4717.11364,N,00833.91565,E,0.004,77.52,010126,,,A";
+      unsigned checksum = 0;
+      for (const char byte : sentence) {
+        checksum ^= static_cast<unsigned char>(byte);
+      }
+      char tail[8];
+      snprintf(tail, sizeof(tail), "*%02X\r\n", checksum);
+      sentence = "$" + sentence + tail;
+      serial.rx.insert(serial.rx.end(), sentence.begin(), sentence.end());
+    } else if (clock.waits.size() == 2) {
+      CHECK(clock.time_event_attempts == 1);
+      CHECK(clock.clock_updates == std::vector<int64_t>{1767225600});
+    } else if (clock.waits.size() == 3) {
+      CHECK(clock.time_event_attempts == 2);
+    } else {
+      CHECK(clock.time_event_attempts == 2);
+      GpsServiceTestAccess::cancel(service);
+    }
+    clock.delay_ms_impl(1000);
+  };
+  GpsServiceTestAccess::run(service);
+  int time_events = 0;
+  for (const auto &event : clock.events) {
+    if (event.type == EventType::GpsTimeSynced) {
+      ++time_events;
+    }
+  }
+  CHECK(time_events == 1);
+  CHECK(clock.clock_updates == std::vector<int64_t>{1767225600});
+}
+
+TEST_CASE_METHOD(Fixture, "GPS receiver aiding does not change the system clock",
+                 "[gps_service][time_event]") {
+  GpsAidingData aiding{};
+  aiding.epoch_s = 1767225600;
+  service.set_aiding_data(aiding);
+  clock.on_wait = [&] { GpsServiceTestAccess::cancel(service); };
+  GpsServiceTestAccess::run(service);
+  bool time_injected = false;
+  for (const auto &write : serial.writes) {
+    if (write.bytes.size() >= 8 && write.bytes[2] == 0x0B && write.bytes[3] == 0x11) {
+      time_injected = true;
+    }
+  }
+  CHECK(time_injected);
+  CHECK(clock.time_event_attempts == 0);
+  CHECK(clock.clock_updates.empty());
 }
 
 TEST_CASE_METHOD(Fixture, "GPS connection probe detects valid NMEA without sending a command",

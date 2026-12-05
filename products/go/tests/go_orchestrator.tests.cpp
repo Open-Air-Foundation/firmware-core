@@ -8491,6 +8491,20 @@ TEST_CASE("BMS icons: unchanged charging and source only refresh the BLE snapsho
   CHECK(A::latest_power(orch).battery_percentage == 75);
 }
 
+TEST_CASE("GPS synchronization notification refreshes display without setting the clock",
+          "[Orchestrator][gps_time]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  A::set_tracking_state(
+      orch, GENERATE(TrackingState::Idle, TrackingState::Recording, TrackingState::Paused));
+  const auto updates = DisplayService::spy_update_count;
+  Event event{};
+  event.type = EventType::GpsTimeSynced;
+  A::dispatch(orch, event);
+  CHECK_FALSE(f.mock_rtos.system_time_set);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+}
+
 TEST_CASE("GPS time acquisition refreshes the clock icon without a position fix",
           "[Orchestrator][status]") {
   TestFixture f;
@@ -8504,6 +8518,10 @@ TEST_CASE("GPS time acquisition refreshes the clock icon without a position fix"
   CHECK(DisplayService::spy_update_count == updates);
   data.timestamp.valid = true;
   A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates);
+  Event event{};
+  event.type = EventType::GpsTimeSynced;
+  A::dispatch(orch, event);
   CHECK(DisplayService::spy_update_count == updates + 1);
   CHECK_FALSE(A::build_context(orch).connectivity.gps_fix);
   A::on_gps_fix(orch, data);
@@ -8523,7 +8541,10 @@ TEST_CASE("Clock status waits for Home when menus suppress GPS updates", "[Orche
   data.timestamp.valid = true;
   f.ui_manager.set_screen(Screen::Settings);
   const auto updates = DisplayService::spy_update_count;
-  A::on_gps_fix(orch, data);
+  Event event{};
+  event.type = EventType::GpsTimeSynced;
+  A::dispatch(orch, event);
+  CHECK_FALSE(f.mock_rtos.system_time_set);
   CHECK(DisplayService::spy_update_count == updates);
   f.ui_manager.set_screen(Screen::Home);
   REQUIRE(A::update_display(orch));
@@ -8544,7 +8565,9 @@ TEST_CASE("Clock status uses the existing busy-display retry without repeated GP
   data.timestamp.valid = true;
   const auto updates = DisplayService::spy_update_count;
   DisplayService::spy_worker_busy = true;
-  A::on_gps_fix(orch, data);
+  Event event{};
+  event.type = EventType::GpsTimeSynced;
+  A::dispatch(orch, event);
   CHECK(DisplayService::spy_update_count == updates + 1);
   now += 50;
   A::on_gps_fix(orch, data);
