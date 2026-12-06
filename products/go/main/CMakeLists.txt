@@ -13,6 +13,7 @@ idf_component_register(
          "go_input.cpp"
          "go_local_api.cpp"
          "go_orchestrator.cpp"
+         "tracking/go_tracking_session.cpp"
          "go_ota.cpp"
          "go_power.cpp"
          "go_sensor_producer.cpp"

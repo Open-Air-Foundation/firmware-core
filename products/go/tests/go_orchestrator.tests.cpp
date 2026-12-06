@@ -31,7 +31,7 @@
 #include "go_input.h"
 #include "go_local_api.h"
 #include "go_orchestrator.h"
-#include "go_tracking_session.h"
+#include "tracking/go_tracking_session.h"
 #include "go_type_helpers.hpp"
 #include "go_accel_test_access.h"
 #include "gps/gps_power_policy.h"
@@ -655,13 +655,13 @@ public:
   static Behavior behavior(const Orchestrator &o) { return o._behavior; }
   static LockState lock_state(const Orchestrator &o) { return o._lock_state; }
   static bool gps_enabled(const Orchestrator &o) { return o._gps_enabled; }
-  static bool tracking_active(const Orchestrator &o) {
-    return tracking_session_active(o._tracking_state);
+  static bool tracking_active(const Orchestrator &o) { return o._tracking.active(); }
+  static uint32_t tracking_session_id(const Orchestrator &o) { return o._tracking.id(); }
+  static const TrackingTiming &tracking_timing(const Orchestrator &o) {
+    return o._tracking._timing;
   }
-  static uint32_t tracking_session_id(const Orchestrator &o) { return o._tracking_session_id; }
-  static const TrackingTiming &tracking_timing(const Orchestrator &o) { return o._tracking_timing; }
   static void set_tracking_timing(Orchestrator &o, const TrackingTiming &timing) {
-    o._tracking_timing = timing;
+    o._tracking._timing = timing;
   }
   static bool first_measurement_done(const Orchestrator &o) { return o._first_measurement_done; }
   static const MeasuresAGo &cached_measures(const Orchestrator &o) { return o._raw_measures; }
@@ -721,15 +721,15 @@ public:
     return o.start_tracking(minutes);
   }
   static bool set_duration(Orchestrator &o, uint16_t minutes) {
-    return o.set_tracking_duration(minutes);
+    return o._tracking.set_duration(minutes);
   }
-  static uint64_t tracking_deadline(const Orchestrator &o) { return o._tracking_stop_ms; }
+  static uint64_t tracking_deadline(const Orchestrator &o) { return o._tracking._stop_ms; }
   static void check_deadline(Orchestrator &o) { o.check_tracking_deadline(); }
   static bool pause_tracking(Orchestrator &o) { return o.pause_tracking(); }
   static bool resume_tracking(Orchestrator &o) { return o.resume_tracking(); }
-  static TrackingState tracking_state(const Orchestrator &o) { return o._tracking_state; }
+  static TrackingState tracking_state(const Orchestrator &o) { return o._tracking.state(); }
   static void set_tracking_state(Orchestrator &o, TrackingState state) {
-    o._tracking_state = state;
+    o._tracking._state = state;
     o._behavior = state == TrackingState::Idle ? Behavior::Idle : Behavior::Tracking;
     o._svc.ui_manager.sync_tracking_state(state);
   }
@@ -6159,20 +6159,25 @@ TEST_CASE("on_ble_config_write: unknown key wins precedence over single_field_on
 // 13. Session ID Generation
 // ============================================================================
 
-TEST_CASE("generate_tracking_session_id: returns a 5-digit random ID", "[Orchestrator][session]") {
+TEST_CASE("TrackingSession starts with a 5-digit random ID", "[Orchestrator][session]") {
   TestFixture f;
 
-  uint32_t id = generate_tracking_session_id(f.storage_service);
+  TrackingSession session(f.storage_service);
+  REQUIRE(session.start(0));
+  const uint32_t id = session.id();
   REQUIRE(id >= 10000);
   REQUIRE(id <= 99999);
 }
 
-TEST_CASE("generate_tracking_session_id: successive calls avoid an existing session",
-          "[Orchestrator][session]") {
+TEST_CASE("TrackingSession avoids an existing route ID", "[Orchestrator][session]") {
   TestFixture f;
-  const uint32_t first_id = generate_tracking_session_id(f.storage_service);
+  TrackingSession session(f.storage_service);
+  REQUIRE(session.start(0));
+  const uint32_t first_id = session.id();
+  session.stop();
   test_spy::existing_route_session_ids.insert(first_id);
-  const uint32_t second_id = generate_tracking_session_id(f.storage_service);
+  REQUIRE(session.start(0));
+  const uint32_t second_id = session.id();
 
   REQUIRE(first_id >= 10000);
   REQUIRE(first_id <= 99999);
@@ -6181,8 +6186,7 @@ TEST_CASE("generate_tracking_session_id: successive calls avoid an existing sess
   CHECK(second_id != first_id);
 }
 
-TEST_CASE("generate_tracking_session_id: returns 0 when all retries collide",
-          "[Orchestrator][session]") {
+TEST_CASE("TrackingSession stays idle when all ID retries collide", "[Orchestrator][session]") {
   TestFixture f;
 
   // Pre-seed every possible 5-digit ID as taken. The bounded retry loop
@@ -6192,7 +6196,10 @@ TEST_CASE("generate_tracking_session_id: returns 0 when all retries collide",
     test_spy::existing_route_session_ids.insert(id);
   }
 
-  CHECK(generate_tracking_session_id(f.storage_service) == 0);
+  TrackingSession session(f.storage_service);
+  CHECK_FALSE(session.start(0));
+  CHECK(session.state() == TrackingState::Idle);
+  CHECK(session.id() == 0);
 }
 
 // ============================================================================
