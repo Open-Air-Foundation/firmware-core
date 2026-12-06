@@ -1,0 +1,151 @@
+#include "board.h"
+
+#include "ag_log.h"
+#include "airgradient_watchdog.h"
+#include "esp_efuse.h"
+#include "native_gpio.h"
+#include "rtos.h"
+
+namespace {
+
+namespace one_gen10 {
+// ONE Gen 10, MCU-side signal names. UART1 is on the cellular header.
+constexpr gpio_num_t I2C_SDA = GPIO_NUM_7;
+constexpr gpio_num_t I2C_SCL = GPIO_NUM_6;
+constexpr gpio_num_t CO2_RX = GPIO_NUM_4;
+constexpr gpio_num_t CO2_TX = GPIO_NUM_5;
+constexpr gpio_num_t CO2_BUSY = GPIO_NUM_26;
+constexpr gpio_num_t PM_RX = GPIO_NUM_12;
+constexpr gpio_num_t PM_TX = GPIO_NUM_11;
+constexpr spi_host_device_t DISPLAY_SPI = SPI2_HOST;
+constexpr gpio_num_t DISPLAY_CLK = GPIO_NUM_0;
+constexpr gpio_num_t DISPLAY_MOSI = GPIO_NUM_1;
+constexpr gpio_num_t DISPLAY_CS = GPIO_NUM_2;
+constexpr gpio_num_t DISPLAY_DC = GPIO_NUM_8;
+constexpr gpio_num_t DISPLAY_BUSY = GPIO_NUM_9;
+constexpr gpio_num_t DISPLAY_RESET = GPIO_NUM_10;
+constexpr gpio_num_t TOUCH_INT = GPIO_NUM_25;
+constexpr gpio_num_t TOUCH_PWM = GPIO_NUM_3;
+constexpr gpio_num_t LED_DATA = GPIO_NUM_27;
+constexpr gpio_num_t WATCHDOG_DONE = GPIO_NUM_15;
+} // namespace one_gen10
+
+constexpr char TAG[] = "OneOpenAirBoard";
+constexpr unsigned IDENTITY_OFFSET_BITS = 0;
+constexpr unsigned IDENTITY_SIZE_BITS = 8;
+constexpr uint32_t WATCHDOG_FEED_INTERVAL_MS = 60000;
+constexpr int S8_S88_BAUD = 9600;
+constexpr int PMS5003_BAUD = 9600;
+constexpr unsigned I2C_GLITCH_FILTER_CYCLES = 7;
+
+BoardStartup detect_board() {
+  uint8_t id = 0;
+  const esp_err_t err =
+      esp_efuse_read_block(EFUSE_BLK_USER_DATA, &id, IDENTITY_OFFSET_BITS, IDENTITY_SIZE_BITS);
+  const BoardStartup startup = select_board(err == ESP_OK, id);
+  switch (startup) {
+  case BoardStartup::Gen10:
+    AG_LOGI(TAG, "eFuse 0x%02X: ONE Generation 10", id);
+    break;
+  case BoardStartup::Unprovisioned:
+    AG_LOGE(TAG, "eFuse 0x00: unsupported, unprovisioned board");
+    break;
+  case BoardStartup::Unsupported:
+    AG_LOGE(TAG, "eFuse 0x%02X: unsupported board", id);
+    break;
+  case BoardStartup::ReadError:
+    AG_LOGE(TAG, "Cannot read board identity: %s", esp_err_to_name(err));
+    break;
+  }
+  return startup;
+}
+
+} // namespace
+
+Board::Board() : _watchdog([this] { watchdog::feed(gpio::native::hal, _watchdog_done); }) {}
+
+void Board::init() {
+  _model = detect_board();
+  if (_model != BoardStartup::Gen10) {
+    for (;;) {
+      RTOS::task_notify_take(UINT32_MAX);
+    }
+  }
+
+  init_watchdog(one_gen10::WATCHDOG_DONE);
+  init_i2c(one_gen10::I2C_SDA, one_gen10::I2C_SCL);
+  init_spi(one_gen10::DISPLAY_SPI, one_gen10::DISPLAY_CS, one_gen10::DISPLAY_CLK,
+           one_gen10::DISPLAY_MOSI);
+
+  _co2_uart.emplace(LP_UART_NUM_0, one_gen10::CO2_RX, one_gen10::CO2_TX);
+  const bool co2_ready = _co2_uart->begin(S8_S88_BAUD);
+  AG_LOGI(TAG, "CO2 LP UART: %s", co2_ready ? "ready" : "unavailable");
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+  _pm_uart.emplace(UART_NUM_0, one_gen10::PM_RX, one_gen10::PM_TX);
+  const bool pm_ready = _pm_uart->begin(PMS5003_BAUD);
+  AG_LOGI(TAG, "PM UART0: %s", pm_ready ? "ready" : "unavailable");
+#else
+  AG_LOGW(TAG, "PM UART0 disabled: select USB Serial/JTAG as the primary console in menuconfig");
+#endif
+}
+
+void Board::init_watchdog(gpio_num_t done) {
+  _watchdog_done = done;
+  if (watchdog::init(gpio::native::hal, done)) {
+    watchdog::feed(gpio::native::hal, done);
+    (void)_watchdog.start(WATCHDOG_FEED_INTERVAL_MS, RTOS::get_time_ms());
+  } else {
+    AG_LOGE(TAG, "Failed to initialize watchdog DONE");
+  }
+}
+
+void Board::init_i2c(gpio_num_t sda, gpio_num_t scl) {
+  i2c_master_bus_config_t i2c{};
+  i2c.i2c_port = I2C_NUM_0;
+  i2c.sda_io_num = sda;
+  i2c.scl_io_num = scl;
+  i2c.clk_source = I2C_CLK_SRC_DEFAULT;
+  i2c.glitch_ignore_cnt = I2C_GLITCH_FILTER_CYCLES;
+  // R12 and R13 provide external pull-ups.
+  const esp_err_t i2c_err = i2c_new_master_bus(&i2c, &_i2c_bus);
+  AG_LOGI(TAG, "Sensor I2C: %s", esp_err_to_name(i2c_err));
+}
+
+void Board::init_spi(spi_host_device_t host, gpio_num_t cs, gpio_num_t clk, gpio_num_t mosi) {
+  // Deselect the panel before enabling its clock and data pins.
+  if (gpio::native::hal.configure(cs, gpio::Mode::Output, gpio::PullMode::Floating,
+                                  gpio::InterruptType::Disabled, 1)) {
+    spi_bus_config_t spi{};
+    spi.sclk_io_num = clk;
+    spi.mosi_io_num = mosi;
+    spi.miso_io_num = -1;
+    spi.quadwp_io_num = -1;
+    spi.quadhd_io_num = -1;
+    spi.data4_io_num = -1;
+    spi.data5_io_num = -1;
+    spi.data6_io_num = -1;
+    spi.data7_io_num = -1;
+    const esp_err_t spi_err = spi_bus_initialize(host, &spi, SPI_DMA_CH_AUTO);
+    if (spi_err == ESP_OK) {
+      _display_spi = host;
+    }
+    AG_LOGI(TAG, "Display SPI: %s", esp_err_to_name(spi_err));
+  } else {
+    AG_LOGE(TAG, "Display SPI unavailable: cannot deselect panel");
+  }
+}
+
+Board::~Board() {
+  if (_pm_uart) {
+    _pm_uart->end();
+  }
+  if (_co2_uart) {
+    _co2_uart->end();
+  }
+  if (_display_spi) {
+    spi_bus_free(*_display_spi);
+  }
+  if (_i2c_bus != nullptr) {
+    i2c_del_master_bus(_i2c_bus);
+  }
+}

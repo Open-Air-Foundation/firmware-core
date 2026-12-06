@@ -3,8 +3,7 @@
 #include "measures_types.h"
 #include "rtos.h"
 
-namespace oneopenair {
-
+class PeriodicTimer;
 class SensorProducer;
 
 class MeasurementConsumer {
@@ -15,16 +14,20 @@ public:
 
 class Orchestrator {
 public:
-  Orchestrator(RtosQueueHandle events, SensorProducer &producer, MeasurementConsumer &consumer)
-      : _events(events), _producer(producer), _consumer(consumer) {}
+  // The referenced services must outlive the orchestrator.
+  struct Services {
+    SensorProducer &sensor_producer;
+    MeasurementConsumer &consumer;
+    PeriodicTimer &watchdog;
+  };
+
+  Orchestrator(RtosQueueHandle events, Services services) : _events(events), _services(services) {}
 
   bool start();
-  bool process_next_event(uint32_t timeout_ms);
+  [[noreturn]] void run();
+  bool process_next_event();
 
 private:
   RtosQueueHandle _events;
-  SensorProducer &_producer;
-  MeasurementConsumer &_consumer;
+  Services _services;
 };
-
-} // namespace oneopenair

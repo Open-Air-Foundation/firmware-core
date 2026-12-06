@@ -6,15 +6,24 @@ Generation 9 indoor and Open Air outdoor monitors will share that binary.
 
 ## Hardware Notes
 
-The [Indoor board definition](main/board/one_indoor.h) currently supplies the
-model name. Pin assignments, buses, and peripheral initialization are pending.
-At boot, the firmware logs one synthetic CO₂ sample to exercise the measurement
-path. The `Placeholder CO2 sample: 500 ppm` message identifies that sample.
+The ESP32-C5 build recognizes ONE Gen 10 from eFuse identity
+`0xA6`. At boot it reports the identity and controller initialization results,
+then logs one synthetic `Placeholder CO2 sample: 500 ppm` to exercise the
+event path. See [board bring-up](ARCHITECTURE.md#board-bring-up) for the pin
+assignments and bench checks.
 
 ## Build and Test
 
 From the repository root, follow the [ESP-IDF setup](../../README.md#build-firmware)
 and run the product build in that shell. The product defaults select ESP32-C5.
+
+For a new local configuration, open `idf.py -C products/oneopenair menuconfig`
+and select **Component config → ESP System Settings → Channel for console
+output → USB Serial/JTAG Controller** before building.
+
+| Symbol | Required Setting | Purpose |
+|---|---|---|
+| `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG` | `y` | Sends application logs over native USB and frees UART0 for the PM connector. |
 
 ```sh
 idf.py -C products/oneopenair build

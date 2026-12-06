@@ -2,8 +2,6 @@
 
 #include "rtos.h"
 
-namespace oneopenair {
-
 class SensorProducer {
 public:
   explicit SensorProducer(RtosQueueHandle events) : _events(events) {}
@@ -12,5 +10,3 @@ public:
 private:
   RtosQueueHandle _events;
 };
-
-} // namespace oneopenair

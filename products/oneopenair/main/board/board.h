@@ -1,0 +1,34 @@
+#pragma once
+
+#include "airgradient_uart.h"
+#include "board_identity.h"
+#include "driver/i2c_master.h"
+#include "driver/spi_master.h"
+#include "periodic_timer.h"
+
+#include <optional>
+
+class Board {
+public:
+  Board();
+  ~Board();
+  Board(const Board &) = delete;
+  Board &operator=(const Board &) = delete;
+
+  // Called once at boot. Blocks before touching any pins if the identity is unsupported.
+  void init();
+  PeriodicTimer &watchdog_timer() { return _watchdog; }
+
+private:
+  void init_watchdog(gpio_num_t done);
+  void init_i2c(gpio_num_t sda, gpio_num_t scl);
+  void init_spi(spi_host_device_t host, gpio_num_t cs, gpio_num_t clk, gpio_num_t mosi);
+
+  BoardStartup _model = BoardStartup::Unprovisioned;
+  gpio_num_t _watchdog_done = GPIO_NUM_NC;
+  PeriodicTimer _watchdog;
+  i2c_master_bus_handle_t _i2c_bus = nullptr;
+  std::optional<spi_host_device_t> _display_spi;
+  std::optional<AirgradientUART> _co2_uart;
+  std::optional<AirgradientUART> _pm_uart;
+};
