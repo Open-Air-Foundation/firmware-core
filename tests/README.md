@@ -29,7 +29,7 @@ manual verification.
 | [`CMakeLists.txt`](CMakeLists.txt) | Native entrypoint and registration of component/product test directories |
 | [`Makefile`](Makefile) | Configure, build, run, and clean wrappers |
 | `components/<component>/tests/` | Component test sources and target definitions |
-| `products/<product>/tests/` | Product test sources and target definitions; Go is currently registered |
+| `products/<product>/tests/` | Product test sources and target definitions for Go and OneOpenAir |
 | `tests/build/` | Generated native build files, executables, and fetched dependencies |
 
 ## Prerequisites
