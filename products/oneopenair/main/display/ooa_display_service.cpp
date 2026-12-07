@@ -1,7 +1,7 @@
 /**
  * AirGradient OneOpenAir — Gen 10 display bring-up
  *
- * Draws a landscape alignment frame and submits it from the display task.
+ * Renders the latest UI snapshot and refreshes the panel from its worker task.
  *
  * AirGradient
  * https://airgradient.com
@@ -12,13 +12,18 @@
 #include "ooa_display_service.h"
 
 #include "ag_log.h"
+#include "screens/ooa_diagnostic_screen.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace {
 constexpr char TAG[] = "DisplayService";
 constexpr uint32_t TASK_STACK_BYTES = 4096;
 constexpr uint32_t TASK_PRIORITY = 3;
+constexpr uint32_t REFRESH_INTERVAL_MS = 10000;
+constexpr uint32_t MIN_WAIT_MS = 10; // One tick at the product's 100 Hz scheduler rate.
+enum class Signal : uint32_t { Update, Stop };
 
 void draw_landscape_line(u8g2_t *renderer, u8g2_uint_t x, u8g2_uint_t y, u8g2_uint_t length,
                          uint8_t direction) {
@@ -60,14 +65,16 @@ bool DisplayService::init(EpaperPanel &panel) {
 }
 
 bool DisplayService::start() {
-  if (!_panel || _finished.is_created()) {
+  if (!_panel || _task) {
     return true;
   }
-  if (!_finished.create()) {
+  if (!_values_mutex.is_valid() || !_finished.create()) {
     return false;
   }
+  _dirty = false;
+  _next_refresh_ms = 0;
   if (!RTOS::task_create(task_entry, "display_service", TASK_STACK_BYTES, this, TASK_PRIORITY,
-                         nullptr)) {
+                         &_task)) {
     _finished.destroy();
     return false;
   }
@@ -75,42 +82,75 @@ bool DisplayService::start() {
 }
 
 void DisplayService::stop() {
-  if (_finished.is_created()) {
+  if (_task) {
+    RTOS::task_notify_send(_task, static_cast<uint32_t>(Signal::Stop));
     _finished.take();
+    _task = nullptr;
     _finished.destroy();
+  }
+}
+
+void DisplayService::update(const DisplayValues &values) {
+  if (!_task) {
+    return;
+  }
+  _values_mutex.lock();
+  _latest = values;
+  const bool wake_worker = !_dirty;
+  _dirty = true;
+  _values_mutex.unlock();
+  if (wake_worker) {
+    RTOS::task_notify_send(_task, static_cast<uint32_t>(Signal::Update));
   }
 }
 
 void DisplayService::task_entry(void *arg) {
   auto &service = *static_cast<DisplayService *>(arg);
-  if (!service.show_test_frame()) {
-    AG_LOGW(TAG, "Display test frame refresh failed");
+  for (;;) {
+    const uint32_t wait_ms = service.refresh_if_due();
+    uint32_t signal;
+    if (RTOS::task_notify_wait(&signal, wait_ms) && signal == static_cast<uint32_t>(Signal::Stop)) {
+      break;
+    }
   }
   service._finished.give();
   RTOS::task_delete(nullptr);
 }
 
-bool DisplayService::show_test_frame() {
-  const auto width = u8g2_GetDisplayWidth(&_renderer);
-  const auto height = u8g2_GetDisplayHeight(&_renderer);
-  constexpr int inset = 4;
-  constexpr int top_baseline = 12;
+uint32_t DisplayService::refresh_if_due() {
+  _values_mutex.lock();
+  if (!_dirty) {
+    _values_mutex.unlock();
+    return UINT32_MAX;
+  }
+  const uint64_t now = RTOS::get_time_ms();
+  if (now < _next_refresh_ms) {
+    _values_mutex.unlock();
+    return std::max(MIN_WAIT_MS, static_cast<uint32_t>(_next_refresh_ms - now));
+  }
+  // Copy before rendering so an update during a transfer belongs to the next frame.
+  const DisplayValues values = _latest;
+  _dirty = false;
+  _values_mutex.unlock();
+  const bool ok = show_frame(values);
+  _next_refresh_ms = RTOS::get_time_ms() + REFRESH_INTERVAL_MS;
+  if (!ok) {
+    AG_LOGW(TAG, "Display refresh failed");
+    _values_mutex.lock();
+    _dirty = true;
+    _values_mutex.unlock();
+    return REFRESH_INTERVAL_MS;
+  }
+  return UINT32_MAX;
+}
+
+bool DisplayService::show_frame(const DisplayValues &values) {
   std::memset(_frame, 0xff, sizeof(_frame));
-  u8g2_SetDrawColor(&_renderer, 0);
-  u8g2_SetFontMode(&_renderer, 1);
-  u8g2_DrawFrame(&_renderer, 0, 0, width, height);
-  u8g2_SetFont(&_renderer, u8g2_font_6x10_tr);
-  u8g2_DrawStr(&_renderer, inset, top_baseline, "TL");
-  u8g2_DrawStr(&_renderer, width - inset - u8g2_GetStrWidth(&_renderer, "TR"), top_baseline, "TR");
-  u8g2_DrawStr(&_renderer, inset, height - inset, "BL");
-  u8g2_DrawStr(&_renderer, width - inset - u8g2_GetStrWidth(&_renderer, "BR"), height - inset,
-               "BR");
-
-  constexpr char title[] = "ONE Gen 10";
-  u8g2_SetFont(&_renderer, u8g2_font_helvB12_tf);
-  u8g2_DrawStr(&_renderer, (width - u8g2_GetStrWidth(&_renderer, title)) / 2,
-               (height + u8g2_GetAscent(&_renderer)) / 2, title);
-
-  // The panel takes 250 rows. The last u8g2 tile contains six extra rows.
+  switch (values.screen) {
+  case Screen::Diagnostic:
+    draw_diagnostic_screen(_renderer, values.readings);
+    break;
+  }
+  // Only the 250 visible rows of the tile-aligned framebuffer go to the panel.
   return _panel->refresh_full(_frame, PANEL_HEIGHT * TILE_COLUMNS);
 }

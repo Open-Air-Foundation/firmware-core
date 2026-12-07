@@ -11,6 +11,7 @@
 #define OOA_DISPLAY_SERVICE_H
 
 #include "epaper_panel.h"
+#include "ooa_display_values.h"
 #include "rtos.h"
 #include "u8g2.h"
 
@@ -19,6 +20,8 @@ public:
   // The board owns the panel and must call stop() before releasing it.
   bool init(EpaperPanel &panel);
   bool start();
+  // Called by the orchestrator. The worker owns all rendering and panel transfers.
+  void update(const DisplayValues &values);
   void stop();
   ~DisplayService() { stop(); }
 
@@ -34,11 +37,17 @@ private:
   static constexpr u8x8_display_info_t panel_geometry();
   static uint8_t setup_geometry(u8x8_t *display, uint8_t message, uint8_t, void *);
   static void task_entry(void *arg);
-  bool show_test_frame();
+  uint32_t refresh_if_due();
+  bool show_frame(const DisplayValues &values);
 
   EpaperPanel *_panel = nullptr;
   u8g2_t _renderer{};
   uint8_t _frame[TILE_ROWS * 8 * TILE_COLUMNS]{};
+  RtosMutex _values_mutex;
+  DisplayValues _latest{};
+  bool _dirty = false;
+  uint64_t _next_refresh_ms = 0;
+  RtosTaskHandle _task = nullptr;
   RtosBinarySemaphore _finished;
 };
 

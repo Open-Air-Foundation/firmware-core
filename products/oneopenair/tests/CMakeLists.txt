@@ -13,7 +13,10 @@ add_executable(oneopenair_orchestrator_tests
     ooa_orchestrator.tests.cpp
     ooa_sensor_producer.tests.cpp
     ooa_touch_service.tests.cpp
+    ooa_ui_manager.tests.cpp
     ../main/led/ooa_led_service.cpp
+    ../main/ui/ooa_ui_manager.cpp
+    ../main/display/screens/ooa_diagnostic_screen.cpp
     ../main/display/ooa_display_service.cpp
     ../main/ooa_orchestrator.cpp
     ../main/ooa_sensor_producer.cpp

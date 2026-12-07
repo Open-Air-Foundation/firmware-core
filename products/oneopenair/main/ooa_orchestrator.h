@@ -13,6 +13,9 @@
 #define OOA_ORCHESTRATOR_H
 
 #include "rtos.h"
+#include "ui/ooa_ui_manager.h"
+
+struct SensorData;
 
 class DisplayService;
 class LedService;
@@ -38,6 +41,11 @@ public:
   bool process_next_event();
 
 private:
+  void record_sensor_reading(const SensorData &reading);
+  void update_display();
+
+  Measures _readings{};
+  UIManager _ui_manager;
   RtosQueueHandle _events;
   Services _svc;
 };

@@ -9,13 +9,25 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <functional>
 #include <vector>
 
 #include "display/ooa_display_service.h"
+#include "led/ooa_led_service.h"
+#include "ooa_event_queue_fixture.h"
+#include "ooa_orchestrator.h"
+#include "ooa_sensor_producer.h"
+#include "services/sensor_manager.h"
+#include "touch/ooa_touch_service.h"
 
 class DisplayServiceTestAccess {
 public:
-  static bool show_test_frame(DisplayService &service) { return service.show_test_frame(); }
+  // Host RTOS tasks are stepped synchronously.
+  static void attach_worker(DisplayService &service) {
+    REQUIRE(service._finished.create());
+    service._task = &service;
+  }
+  static uint32_t step(DisplayService &service) { return service.refresh_if_due(); }
 };
 
 namespace {
@@ -23,7 +35,11 @@ class RecordingPanel final : public EpaperPanel {
 public:
   bool init() override { return init_ok; }
   bool refresh_full(const uint8_t *pixels, size_t size) override {
+    ++refreshes;
     frame.assign(pixels, pixels + size);
+    if (during_refresh) {
+      during_refresh();
+    }
     return refresh_ok;
   }
   bool refresh_fast(const uint8_t *, size_t) override { return false; }
@@ -33,29 +49,34 @@ public:
   // On the mounted Gen 10 panel, each RAM row is a landscape column.
   bool is_black(int x, int y) const { return (frame[x * 16 + y / 8] & (0x80 >> (y % 8))) == 0; }
 
-  bool has_landscape_ink(int left, int top, int right, int bottom) const {
-    for (int x = left; x <= right; ++x) {
-      for (int y = top; y <= bottom; ++y) {
-        if (is_black(x, y)) {
-          return true;
-        }
+  std::vector<bool> value_pixels(int x, int baseline) const {
+    std::vector<bool> result;
+    for (int y = baseline - 9; y <= baseline; ++y) {
+      for (int column = x; column < x + 68; ++column) {
+        result.push_back(is_black(column, y));
       }
     }
-    return false;
+    return result;
   }
 
+  unsigned refreshes = 0;
+  std::function<void()> during_refresh;
   bool init_ok = true;
   bool refresh_ok = true;
   std::vector<uint8_t> frame;
 };
 
-TEST_CASE("The Gen 10 alignment frame uses the visible glass and leaves RAM padding white",
-          "[oneopenair][display_service]") {
+TEST_CASE_METHOD(EventQueueFixture,
+                 "The Gen 10 diagnostic frame is upright and leaves RAM padding white",
+                 "[oneopenair][display_service]") {
   RecordingPanel panel;
   DisplayService service;
   REQUIRE(service.init(panel));
+  DisplayServiceTestAccess::attach_worker(service);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   REQUIRE(panel.frame.empty());
-  REQUIRE(DisplayServiceTestAccess::show_test_frame(service));
+  service.update(UIManager{}.build_values({}));
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   constexpr unsigned stride = 16;
   constexpr unsigned rows = 250;
   REQUIRE(panel.frame.size() == rows * stride);
@@ -69,41 +90,113 @@ TEST_CASE("The Gen 10 alignment frame uses the visible glass and leaves RAM padd
       }
     }
   }
-  CHECK(panel.frame[30 * stride + 4] == 0xff); // White background inside the border.
-  CHECK(panel.has_landscape_ink(2, 2, 22, 14));
-  CHECK(panel.has_landscape_ink(228, 2, 247, 14));
-  CHECK(panel.has_landscape_ink(2, 105, 22, 119));
-  CHECK(panel.has_landscape_ink(228, 105, 247, 119));
-  CHECK(panel.has_landscape_ink(60, 45, 190, 77));
-  // Top-left "TL": the T has its crossbar at the top, the L its foot at the bottom.
-  CHECK(panel.is_black(4, 5));
-  CHECK_FALSE(panel.is_black(4, 11));
-  CHECK(panel.is_black(10, 5));
-  CHECK_FALSE(panel.is_black(14, 5));
-  CHECK(panel.is_black(14, 11));
+  // The T in "Temp" has its crossbar at the top, on the right of the landscape frame.
+  CHECK(panel.is_black(132, 29));
+  CHECK_FALSE(panel.is_black(132, 35));
+  CHECK(panel.is_black(134, 35));
 }
 
-TEST_CASE("Display bring-up handles unavailable hardware and refresh failures",
-          "[oneopenair][display_service]") {
+TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic display",
+                 "[oneopenair][display_service][orchestrator]") {
+  RecordingPanel panel;
+  DisplayService display;
+  REQUIRE(display.init(panel));
+  DisplayServiceTestAccess::attach_worker(display);
+  Sensors sensors{};
+  SensorProducer producer(events, sensors);
+  PeriodicTimer watchdog([] {});
+  LedService leds;
+  const gpio::Operations gpio_ops{};
+  TouchService touch(gpio::Hal{gpio_ops});
+  Orchestrator orchestrator(events, {producer, touch, leds, display, watchdog});
+  (void)orchestrator.start(); // The host RTOS does not create a sensor task.
+  REQUIRE(rtos.task_notifications == 1);
+  REQUIRE(DisplayServiceTestAccess::step(display) == UINT32_MAX);
+  REQUIRE(panel.refreshes == 1);
+  const auto placeholder = panel.value_pixels(52, 36);
+  auto publish = [&](const SensorData &sample) {
+    const Event event{.type = EventType::SensorDataReady, .sensor_data = sample};
+    REQUIRE(RTOS::queue_send(events, &event));
+    REQUIRE(orchestrator.process_next_event());
+  };
+  publish({.type = SensorType::CO2, .co2 = {450}});
+  publish({.type = SensorType::CO2, .co2 = {640}});
+  publish({.type = SensorType::PM, .pm = {.pm_01 = 0, .pm_10 = 42}});
+  publish({.type = SensorType::Gas, .gas = {.tvoc_raw = 12345}});
+  publish({.type = SensorType::TempHum, .temp_hum = {.humidity = 40}});
+  publish({.type = SensorType::Pressure, .pressure = {1000}});
+  CHECK(rtos.task_notifications == 2);
+  rtos.now_ms = 9999;
+  REQUIRE(DisplayServiceTestAccess::step(display) == 10);
+  REQUIRE(panel.refreshes == 1);
+
+  panel.during_refresh = [&] { publish({.type = SensorType::CO2, .co2 = {}}); };
+  rtos.now_ms = 10000;
+  DisplayServiceTestAccess::step(display);
+  REQUIRE(panel.refreshes == 2);
+  CHECK(rtos.task_notifications ==
+        3); // The sample delivered during refresh wakes the worker again.
+  CHECK(panel.value_pixels(52, 36) != placeholder);   // CO2
+  CHECK(panel.value_pixels(52, 55) != placeholder);   // PM1, zero is valid
+  CHECK(panel.value_pixels(52, 74) == placeholder);   // PM2.5
+  CHECK(panel.value_pixels(52, 93) != placeholder);   // PM10
+  CHECK(panel.value_pixels(180, 36) == placeholder);  // temperature
+  CHECK(panel.value_pixels(180, 55) != placeholder);  // humidity
+  CHECK(panel.value_pixels(180, 74) != placeholder);  // pressure, no altitude
+  CHECK(panel.value_pixels(180, 93) != placeholder);  // raw VOC, no index
+  CHECK(panel.value_pixels(180, 112) == placeholder); // raw NOx
+  const auto pm10 = panel.value_pixels(52, 93);
+  const auto co2 = panel.value_pixels(52, 36);
+
+  panel.during_refresh = {};
+  rtos.now_ms = 20000;
+  DisplayServiceTestAccess::step(display);
+  CHECK(panel.refreshes == 3);
+  CHECK(panel.value_pixels(52, 36) == placeholder); // Failed CO2 sample arrived during refresh.
+  CHECK(panel.value_pixels(52, 93) == pm10);
+  rtos.now_ms = 30000;
+  CHECK(DisplayServiceTestAccess::step(display) == UINT32_MAX);
+  CHECK(panel.refreshes == 3);
+  publish({.type = SensorType::CO2, .co2 = {640}});
+  DisplayServiceTestAccess::step(display);
+  CHECK(panel.value_pixels(52, 36) == co2); // The earlier burst displayed 640, its newest value.
+}
+
+TEST_CASE_METHOD(EventQueueFixture,
+                 "Display service tolerates missing hardware and retries a failed frame",
+                 "[oneopenair][display_service]") {
   RecordingPanel panel;
   DisplayService service;
-  SECTION("no panel") { CHECK(service.start()); }
+  SECTION("no panel") {
+    CHECK(service.start());
+    service.update(UIManager{}.build_values({}));
+    CHECK(panel.refreshes == 0);
+  }
   SECTION("panel initialization fails") {
     panel.init_ok = false;
     REQUIRE_FALSE(service.init(panel));
     CHECK(service.start());
     CHECK(panel.frame.empty());
   }
-  SECTION("worker creation fails") {
+  SECTION("worker unavailable") {
     REQUIRE(service.init(panel));
-    CHECK_FALSE(service.start()); // Native RTOS cannot create a task.
-    CHECK_FALSE(service.start()); // A failed start releases the completion semaphore.
+    CHECK_FALSE(service.start());
+    service.update(UIManager{}.build_values({}));
     CHECK(panel.frame.empty());
   }
   SECTION("panel rejects the frame") {
     REQUIRE(service.init(panel));
+    DisplayServiceTestAccess::attach_worker(service);
+    service.update(UIManager{}.build_values({}));
     panel.refresh_ok = false;
-    CHECK_FALSE(DisplayServiceTestAccess::show_test_frame(service));
+    CHECK(DisplayServiceTestAccess::step(service) == 10000);
+    panel.refresh_ok = true;
+    rtos.now_ms = 5000;
+    CHECK(DisplayServiceTestAccess::step(service) == 5000);
+    CHECK(panel.refreshes == 1);
+    rtos.now_ms = 10000;
+    CHECK(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+    CHECK(panel.refreshes == 2);
   }
 }
 } // namespace

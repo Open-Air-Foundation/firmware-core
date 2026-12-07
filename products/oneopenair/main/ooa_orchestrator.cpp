@@ -23,33 +23,45 @@ namespace {
 constexpr char TAG[] = "Orchestrator";
 constexpr char SENSOR_LOG_TAG[] = "OneOpenAir";
 
-void log_sensor_reading(const SensorData &reading) {
+} // namespace
+
+void Orchestrator::record_sensor_reading(const SensorData &reading) {
   switch (reading.type) {
   case SensorType::CO2:
+    _readings.co2 = reading.co2;
     AG_LOGI(SENSOR_LOG_TAG, "CO2: %d ppm", reading.co2.co2);
     break;
   case SensorType::PM:
+    _readings.pm_a = reading.pm;
     AG_LOGI(SENSOR_LOG_TAG, "PM1 / PM2.5 / PM10: %.1f / %.1f / %.1f ug/m3", reading.pm.pm_01,
             reading.pm.pm_25, reading.pm.pm_10);
     break;
   case SensorType::Gas:
+    _readings.tvoc_nox = reading.gas;
     AG_LOGI(SENSOR_LOG_TAG, "Gas raw VOC / NOx: %d / %d", reading.gas.tvoc_raw,
             reading.gas.nox_raw);
     break;
   case SensorType::TempHum:
+    _readings.temp_hum_a = reading.temp_hum;
     AG_LOGI(SENSOR_LOG_TAG, "Temperature: %.2f C, humidity: %.2f %%", reading.temp_hum.temperature,
             reading.temp_hum.humidity);
     break;
   case SensorType::Pressure:
+    _readings.pressure = reading.pressure;
     AG_LOGI(SENSOR_LOG_TAG, "Pressure: %.2f hPa", reading.pressure.pressure);
     break;
   }
 }
-} // namespace
+
+void Orchestrator::update_display() {
+  _svc.display_service.update(_ui_manager.build_values(_readings));
+}
 
 bool Orchestrator::start() {
   if (!_svc.display_service.start()) {
     AG_LOGW(TAG, "Failed to start display service task");
+  } else {
+    update_display();
   }
   if (!_svc.led_service.start()) {
     AG_LOGW(TAG, "Failed to start LED service task");
@@ -73,7 +85,8 @@ bool Orchestrator::process_next_event() {
   if (received) {
     switch (event.type) {
     case EventType::SensorDataReady:
-      log_sensor_reading(event.sensor_data);
+      record_sensor_reading(event.sensor_data);
+      update_display();
       _svc.led_service.show(LedIndication::WifiConnected);
       break;
     case EventType::TouchChanged:
