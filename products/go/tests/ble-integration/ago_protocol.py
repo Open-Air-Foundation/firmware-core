@@ -96,11 +96,11 @@ MEASURES_FIELD_TYPES: dict[str, tuple[type, ...]] = {
 # only the transition delta (STATUS_NOTIFY_KEYS); the other keys come via Read.
 STATUS_ALL_KEYS = {
     "gps_fix", "gps_sat", "bat_pct", "bat_v", "charging",
-    "tracking", "session", "trk", "stop", "flash_kb", "used_kb",
+    "tracking", "session", "trk", "stop", "rem_min", "flash_kb", "used_kb",
 }
 
 # Tracking Status NOTIFY carries the session and its current state.
-STATUS_NOTIFY_KEYS = {"tracking", "session", "trk", "stop"}
+STATUS_NOTIFY_KEYS = {"tracking", "session", "trk", "stop", "rem_min"}
 STATUS_CHARGING_KEYS = {"charging", "bat_pct", "bat_v"}
 
 TRACKING_STATES = {"idle": 0, "recording": 1, "paused": 2}
@@ -116,6 +116,7 @@ STATUS_FIELD_TYPES: dict[str, tuple[type, ...]] = {
     "session": (int,),
     "trk": (int,),
     "stop": (int,),
+    "rem_min": (int, type(None)),
     "flash_kb": (int,),
     "used_kb": (int,),
 }

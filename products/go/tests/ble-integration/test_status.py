@@ -28,7 +28,7 @@ async def status_payload(ago_client: BleakClient) -> dict:
 # ---------------------------------------------------------------------------
 
 class TestStatus:
-    """Verify the Status characteristic returns a valid 11-key CBOR map."""
+    """Verify the Status characteristic returns a valid 12-key CBOR map."""
 
     def test_read_status(self, status_payload: dict):
         """Reading the Status characteristic must return valid CBOR map."""
@@ -37,7 +37,7 @@ class TestStatus:
         )
 
     def test_all_keys_present(self, status_payload: dict):
-        """The Status payload must contain exactly the 11 expected keys."""
+        """The Status payload must contain exactly the 12 expected keys."""
         missing = proto.STATUS_ALL_KEYS - set(status_payload.keys())
         extra = set(status_payload.keys()) - proto.STATUS_ALL_KEYS
         assert not missing, f"Missing Status keys: {missing}"
@@ -64,6 +64,9 @@ class TestStatus:
         session = status_payload["session"]
         assert type(session) is int
         assert session > 0 if active else session == 0
+        remaining = status_payload["rem_min"]
+        if remaining is not None:
+            assert active and type(remaining) is int and 0 <= remaining <= 1440
 
     def test_stop_reason_valid(self, status_payload: dict):
         reason = status_payload["stop"]

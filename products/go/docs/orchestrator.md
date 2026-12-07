@@ -460,7 +460,8 @@ A failed explicit Resume keeps the session Paused so the user can retry or Stop.
 
 #### Tracking Auto-Stop
 
-The orchestrator owns the session's optional `_tracking_stop_ms` deadline.
+`TrackingSession` owns the optional auto-stop deadline. The orchestrator samples
+the remaining minutes when it refreshes BLE Status or builds the UI context.
 Start defaults to no deadline. A duration from 1 to 1440 minutes sets it relative
 to session creation; a duration update replaces it relative to the time the
 command is applied. Zero cancels auto-stop without ending the session. Updates

@@ -26,6 +26,9 @@ async def _next_tracking_status(collector: NotificationCollector, timeout: float
             if set(status) == proto.STATUS_CHARGING_KEYS:
                 continue
             assert set(status) == proto.STATUS_NOTIFY_KEYS
+            remaining = status["rem_min"]
+            if remaining is not None:
+                assert status["tracking"] and type(remaining) is int and 0 <= remaining <= 1440
             assert type(status["stop"]) is int
             assert status["stop"] in proto.STOP_REASONS.values()
             return status
@@ -55,7 +58,7 @@ async def idle_before_duration_test(
     if (await _read_status(ago_client))["tracking"]:
         await tracking_command("stop_tracking")
         assert await _next_tracking_status(status_notifications, ago_notify_timeout) == {
-            "tracking": False, "session": 0, "trk": 0, "stop": 1,
+            "tracking": False, "session": 0, "trk": 0, "stop": 1, "rem_min": None,
         }
     config_notifications.drain()
     status_notifications.drain()
@@ -115,7 +118,7 @@ async def test_duration_requires_active_session(tracking_command, minutes):
 
 @pytest.mark.parametrize("minutes", [1, 1440])
 @pytest.mark.parametrize("paused", [False, True], ids=["recording", "paused"])
-async def test_duration_update_has_only_command_result(
+async def test_duration_update_publishes_remaining_minutes(
     ago_client, tracking_command, status_notifications, config_notifications,
     ago_notify_timeout, minutes, paused,
 ):
@@ -125,9 +128,13 @@ async def test_duration_update_has_only_command_result(
         await tracking_command("pause_tracking")
         baseline = await _next_tracking_status(status_notifications, ago_notify_timeout)
     config = proto.decode_cbor(bytes(await ago_client.read_gatt_char(proto.CHAR_CONFIG_UUID)))
-    for duration in (minutes, 0):
+    assert baseline["rem_min"] == minutes
+    for duration in (30, 0):
         await tracking_command("tracking_duration", duration_min=duration)
-        await _assert_unchanged(ago_client, status_notifications, config_notifications, baseline, config)
+        expected = {**baseline, "rem_min": duration or None}
+        delta = await _next_tracking_status(status_notifications, ago_notify_timeout)
+        assert delta == expected
+        await _assert_unchanged(ago_client, status_notifications, config_notifications, expected, config)
 
 
 @pytest.mark.parametrize("mode", ["recording", "paused", "resumed", "replaced"])
@@ -142,6 +149,7 @@ async def test_duration_expires_once(
     started = await _next_tracking_status(status_notifications, ago_notify_timeout)
     assert started["tracking"] is True and started["trk"] == 1 and started["stop"] == 0
     assert started["session"] > 0
+    assert started["rem_min"] == 1
     config = proto.decode_cbor(bytes(await ago_client.read_gatt_char(proto.CHAR_CONFIG_UUID)))
     if mode == "recording":
         # Neither a rejected update nor a second Start may change the deadline.
@@ -160,10 +168,11 @@ async def test_duration_expires_once(
             before = loop.time()
             await tracking_command("tracking_duration", duration_min=1)
             after = loop.time()
+            assert await _next_tracking_status(status_notifications, ago_notify_timeout) == started
     deadline = after + MINUTE_SECONDS + TIMER_TOLERANCE_SECONDS
     stopped = await _next_tracking_status(status_notifications, deadline - loop.time())
     assert loop.time() >= before + MINUTE_SECONDS - TIMER_TOLERANCE_SECONDS, "Stopped early"
-    assert stopped == {"tracking": False, "session": 0, "trk": 0, "stop": 2}
+    assert stopped == {"tracking": False, "session": 0, "trk": 0, "stop": 2, "rem_min": None}
     await _assert_unchanged(ago_client, status_notifications, config_notifications, stopped, config)
     # A new Start clears the retained duration stop reason.
     await tracking_command("start_tracking")
@@ -181,14 +190,18 @@ async def test_old_deadline_does_not_stop_tracking(
     baseline = await _next_tracking_status(status_notifications, ago_notify_timeout)
     if mode == "cancel":
         await tracking_command("tracking_duration", duration_min=0)
+        cancelled = await _next_tracking_status(status_notifications, ago_notify_timeout)
+        assert cancelled == {**baseline, "rem_min": None}
+        baseline = cancelled
     else:
         await tracking_command("stop_tracking")
         assert await _next_tracking_status(status_notifications, ago_notify_timeout) == {
-            "tracking": False, "session": 0, "trk": 0, "stop": 1,
+            "tracking": False, "session": 0, "trk": 0, "stop": 1, "rem_min": None,
         }
         await tracking_command("start_tracking")  # Omitted duration means Off.
         baseline = await _next_tracking_status(status_notifications, ago_notify_timeout)
         assert baseline["stop"] == 0
+        assert baseline["rem_min"] is None
     config = proto.decode_cbor(bytes(await ago_client.read_gatt_char(proto.CHAR_CONFIG_UUID)))
     with pytest.raises(asyncio.TimeoutError):
         await _next_tracking_status(status_notifications, deadline - asyncio.get_running_loop().time())

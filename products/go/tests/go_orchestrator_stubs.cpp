@@ -174,6 +174,7 @@ BleDiscReason ble_last_disc_reason = BleDiscReason::User;
 TrackingStopReason ble_stop_reason = TrackingStopReason::None;
 bool ble_last_status_tracking = false;
 uint32_t ble_last_status_session = 0;
+uint32_t ble_remaining_minutes = TRACKING_TIME_INVALID_S;
 bool ble_update_config_called = false;
 bool ble_notify_config_called = false;
 bool ble_notify_command_progress_called = false;
@@ -422,6 +423,7 @@ void reset() {
   ble_last_disc_reason = BleDiscReason::User;
   ble_last_status_tracking = false;
   ble_last_status_session = 0;
+  ble_remaining_minutes = TRACKING_TIME_INVALID_S;
   ble_update_config_called = false;
   ble_notify_config_called = false;
   ble_notify_command_progress_called = false;
@@ -999,31 +1001,37 @@ void BleService::notify_measures(const MeasuresAGo &m, const GpsData & /*gps*/, 
   test_spy::ble_last_measures = m;
 }
 void BleService::update_status(const PowerSnapshot & /*power*/, const GpsData & /*gps*/,
-                               uint32_t session_id, TrackingState tracking_state) {
+                               uint32_t session_id, TrackingState tracking_state,
+                               uint32_t remaining_minutes) {
   test_spy::ble_tracking_state = tracking_state;
   test_spy::ble_update_status_called = true;
   test_spy::ble_stop_reason = _stop_reason;
   test_spy::ble_last_status_tracking = tracking_session_active(tracking_state);
   test_spy::ble_last_status_session = session_id;
+  test_spy::ble_remaining_minutes = remaining_minutes;
 }
 
 void BleService::notify_tracking_status(const PowerSnapshot & /*power*/, const GpsData & /*gps*/,
-                                        uint32_t session_id, TrackingState tracking_state) {
+                                        uint32_t session_id, TrackingState tracking_state,
+                                        uint32_t remaining_minutes) {
   test_spy::ble_tracking_state = tracking_state;
   test_spy::ble_notify_tracking_status_called = true;
   ++test_spy::ble_notify_tracking_status_count;
   test_spy::ble_stop_reason = _stop_reason;
   test_spy::ble_last_status_tracking = tracking_session_active(tracking_state);
   test_spy::ble_last_status_session = session_id;
+  test_spy::ble_remaining_minutes = remaining_minutes;
 }
 
 void BleService::notify_charging_status(const PowerSnapshot & /*power*/, const GpsData & /*gps*/,
-                                        uint32_t session_id, TrackingState tracking_state) {
+                                        uint32_t session_id, TrackingState tracking_state,
+                                        uint32_t remaining_minutes) {
   test_spy::ble_tracking_state = tracking_state;
   test_spy::ble_notify_charging_status_called = true;
   ++test_spy::ble_notify_charging_status_count;
   test_spy::ble_last_status_tracking = tracking_session_active(tracking_state);
   test_spy::ble_last_status_session = session_id;
+  test_spy::ble_remaining_minutes = remaining_minutes;
 }
 
 void BleService::notify_disconnect(BleDiscReason reason) {
@@ -1128,7 +1136,8 @@ size_t BleService::encode_measures(uint8_t * /*buf*/, size_t /*sz*/, const Measu
   return 0;
 }
 size_t BleService::encode_status(uint8_t * /*buf*/, size_t /*sz*/, const PowerSnapshot & /*p*/,
-                                 const GpsData & /*g*/, uint32_t /*s*/, TrackingState /*state*/) {
+                                 const GpsData & /*g*/, uint32_t /*s*/, TrackingState /*state*/,
+                                 uint32_t /*remaining_minutes*/) {
   return 0;
 }
 size_t BleService::encode_config(uint8_t * /*buf*/, size_t /*sz*/, const GoSettings & /*s*/) {

@@ -324,6 +324,8 @@ private:
   bool restart_for_tracking_if_needed(uint16_t duration_minutes);
   /// Open the route and initialize session state for interactive start or silent boot.
   bool begin_tracking_session(uint16_t duration_minutes = 0);
+  bool set_tracking_duration(uint16_t minutes);
+  void notify_tracking_status();
   bool pause_tracking();
   bool resume_tracking();
   void stop_tracking(TrackingStopReason reason = TrackingStopReason::User);

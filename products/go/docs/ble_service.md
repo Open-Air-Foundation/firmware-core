@@ -242,8 +242,11 @@ durable. See [Tracking Lifecycle](orchestrator.md#tracking-lifecycle).
 The orchestrator sets the cached stop reason before publishing tracking status.
 The same `stop` value appears in full Reads and tracking deltas. It resets on
 successful Start, survives BLE reconnects, and is not persisted across reboots.
-Duration arguments are command data in `BleConfigDecodeResult`, not settings;
-accepted duration updates emit only a command result. See the
+The orchestrator samples `TrackingSession::remaining_minutes()` on each Status
+refresh. Tracking and charging helpers both update the readable snapshot.
+Only the tracking delta includes the countdown. A duration edit from the menu
+or BLE publishes that delta immediately. For a BLE edit, the orchestrator
+then sends the Config command result. See the
 [duration contract](../go_ble_client.md#tracking-duration).
 
 `notify_config(prev, cur)` refreshes the full Read snapshot before publishing a

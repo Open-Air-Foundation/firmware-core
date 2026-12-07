@@ -310,7 +310,7 @@ contains the full snapshot.
 |---|---:|---:|---|
 | Measures | ~120 B | ~135 B | One notification when MTU is at least 138 |
 | Status Read | Varies | ≤256 B | Read; notifications carry small deltas |
-| Status Tracking Notify | 33–35 B while active | 35 B | One notification carrying `tracking`, `session`, `trk`, and `stop` |
+| Status Tracking Notify | 42–46 B while active | 46 B | One notification carrying `tracking`, `session`, `trk`, `stop`, and `rem_min` |
 | Config Read | — | <512 B | Read-Long / Read Blob |
 | Config Notify | — | <180 B | One notification when MTU is at least 185 |
 | History control | ~40 B; larger for lists | Varies with list metadata | One notification per response; request MTU 512 |
@@ -445,7 +445,7 @@ A Status **NOTIFY carries only a delta** — never the full snapshot. There are
 **three delta shapes**, distinguished by which keys are present (there is **no**
 `"type"` discriminator on Status notifications):
 
-- **Tracking transition** — `{"tracking": <bool>, "session": <uint>, "trk": <uint>, "stop": <uint>}`.
+- **Tracking transition** — `{"tracking": <bool>, "session": <uint>, "trk": <uint>, "stop": <uint>, "rem_min": <uint or null>}`.
 - **Charging transition** — `{"charging": <text>, "bat_pct": <uint>, "bat_v":
   <float32>}`, pushed when the user plugs in, unplugs, or the battery finishes
   charging.
@@ -454,7 +454,7 @@ A Status **NOTIFY carries only a delta** — never the full snapshot. There are
 
 The shapes have **disjoint keys**, so just **merge whichever keys arrive** into
 your local model. A notification is a single ATT PDU and is kept bounded by
-sending the relevant state fields. The **Read** value remains the full 11-key snapshot
+sending the relevant state fields. The **Read** value remains the full 12-key snapshot
 (see Payload); re-read Status for the full state on connect.
 
 | Event | NOTIFY? | Payload Reflects |
@@ -464,6 +464,7 @@ sending the relevant state fields. The **Read** value remains the full 11-key sn
 | `pause_tracking` from Recording | Yes, including sync/close failure | `tracking: true`, same `session: N`, `trk: 2` |
 | `resume_tracking` from Paused succeeded | Yes | `tracking: true`, same `session: N`, `trk: 1` |
 | `stop_tracking` from Recording or Paused | Yes | `tracking: false`, `session: 0`, `trk: 0` |
+| Countdown replaced or cancelled from Go or BLE | Yes | Same session and state, updated `rem_min` |
 | Duration expires in Recording or Paused | Yes | `tracking: false`, `session: 0`, `trk: 0`, `stop: 2` |
 | Charging transition (plug in / unplug / charge complete) | Yes | `charging`, `bat_pct`, `bat_v` |
 | Device about to shut down | Yes | `disc` |
@@ -502,7 +503,7 @@ state without restarting Go, it produces **two** notifications on different
 characteristics:
 
 1. **Status NOTIFY** (this characteristic) — broadcasts the state change
-   (`tracking`, `session`, `trk`, `stop`).
+   (`tracking`, `session`, `trk`, `stop`, `rem_min`).
 2. **Config NOTIFY** (`type: "cmd_result"`) — the response to the issued
    command, carrying `ok` and optionally `err`.
 
@@ -530,7 +531,7 @@ state and downloaded data separately.
 
 ### Payload
 
-The **Read** value is a CBOR map with **all 11 keys always present**. A **NOTIFY**
+The **Read** value is a CBOR map with **all 12 keys always present**. A **NOTIFY**
 payload carries only one of the delta shapes (tracking transition, charging
 transition, or the NOTIFY-only `disc` notice); every snapshot key is available
 via Read. The `disc` key is never part of the Read snapshot.
@@ -546,6 +547,7 @@ via Read. The `disc` key is never part of the Read snapshot.
 | `"session"` | uint | Yes (tracking delta) | Current session ID, retained while Paused; 0 when Idle |
 | `"trk"` | uint | Yes (tracking delta) | Tracking state: `0` = Idle, `1` = Recording, `2` = Paused |
 | `"stop"` | uint | Yes (tracking delta) | Stop reason: `0` = none (boot/successful Start), `1` = user (normal Stop), `2` = duration expired; retained across BLE reconnects, not reboots |
+| `"rem_min"` | uint or null | Yes (tracking delta) | Minutes until auto-stop, rounded up. `null` means Idle or auto-stop off. Older firmware may omit this key. |
 | `"flash_kb"` | uint | No (Read-only) | Total flash storage capacity in KB |
 | `"used_kb"` | uint | No (Read-only) | Used flash storage in KB |
 
@@ -598,6 +600,7 @@ they are not a continuous battery telemetry stream.
   "session": 10042,
   "trk": 1,
   "stop": 0,
+  "rem_min": 5,
   "flash_kb": 262144,
   "used_kb": 8192
 }
@@ -873,7 +876,7 @@ tracking-start power reset can occur before its result is sent.
   enters Paused. Resume reports the same error if reopening fails and remains
   Paused. Both retain the session ID.
 - Tracking state changes also push **Status NOTIFY** with `tracking`, `session`,
-  `trk`, and `stop`. Repeated Pause/Resume in the requested state succeeds without a
+  `trk`, `stop`, and `rem_min`. Repeated Pause/Resume in the requested state succeeds without a
   Status push (see §6).
 - `"set_aiding"` accepts optional position and/or time fields (see below).
   At least one useful piece of data must be present; otherwise the command
@@ -911,7 +914,7 @@ and cancel auto-stop without stopping tracking.
 - For `tracking_duration`, zero cancels auto-stop.
 - Pause does **not** pause the countdown.
 
-Replacement and cancellation return a Config result:
+Replacement and cancellation send a tracking Status delta and return a Config result:
 
 ```json
 {"type": "cmd_result", "cmd": "tracking_duration", "ok": true}
@@ -920,13 +923,14 @@ Replacement and cancellation return a Config result:
 When time expires, Go stops tracking and sends a **Status notification**:
 
 ```json
-{"tracking": false, "session": 0, "trk": 0, "stop": 2}
+{"tracking": false, "session": 0, "trk": 0, "stop": 2, "rem_min": null}
 ```
 
 Invalid arguments return `invalid_config_value`. Changing duration while Idle
 returns `not_tracking`.
 
-BLE does not report remaining time. Avoid automatically retrying a duration
+Read Status to refresh `rem_min` between tracking notifications. Ordinary minute
+changes do not trigger a notification. Avoid automatically retrying a duration
 change after a timeout: each accepted request restarts the countdown.
 
 #### Release BLE
