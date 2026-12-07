@@ -14,9 +14,33 @@ Generation 9 indoor and Open Air outdoor monitors will share that binary.
 
 ## Hardware Notes
 
-The firmware requires a ONE Gen 10 provisioned with eFuse identity `0xA6`.
-See the architecture guide for [board wiring](ARCHITECTURE.md#board-bring-up) and
-[bench checks](ARCHITECTURE.md#verification).
+The ESP32-C5 firmware supports ONE Gen 10. Its pin assignments are in the
+`one_gen10` namespace. [Pin definitions](main/board/ooa_board.cpp) ·
+[Board initialization](docs/board.md#one-gen-10)
+
+## Provisioning
+
+OneOpenAir stores the model identity in eFuse. From the repository root in
+the ESP-IDF Python environment, check the connected board before programming
+it. Replace `/dev/ttyACM0` with its USB serial port.
+[Board tool](../../tools/oneopenair_board.py)
+
+```sh
+python tools/oneopenair_board.py --port /dev/ttyACM0 check
+```
+
+The tool prints the model and identity byte. It currently supports programming
+ONE Gen 10 on ESP32-C5 (`gen10`). To provision that model on a board with a
+blank user-data block, run the following command.
+
+```sh
+python tools/oneopenair_board.py --port /dev/ttyACM0 set gen10
+```
+
+Confirm with `BURN` to write the identity permanently. The tool reads it back
+and reports `ONE Gen 10` and `0xA6`. If the identity already matches, the tool
+exits without writing. It refuses to program a different identity into a
+user-data block that already contains data.
 
 ## Build and Test
 
@@ -45,5 +69,10 @@ ctest --test-dir tests/build/products_oneopenair_tests --output-on-failure
 
 ## Documentation
 
-See the [OneOpenAir architecture](ARCHITECTURE.md) for startup order, service
-ownership, sampling intervals, and event delivery.
+- [Architecture](ARCHITECTURE.md) — service ownership, startup, and runtime data flow
+- [Board](docs/board.md) — model detection, hardware initialization, and peripheral selection
+- [Orchestrator](docs/orchestrator.md) — event dispatch, latest readings, and watchdog timing
+- [Sensor Producer](docs/sensor_producer.md) — sampling intervals and failed reads
+- [Display and UI](docs/display.md) — diagnostic screen, e-paper refresh timing, and frontlight brightness
+- [Touch](docs/touch.md) — pad mapping, press and release events, and pad LEDs
+- [RGB Bar](docs/led.md) — status indications and the green bar during bring-up
