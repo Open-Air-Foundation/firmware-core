@@ -21,6 +21,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <map>
 #include <string>
@@ -31,7 +32,7 @@
 #include "go_input.h"
 #include "go_local_api.h"
 #include "go_orchestrator.h"
-#include "go_tracking_session.h"
+#include "tracking/go_tracking_session.h"
 #include "go_type_helpers.hpp"
 #include "go_accel_test_access.h"
 #include "gps/gps_power_policy.h"
@@ -41,6 +42,18 @@ static constexpr uint32_t TEST_OTA_WIFI_CHECK_INTERVAL_MS = 3'600'000;
 
 static uint32_t reboot_count = 0;
 static std::function<void()> during_reboot;
+
+static std::optional<time_t> test_wall_time;
+extern "C" time_t __real_time(time_t *out);
+extern "C" time_t __wrap_time(time_t *out) {
+  if (!test_wall_time) {
+    return __real_time(out);
+  }
+  if (out) {
+    *out = *test_wall_time;
+  }
+  return *test_wall_time;
+}
 
 extern "C" void __wrap__Z6rebootv() {
   ++reboot_count;
@@ -125,6 +138,10 @@ extern bool route_resumed;
 extern uint32_t route_session_id;
 extern bool route_point_appended;
 extern RoutePoint last_route_point;
+extern RouteTimeMetadata route_metadata;
+extern uint32_t metadata_session_id;
+extern unsigned metadata_attempts;
+extern bool metadata_write_ok;
 extern bool route_ended;
 extern bool route_file_open;
 extern bool cache_backed_up;
@@ -655,13 +672,13 @@ public:
   static Behavior behavior(const Orchestrator &o) { return o._behavior; }
   static LockState lock_state(const Orchestrator &o) { return o._lock_state; }
   static bool gps_enabled(const Orchestrator &o) { return o._gps_enabled; }
-  static bool tracking_active(const Orchestrator &o) {
-    return tracking_session_active(o._tracking_state);
+  static bool tracking_active(const Orchestrator &o) { return o._tracking.active(); }
+  static uint32_t tracking_session_id(const Orchestrator &o) { return o._tracking.id(); }
+  static const TrackingTiming &tracking_timing(const Orchestrator &o) {
+    return o._tracking._timing;
   }
-  static uint32_t tracking_session_id(const Orchestrator &o) { return o._tracking_session_id; }
-  static const TrackingTiming &tracking_timing(const Orchestrator &o) { return o._tracking_timing; }
   static void set_tracking_timing(Orchestrator &o, const TrackingTiming &timing) {
-    o._tracking_timing = timing;
+    o._tracking._timing = timing;
   }
   static bool first_measurement_done(const Orchestrator &o) { return o._first_measurement_done; }
   static const MeasuresAGo &cached_measures(const Orchestrator &o) { return o._raw_measures; }
@@ -721,15 +738,15 @@ public:
     return o.start_tracking(minutes);
   }
   static bool set_duration(Orchestrator &o, uint16_t minutes) {
-    return o.set_tracking_duration(minutes);
+    return o._tracking.set_duration(minutes);
   }
-  static uint64_t tracking_deadline(const Orchestrator &o) { return o._tracking_stop_ms; }
+  static uint64_t tracking_deadline(const Orchestrator &o) { return o._tracking._stop_ms; }
   static void check_deadline(Orchestrator &o) { o.check_tracking_deadline(); }
   static bool pause_tracking(Orchestrator &o) { return o.pause_tracking(); }
   static bool resume_tracking(Orchestrator &o) { return o.resume_tracking(); }
-  static TrackingState tracking_state(const Orchestrator &o) { return o._tracking_state; }
+  static TrackingState tracking_state(const Orchestrator &o) { return o._tracking.state(); }
   static void set_tracking_state(Orchestrator &o, TrackingState state) {
-    o._tracking_state = state;
+    o._tracking._state = state;
     o._behavior = state == TrackingState::Idle ? Behavior::Idle : Behavior::Tracking;
     o._svc.ui_manager.sync_tracking_state(state);
   }
@@ -946,6 +963,7 @@ struct TestFixture {
   }
 
   ~TestFixture() {
+    test_wall_time.reset();
     during_reboot = nullptr;
     accel_service.stop();
     mock_rtos.queue_delete_impl(event_queue);
@@ -3132,6 +3150,116 @@ TEST_CASE("tracking timing: only accepted scheduled route points advance last-re
   }
   CHECK(A::tracking_state(orch) == TrackingState::Recording);
   CHECK(test_spy::route_file_open);
+}
+
+TEST_CASE("Tracking adopts a delayed GPS sample at the complete-record boundary",
+          "[Orchestrator][tracking][time_recovery]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  const int64_t start_s = 1800000000;
+  test_wall_time = start_s;
+  f.mock_rtos.retained_time_ms = 250;
+  REQUIRE(A::start_tracking(orch));
+  const auto session = A::tracking_session_id(orch);
+  auto record_at = [&](uint64_t ms) {
+    f.mock_rtos.retained_time_ms = ms;
+    A::on_sensor_data(orch, MeasuresAGo{});
+    return test_spy::last_route_point.timestamp;
+  };
+  REQUIRE(record_at(10250) == start_s + 10);
+  REQUIRE(record_at(20250) == start_s + 20);
+  // GPS sets the wall clock at elapsed 25 s. Delivery waits for another append.
+  Event sync{};
+  sync.type = EventType::GpsTimeSynced;
+  sync.clock_sync = {start_s + 25 + 8, 25250};
+  test_wall_time = start_s + 38;
+  test_spy::append_route_point_result = false;
+  REQUIRE(record_at(29250) == start_s + 29); // rejected
+  test_spy::append_accepts_before_error = true;
+  REQUIRE(record_at(30250) == start_s + 30); // complete, then fsync fails
+  REQUIRE(test_spy::metadata_attempts == 0);
+  test_spy::metadata_write_ok = false;
+  A::dispatch(orch, sync);
+  CHECK(test_spy::metadata_attempts == 1);
+  CHECK(test_spy::metadata_session_id == session);
+  CHECK(test_spy::route_metadata.correction_s == 8);
+  CHECK(test_spy::route_metadata.prefix_count == 3);
+  test_spy::metadata_write_ok = true;
+  test_spy::append_route_point_result = true;
+  REQUIRE(record_at(40250) == start_s + 48);
+  CHECK(test_spy::metadata_attempts == 2);
+  CHECK(test_spy::route_metadata.prefix_count == 3);
+  CHECK(test_spy::route_metadata.correction_s == 8);
+  sync.clock_sync = {start_s + 999, 40250};
+  A::dispatch(orch, sync);
+  CHECK(record_at(50250) == start_s + 58);
+  CHECK(test_spy::metadata_attempts == 2);
+}
+
+TEST_CASE("Tracking adopts BLE time while paused and ignores earlier GPS samples",
+          "[Orchestrator][tracking][time_recovery]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  const int64_t start_s = GENERATE(int64_t{100}, int64_t{1800000008});
+  test_wall_time = start_s;
+  f.mock_rtos.retained_time_ms = 5000;
+  REQUIRE(A::start_tracking(orch));
+  Event sync{};
+  sync.type = EventType::GpsTimeSynced;
+  sync.clock_sync = {1800000000, 4999}; // accepted before this session
+  A::dispatch(orch, sync);
+  sync.clock_sync = {100, 5000}; // invalid UTC
+  A::dispatch(orch, sync);
+  CHECK(test_spy::metadata_attempts == 0);
+  A::on_sensor_data(orch, MeasuresAGo{});
+  REQUIRE(A::pause_tracking(orch));
+  f.mock_rtos.retained_time_ms = 15000;
+  test_spy::ble_pending_config_len = 1;
+  auto &request = test_spy::ble_config_decode_result;
+  request.op = BleConfigOp::Command;
+  request.cmd = BleCommand::SetAiding;
+  request.aiding.epoch_s = 1800000010;
+  Event ble{};
+  ble.type = EventType::BleConfigWrite;
+  A::dispatch(orch, ble);
+  REQUIRE(test_spy::metadata_attempts == 1);
+  CHECK(test_spy::route_metadata.correction_s == 1800000000 - start_s);
+  CHECK(test_spy::route_metadata.prefix_count == 1);
+  REQUIRE(A::resume_tracking(orch));
+  f.mock_rtos.retained_time_ms = 25000;
+  A::on_sensor_data(orch, MeasuresAGo{});
+  CHECK(test_spy::last_route_point.timestamp == 1800000020);
+  A::stop_tracking(orch);
+  test_wall_time = start_s;
+  REQUIRE(A::start_tracking(orch));
+  sync.clock_sync = {1800000010, 15000}; // delayed event from the stopped session
+  A::dispatch(orch, sync);
+  test_wall_time = 1800099999;
+  f.mock_rtos.retained_time_ms += 10000;
+  A::on_sensor_data(orch, MeasuresAGo{});
+  CHECK(test_spy::last_route_point.timestamp == start_s + 10);
+  A::stop_tracking(orch);
+  CHECK(test_spy::metadata_attempts == 1);
+}
+
+TEST_CASE("Tracking can resolve an empty prefix and retry at stop",
+          "[Orchestrator][tracking][time_recovery]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  test_wall_time = 1800000000;
+  REQUIRE(A::start_tracking(orch));
+  REQUIRE(A::pause_tracking(orch));
+  Event sync{};
+  sync.type = EventType::GpsTimeSynced;
+  sync.clock_sync = {1800000000, f.mock_rtos.retained_time_ms};
+  test_spy::metadata_write_ok = false;
+  A::dispatch(orch, sync);
+  REQUIRE(test_spy::metadata_attempts == 1);
+  test_spy::metadata_write_ok = true;
+  A::stop_tracking(orch);
+  CHECK(test_spy::metadata_attempts == 2);
+  CHECK(test_spy::route_metadata.correction_s == 0);
+  CHECK(test_spy::route_metadata.prefix_count == 0);
 }
 
 TEST_CASE("tracking timing: cold boot, inactive RTC and failed reopen discard stale timing",
@@ -6159,20 +6287,25 @@ TEST_CASE("on_ble_config_write: unknown key wins precedence over single_field_on
 // 13. Session ID Generation
 // ============================================================================
 
-TEST_CASE("generate_tracking_session_id: returns a 5-digit random ID", "[Orchestrator][session]") {
+TEST_CASE("TrackingSession starts with a 5-digit random ID", "[Orchestrator][session]") {
   TestFixture f;
 
-  uint32_t id = generate_tracking_session_id(f.storage_service);
+  TrackingSession session(f.storage_service);
+  REQUIRE(session.start(0));
+  const uint32_t id = session.id();
   REQUIRE(id >= 10000);
   REQUIRE(id <= 99999);
 }
 
-TEST_CASE("generate_tracking_session_id: successive calls avoid an existing session",
-          "[Orchestrator][session]") {
+TEST_CASE("TrackingSession avoids an existing route ID", "[Orchestrator][session]") {
   TestFixture f;
-  const uint32_t first_id = generate_tracking_session_id(f.storage_service);
+  TrackingSession session(f.storage_service);
+  REQUIRE(session.start(0));
+  const uint32_t first_id = session.id();
+  session.stop();
   test_spy::existing_route_session_ids.insert(first_id);
-  const uint32_t second_id = generate_tracking_session_id(f.storage_service);
+  REQUIRE(session.start(0));
+  const uint32_t second_id = session.id();
 
   REQUIRE(first_id >= 10000);
   REQUIRE(first_id <= 99999);
@@ -6181,8 +6314,7 @@ TEST_CASE("generate_tracking_session_id: successive calls avoid an existing sess
   CHECK(second_id != first_id);
 }
 
-TEST_CASE("generate_tracking_session_id: returns 0 when all retries collide",
-          "[Orchestrator][session]") {
+TEST_CASE("TrackingSession stays idle when all ID retries collide", "[Orchestrator][session]") {
   TestFixture f;
 
   // Pre-seed every possible 5-digit ID as taken. The bounded retry loop
@@ -6192,7 +6324,10 @@ TEST_CASE("generate_tracking_session_id: returns 0 when all retries collide",
     test_spy::existing_route_session_ids.insert(id);
   }
 
-  CHECK(generate_tracking_session_id(f.storage_service) == 0);
+  TrackingSession session(f.storage_service);
+  CHECK_FALSE(session.start(0));
+  CHECK(session.state() == TrackingState::Idle);
+  CHECK(session.id() == 0);
 }
 
 // ============================================================================
@@ -8491,6 +8626,21 @@ TEST_CASE("BMS icons: unchanged charging and source only refresh the BLE snapsho
   CHECK(A::latest_power(orch).battery_percentage == 75);
 }
 
+TEST_CASE("GPS synchronization notification refreshes display without setting the clock",
+          "[Orchestrator][gps_time]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  A::set_tracking_state(
+      orch, GENERATE(TrackingState::Idle, TrackingState::Recording, TrackingState::Paused));
+  const auto updates = DisplayService::spy_update_count;
+  Event event{};
+  event.type = EventType::GpsTimeSynced;
+  event.clock_sync = {1800000000, 0};
+  A::dispatch(orch, event);
+  CHECK_FALSE(f.mock_rtos.system_time_set);
+  CHECK(DisplayService::spy_update_count == updates + 1);
+}
+
 TEST_CASE("GPS time acquisition refreshes the clock icon without a position fix",
           "[Orchestrator][status]") {
   TestFixture f;
@@ -8504,6 +8654,11 @@ TEST_CASE("GPS time acquisition refreshes the clock icon without a position fix"
   CHECK(DisplayService::spy_update_count == updates);
   data.timestamp.valid = true;
   A::on_gps_fix(orch, data);
+  CHECK(DisplayService::spy_update_count == updates);
+  Event event{};
+  event.type = EventType::GpsTimeSynced;
+  event.clock_sync = {1800000000, 0};
+  A::dispatch(orch, event);
   CHECK(DisplayService::spy_update_count == updates + 1);
   CHECK_FALSE(A::build_context(orch).connectivity.gps_fix);
   A::on_gps_fix(orch, data);
@@ -8523,7 +8678,11 @@ TEST_CASE("Clock status waits for Home when menus suppress GPS updates", "[Orche
   data.timestamp.valid = true;
   f.ui_manager.set_screen(Screen::Settings);
   const auto updates = DisplayService::spy_update_count;
-  A::on_gps_fix(orch, data);
+  Event event{};
+  event.type = EventType::GpsTimeSynced;
+  event.clock_sync = {1800000000, 0};
+  A::dispatch(orch, event);
+  CHECK_FALSE(f.mock_rtos.system_time_set);
   CHECK(DisplayService::spy_update_count == updates);
   f.ui_manager.set_screen(Screen::Home);
   REQUIRE(A::update_display(orch));
@@ -8544,7 +8703,10 @@ TEST_CASE("Clock status uses the existing busy-display retry without repeated GP
   data.timestamp.valid = true;
   const auto updates = DisplayService::spy_update_count;
   DisplayService::spy_worker_busy = true;
-  A::on_gps_fix(orch, data);
+  Event event{};
+  event.type = EventType::GpsTimeSynced;
+  event.clock_sync = {1800000000, 0};
+  A::dispatch(orch, event);
   CHECK(DisplayService::spy_update_count == updates + 1);
   now += 50;
   A::on_gps_fix(orch, data);

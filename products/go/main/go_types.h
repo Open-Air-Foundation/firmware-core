@@ -5,6 +5,12 @@
 
 inline constexpr int64_t GO_MIN_VALID_UTC = 1577836800; // 2020-01-01 UTC
 
+/// Wall time accepted from GPS or BLE, paired with the retained monotonic clock.
+struct ClockSyncSample {
+  int64_t utc_s;         ///< UTC at sync, in seconds since the Unix epoch.
+  uint64_t monotonic_ms; ///< Retained monotonic clock reading at sync, in milliseconds.
+};
+
 // Chart identifiers are persisted in settings; keep numeric values stable.
 enum class Metric : uint8_t {
   None = 0,

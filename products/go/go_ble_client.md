@@ -87,15 +87,15 @@ for 5 seconds from that accepted report, without extending the window for
 duplicates. Accept a changed payload immediately. This is a deduplication
 convention, not a guarantee that reports belong to the same measurement cycle.
 
-The [Python listener](../../scripts/ago_listen_measurements.py) prints every
-matching scanner report as JSON, including duplicates; invalid values become
-`null`, and `received_at` is the client's reception time. From the repo root:
+The example Python listener prints every matching scanner report as JSON,
+including duplicates. Invalid values become `null`, and `received_at` is
+the client's reception time. Run it from the directory containing the script:
 
 ```sh
 python3 -m pip install bleak
-python3 scripts/ago_listen_measurements.py
+python3 ago_listen_measurements.py
 # Or run with uv:
-uv run --with bleak python scripts/ago_listen_measurements.py
+uv run --with bleak python ago_listen_measurements.py
 ```
 
 Stop with Ctrl+C. Optional `--address` filters by Bluetooth address or macOS
@@ -352,9 +352,7 @@ apply those settings locally or use their own correction policy.
 
 Temperature and humidity custom correction is `scale * raw + intercept`. PM
 custom preserves exact raw zero; otherwise it computes
-`max(0, scale * raw + intercept)`. See
-[Measurement Corrections](docs/measurement_corrections.md) for
-field-validity behavior and consumer ownership.
+`max(0, scale * raw + intercept)`.
 
 ### Payload
 
@@ -991,12 +989,9 @@ The phone should send this command shortly after connecting, using the
 phone's own location and clock as the data source. It can also be re-sent
 whenever the phone obtains a significantly updated position.
 
-**System clock side effect:** the BLE command handler immediately sets the
-system clock whenever a non-zero `"epoch"` is supplied, even if GPS previously
-synchronized it. The GPS worker separately applies aiding to the receiver; a
-successful command result does not prove receiver acceptance or a new fix.
-Send trustworthy UTC time because subsequent timestamps can change. See
-[GPS clock behavior](docs/gps_service.md) for worker synchronization rules.
+Send trustworthy UTC time: a non-zero `"epoch"` immediately sets the device
+clock, even if GPS previously synchronized it. A successful command result
+acknowledges the aiding data. Read `gps_fix` in Status to check the current fix.
 
 ### 7.4 Notify: Config Changed
 
@@ -2048,7 +2043,10 @@ notification handling.
 ## Appendix: RoutePointWire Binary Format
 
 Each route point is 56 bytes, packed little-endian. Use this layout to parse
-binary data from History notifications.
+binary data from History notifications. Use the timestamps as received in
+both downloads and `fill` responses. They already include any available time
+correction for early points. For a nonempty route, the session list reports
+the timestamp of the first exported point.
 
 | Offset | Size | Type | Field | Invalid Sentinel |
 |---|---|---|---|---|
@@ -2132,9 +2130,9 @@ elif history_bytes[0] == 0x01:
     packed_records = history_bytes[3:]  # Use started.kind/version/pt_size.
 ```
 
-See [`ago_protocol.py`](tests/ble-integration/ago_protocol.py) for complete
-route History framing and binary decoding used by the integration tests.
-The measurement-record layout above defines the additional log format.
+Decode each packed record using the layout for the requested dataset:
+[route points](#appendix-routepointwire-binary-format) or
+[measurement records](#appendix-measurement-record-binary-format).
 
 ---
 

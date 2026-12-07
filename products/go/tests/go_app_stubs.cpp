@@ -1089,7 +1089,6 @@ void GpsService::task_entry(void * /*arg*/) {}
 void GpsService::run() {}
 void GpsService::update_latest_fix(const GpsData & /*data*/) {}
 void GpsService::post_fix_event() {}
-void GpsService::sync_system_clock(const GpsTimestamp & /*ts*/) {}
 
 void InputService::process_touch_interrupt() {}
 void InputService::process_button_event(InputSource /*source*/, uint64_t /*timestamp_ms*/) {}

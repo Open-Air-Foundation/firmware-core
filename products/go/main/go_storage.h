@@ -29,6 +29,7 @@
 #include "nand_storage.h"
 #include "services/payload_cache.h"
 #include "gps/gps_types.h"
+#include "tracking/go_tracking_type.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -42,7 +43,7 @@
 /// timestamp.  Written sequentially to a binary route file — no header, no
 /// framing.  Fixed size allows O(1) seeks to the Nth point.
 struct RoutePoint {
-  time_t timestamp;                 ///< System time at this point (synced from GPS)
+  time_t timestamp;                 ///< Whole-second timestamp on the session timeline
   GpsData gps;                      ///< GPS position and fix metadata
   MeasuresAGo sensors;              ///< Sensor readings at this point
   float battery_percentage = -1.0f; ///< Battery SOC (0–100 %), -1 = invalid
@@ -84,6 +85,8 @@ enum class CacheField : uint8_t {
 // ---------------------------------------------------------------------------
 
 #ifdef TEST_HOST
+enum class MetadataFailure { None, Write, Flush, Sync, Close, Remove, Rename };
+
 /// Host-test overrides for filesystem capacity, writes, and sync failures.
 struct StorageTestSeam {
   bool space_query_ok = true;
@@ -95,6 +98,7 @@ struct StorageTestSeam {
   int fsync_count = 0;
   int fflush_return = 0; ///< Non-zero = simulate fflush failure.
   int fsync_return = 0;  ///< Non-zero = simulate fsync failure.
+  MetadataFailure metadata_failure = MetadataFailure::None;
 };
 #endif
 
@@ -169,6 +173,8 @@ public:
   /// or if a writer is already active. On success the empty file is fsync'd
   /// so its directory entry is durable before this returns. On failure no state leaks: ids and
   /// counts stay 0, no half-open handle.
+  /// Stale companion/temporary metadata is removed before creating a new file;
+  /// cleanup failure refuses creation. Existing routes keep their metadata.
   [[nodiscard]] bool create_route(uint32_t session_id);
 
   /// Reopen an existing route file in append mode after deep-sleep wake.
@@ -181,6 +187,17 @@ public:
   /// orchestrator's session-ID collision probe. Returns false when NAND
   /// is not mounted.
   bool route_file_exists(uint32_t session_id) const;
+
+  /// Write a resolved d/n mapping for an existing route.
+  /// Flushes, syncs, and closes a temporary
+  /// file before removing the old companion and renaming (FATFS cannot replace).
+  /// Failure can leave the old companion or no companion; readers ignore .tmp.
+  /// Does not alter route records or the active writer. Caller serializes access.
+  bool write_route_time_metadata(uint32_t session_id, const RouteTimeMetadata &metadata);
+
+  /// Read only the final companion. Returns false for missing/unreadable or
+  /// invalid metadata, leaving out unchanged. Both d and n are required.
+  bool read_route_time_metadata(uint32_t session_id, RouteTimeMetadata &out) const;
 
   /// Append one data point to the current route file.
   /// Without a valid GPS fix, store invalid position/altitude sentinels.
@@ -224,7 +241,8 @@ public:
   bool try_get_session_point_count(uint32_t session_id, uint32_t &count) const;
 
   /// Read route points from a session file.
-  /// Reads up to count points starting at point index offset.
+  /// Reads up to count points from offset, correcting provisional timestamps
+  /// in the returned copies when the session has usable timing metadata.
   /// Returns the number of points actually read.
   uint16_t read_route_points(uint32_t session_id, uint32_t offset, RoutePoint *out,
                              uint16_t count) const;
@@ -233,9 +251,9 @@ public:
   /// Returns 0 if the session is empty or does not exist.
   time_t get_session_start_time(uint32_t session_id) const;
 
-  /// Delete a single route file by session ID.
+  /// Delete a route and its companion/temporary metadata by session ID.
   /// Returns false if NAND is not mounted, the file does not exist,
-  /// or the unlink fails.
+  /// or companion cleanup or route unlink fails.
   bool delete_route(uint32_t session_id);
 
   /// Delete all persisted route files from NAND.
@@ -377,4 +395,7 @@ private:
 
   /// Format `<mount_path>/routes/route_NNNNN.bin` into @p out.
   void format_route_path(uint32_t session_id, char *out, size_t out_len) const;
+  void format_route_metadata_path(uint32_t session_id, bool temporary, char *out,
+                                  size_t out_len) const;
+  bool remove_route_metadata(uint32_t session_id) const;
 };

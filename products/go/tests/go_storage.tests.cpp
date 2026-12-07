@@ -23,9 +23,12 @@
 #include <trompeloeil.hpp>
 #include <trompeloeil/mock.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <limits>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
@@ -1904,4 +1907,303 @@ TEST_CASE_METHOD(LogFixture, "Zero cannot identify a route writer", "[Storage][w
   CHECK_FALSE(storage.route_file_exists(0));
   REQUIRE(storage.append_measurement({}));
   REQUIRE(storage.close_measurements());
+}
+
+struct RouteMetadataFixture {
+  TempDir dir;
+  FakeNandStorage nand{dir.path};
+  StubPayloadCacheStorage backing;
+  PayloadCache cache{backing, 16};
+  StorageService storage{cache, nand};
+  StorageTestSeam seam{};
+  const char *route = "routes/route_12345.bin";
+  const char *meta = "routes/route_12345.meta";
+  const char *temporary = "routes/route_12345.meta.tmp";
+  RouteTimeMetadata mapping{1799999900, 5};
+
+  RouteMetadataFixture() {
+    storage.set_test_seam(&seam);
+    REQUIRE(storage.create_route(12345));
+    REQUIRE(storage.end_route());
+  }
+  ~RouteMetadataFixture() { storage.end_route(); }
+
+  void write(const char *name, const std::string &contents) {
+    std::ofstream file(dir / name, std::ios::binary);
+    file.write(contents.data(), contents.size());
+    file.close();
+    REQUIRE(file.good());
+  }
+  std::string read(const char *name) {
+    std::ifstream file(dir / name, std::ios::binary);
+    REQUIRE(file.is_open());
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+  }
+};
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata round trips without changing route records",
+                 "[Storage][metadata]") {
+  REQUIRE(storage.resume_route(12345));
+  for (int i = 0; i < 5; ++i) {
+    REQUIRE(storage.append_route_point(make_route_point(i)));
+  }
+  REQUIRE(storage.end_route());
+  const auto records = read(route);
+
+  RouteTimeMetadata loaded{};
+  REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  CHECK(read(meta) == "d=1799999900\nn=5\n");
+  CHECK_FALSE(std::filesystem::exists(dir / temporary));
+
+  StorageService reloaded(cache, nand);
+  REQUIRE(reloaded.read_route_time_metadata(12345, loaded));
+  CHECK(loaded.correction_s == mapping.correction_s);
+  CHECK(loaded.prefix_count == mapping.prefix_count);
+  CHECK(read(route) == records);
+  RoutePoint point{};
+  REQUIRE(reloaded.read_route_points(12345, 0, &point, 1) == 1);
+  CHECK(point.timestamp == make_route_point(0).timestamp + mapping.correction_s);
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Route history recovers only the provisional prefix",
+                 "[Storage][history][metadata]") {
+  int64_t correction = 8;
+  SECTION("clock started slow") {}
+  SECTION("clock started fast") { correction = -8; }
+  SECTION("cold boot") { correction = 1800000000; }
+  constexpr uint32_t session = 12345;
+  REQUIRE(storage.resume_route(session));
+  for (int i = 0; i < 4; ++i) {
+    RoutePoint point = make_route_point(i);
+    point.timestamp = 100 + 10 * i + (i == 3 ? correction : 0);
+    REQUIRE(storage.append_route_point(point));
+  }
+  REQUIRE(storage.end_route());
+  const auto raw = read(route);
+  REQUIRE(storage.write_route_time_metadata(session, {correction, 3}));
+  StorageService reloaded(cache, nand);
+  CHECK(reloaded.get_session_start_time(session) == 100 + correction);
+
+  RoutePoint page[3]{};
+  for (const uint32_t offset : {0u, 2u, 3u, 1u, 2u}) {
+    const uint32_t count = std::min(3u, 4u - offset);
+    REQUIRE(reloaded.read_route_points(session, offset, page, 3) == count);
+    for (uint32_t i = 0; i < count; ++i) {
+      const uint32_t index = offset + i;
+      CHECK(page[i].timestamp == 100 + 10 * index + correction);
+      // Restore the raw timestamp before comparing every byte of the other fields.
+      const char *stored = raw.data() + index * sizeof(RoutePoint);
+      std::memcpy(&page[i].timestamp, stored, sizeof(time_t));
+      CHECK(std::memcmp(&page[i], stored, sizeof(RoutePoint)) == 0);
+    }
+  }
+  REQUIRE(reloaded.read_route_points(session, 4, page, 3) == 0);
+  REQUIRE(reloaded.read_route_points(session, UINT32_MAX, page, 3) == 0);
+  CHECK(read(route) == raw);
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Route history keeps stored time for unusable corrections",
+                 "[Storage][history][metadata]") {
+  REQUIRE(storage.resume_route(12345));
+  REQUIRE(storage.append_route_point(make_route_point(0)));
+  REQUIRE(storage.append_route_point(make_route_point(1)));
+  REQUIRE(storage.end_route());
+  SECTION("empty prefix") { mapping = {8, 0}; }
+  SECTION("signed overflow") { mapping = {INT64_MAX, 2}; }
+  SECTION("outside history wire range") { mapping = {UINT32_MAX, 2}; }
+  SECTION("only the first timestamp falls below zero") {
+    mapping = {-1001, 2};
+    REQUIRE(storage.write_route_time_metadata(12345, mapping));
+    RoutePoint page[2]{};
+    REQUIRE(storage.read_route_points(12345, 0, page, 2) == 2);
+    CHECK(page[0].timestamp == 1000);
+    CHECK(page[1].timestamp == 0);
+    return;
+  }
+  REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  CHECK(storage.get_session_start_time(12345) == 1000);
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata accepts keyed fields and integer limits",
+                 "[Storage][metadata]") {
+  SECTION("reordered fields and unknown keys") {
+    write(meta, "future=" + std::string(300, 'x') + "\nn=5\nd=1799999900\nfuture=2\n");
+  }
+  SECTION("reordered correction and count") { write(meta, "n=5\nfoo=3\nd=1799999900\n"); }
+  SECTION("signed correction and zero boundary") {
+    mapping = {-100, 0};
+    REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  }
+  SECTION("maximum representable fields") {
+    mapping = {std::numeric_limits<int64_t>::max(), UINT32_MAX};
+    REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  }
+  SECTION("minimum representable clock") {
+    mapping.correction_s = std::numeric_limits<int64_t>::min();
+    REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  }
+  RouteTimeMetadata loaded{};
+  REQUIRE(storage.read_route_time_metadata(12345, loaded));
+  CHECK(loaded.correction_s == mapping.correction_s);
+  CHECK(loaded.prefix_count == mapping.prefix_count);
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata rejects incomplete and corrupt mappings",
+                 "[Storage][metadata]") {
+  const std::vector<std::string> invalid{"",
+                                         "d=8\n",
+                                         "n=0\n",
+                                         "n=3\nd=8",
+                                         "d=-8\nn=-1\n",
+                                         "d=8\nn=4294967296\n",
+                                         "d=1\nn=3\nd=2\n",
+                                         "d=no\nn=3\n",
+                                         "d=9223372036854775808\nn=3\n",
+                                         "c=100\nu=1800000000\nn=5\n",
+                                         "c=100\n",
+                                         "d=8\nn=1\nn=2\n",
+                                         "d=-9223372036854775809\nn=1\n",
+                                         "d=+8\nn=3\n",
+                                         "d=8\r\nn=3\n",
+                                         "d=8\nn=1.5\n",
+                                         "d=" + std::string(300, '1') + "\nn=5\n",
+                                         std::string("d=8\0junk\n", 9) + "n=5\n"};
+  for (const auto &contents : invalid) {
+    CAPTURE(contents);
+    write(meta, contents);
+    RouteTimeMetadata loaded = mapping;
+    CHECK_FALSE(storage.read_route_time_metadata(12345, loaded));
+    CHECK(loaded.correction_s == mapping.correction_s);
+    CHECK(loaded.prefix_count == mapping.prefix_count);
+  }
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Unavailable route metadata does not prevent route reads",
+                 "[Storage][metadata]") {
+  REQUIRE(storage.resume_route(12345));
+  REQUIRE(storage.append_route_point(make_route_point(1)));
+  REQUIRE(storage.end_route());
+  SECTION("missing companion") {}
+  SECTION("temporary file is ignored even when complete") { write(temporary, "d=8\nn=1\n"); }
+  SECTION("unreadable companion") { REQUIRE(std::filesystem::create_directory(dir / meta)); }
+  SECTION("corrupt companion") { write(meta, "d=bad\nn=1\n"); }
+  RouteTimeMetadata loaded{};
+  CHECK_FALSE(storage.read_route_time_metadata(12345, loaded));
+  RoutePoint point{};
+  REQUIRE(storage.read_route_points(12345, 0, &point, 1) == 1);
+  CHECK(point.timestamp == make_route_point(1).timestamp);
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Metadata replacement failures never publish partial data",
+                 "[Storage][metadata]") {
+  write(meta, "d=-4\nn=1\n");
+  const auto records = read(route);
+  SECTION("partial write") { seam.metadata_failure = MetadataFailure::Write; }
+  SECTION("flush") { seam.metadata_failure = MetadataFailure::Flush; }
+  SECTION("sync") { seam.metadata_failure = MetadataFailure::Sync; }
+  SECTION("close") { seam.metadata_failure = MetadataFailure::Close; }
+  SECTION("remove") { seam.metadata_failure = MetadataFailure::Remove; }
+  SECTION("rename after removal") { seam.metadata_failure = MetadataFailure::Rename; }
+  SECTION("cannot open temporary") { REQUIRE(std::filesystem::create_directory(dir / temporary)); }
+
+  CHECK_FALSE(storage.write_route_time_metadata(12345, mapping));
+  RouteTimeMetadata loaded{};
+  if (seam.metadata_failure == MetadataFailure::Rename) {
+    CHECK_FALSE(std::filesystem::exists(dir / meta));
+    CHECK_FALSE(storage.read_route_time_metadata(12345, loaded));
+    CHECK(read(temporary) == "d=1799999900\nn=5\n");
+  } else {
+    CHECK(read(meta) == "d=-4\nn=1\n");
+    REQUIRE(storage.read_route_time_metadata(12345, loaded));
+    CHECK(loaded.correction_s == -4);
+    CHECK(loaded.prefix_count == 1);
+  }
+  CHECK(read(route) == records);
+
+  seam.metadata_failure = MetadataFailure::None;
+  if (std::filesystem::is_directory(dir / temporary)) {
+    REQUIRE(std::filesystem::remove(dir / temporary));
+  }
+  REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  REQUIRE(storage.read_route_time_metadata(12345, loaded));
+  CHECK(loaded.prefix_count == 5);
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata follows deletion clearing and ID reuse",
+                 "[Storage][metadata]") {
+  REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  write(temporary, "d=100\nn=");
+  SECTION("delete empty route") { REQUIRE(storage.delete_route(12345)); }
+  SECTION("delete populated route") {
+    REQUIRE(storage.resume_route(12345));
+    REQUIRE(storage.append_route_point(make_route_point(1)));
+    REQUIRE(storage.end_route());
+    REQUIRE(storage.delete_route(12345));
+  }
+  SECTION("clear includes orphan companions") {
+    write("routes/route_54321.meta", "d=2\nn=0\n");
+    write("routes/route_54321.meta.tmp", "d=2\nn=0\n");
+    REQUIRE(storage.clear_routes());
+    CHECK(std::filesystem::is_empty(dir / "routes"));
+  }
+  SECTION("ID reuse removes orphan metadata") {
+    REQUIRE(std::filesystem::remove(dir / route));
+    REQUIRE(storage.create_route(12345));
+    REQUIRE(storage.end_route());
+    CHECK(storage.get_session_point_count(12345) == 0);
+  }
+  CHECK_FALSE(std::filesystem::exists(dir / meta));
+  CHECK_FALSE(std::filesystem::exists(dir / temporary));
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Companions do not appear in route listings",
+                 "[Storage][metadata]") {
+  REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  write(temporary, "d=1\nn=0\n");
+  write("routes/route_54321.meta", "d=2\nn=0\n");
+  write("routes/route_54321.meta.tmp", "d=2\nn=0\n");
+  CHECK(storage.session_count() == 1);
+  uint32_t sessions[4]{};
+  REQUIRE(storage.list_sessions(sessions, 4) == 1);
+  CHECK(sessions[0] == 12345);
+
+  CHECK_FALSE(storage.create_route(12345));
+  CHECK(read(meta) == "d=1799999900\nn=5\n");
+  REQUIRE(storage.resume_route(12345));
+  REQUIRE(storage.end_route());
+  CHECK(read(meta) == "d=1799999900\nn=5\n");
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Metadata cleanup failure prevents unsafe session reuse",
+                 "[Storage][metadata]") {
+  SECTION("final companion cannot be removed") {
+    REQUIRE(std::filesystem::create_directory(dir / meta));
+  }
+  SECTION("temporary companion cannot be removed") {
+    REQUIRE(std::filesystem::create_directory(dir / temporary));
+  }
+  CHECK_FALSE(storage.delete_route(12345));
+  CHECK(storage.route_file_exists(12345));
+  REQUIRE(std::filesystem::remove(dir / route));
+  CHECK_FALSE(storage.create_route(12345));
+  CHECK_FALSE(storage.is_route_active());
+  CHECK_FALSE(storage.route_file_exists(12345));
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture,
+                 "Metadata operations require valid input and an existing route",
+                 "[Storage][metadata]") {
+  RouteTimeMetadata loaded{};
+  CHECK_FALSE(storage.write_route_time_metadata(0, mapping));
+  CHECK_FALSE(storage.read_route_time_metadata(0, loaded));
+  CHECK_FALSE(storage.write_route_time_metadata(54321, mapping));
+  CHECK_FALSE(storage.read_route_time_metadata(54321, loaded));
+  CHECK_FALSE(std::filesystem::exists(dir / meta));
+  CHECK_FALSE(std::filesystem::exists(dir / temporary));
+
+  MockNandStorage unmounted;
+  ALLOW_CALL(unmounted, is_mounted()).RETURN(false);
+  StorageService unavailable(cache, unmounted);
+  CHECK_FALSE(unavailable.write_route_time_metadata(12345, mapping));
+  CHECK_FALSE(unavailable.read_route_time_metadata(12345, loaded));
 }

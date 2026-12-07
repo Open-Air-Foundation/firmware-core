@@ -3718,6 +3718,9 @@ TEST_CASE_METHOD(MeasurementHistoryFixture, "Route History retains four-point bl
                  "[BLE][history]") {
   storage_spy::sessions = {{10001, 7, 0}};
   storage_spy::points.resize(7);
+  for (size_t i = 0; i < storage_spy::points.size(); ++i) {
+    storage_spy::points[i].timestamp = 1800000018 + 10 * i;
+  }
   service.handle_history_start(10001);
   REQUIRE(characteristic.all_values.size() == 4); // started, 4 points, 3 points, done
   const auto &first = characteristic.all_values[1];
@@ -3729,10 +3732,23 @@ TEST_CASE_METHOD(MeasurementHistoryFixture, "Route History retains four-point bl
   CHECK(last[0] == 1);
   CHECK(last[1] == 4);
   CHECK(find_entry(response(), "sent")->uint_val == 7);
-  const uint32_t missing[] = {100, 1};
-  service.handle_history_fill(missing, 2);
-  CHECK(find_entry(response(), "sent")->uint_val ==
-        1); // Existing route fill skips unreadable indices.
+  const auto timestamp_at = [](const std::vector<uint8_t> &packet, size_t slot) {
+    uint32_t timestamp;
+    std::memcpy(&timestamp, packet.data() + 3 + 56 * slot, sizeof(timestamp));
+    return timestamp;
+  };
+  CHECK(timestamp_at(first, 3) == 1800000048);
+  CHECK(timestamp_at(last, 0) == 1800000058);
+  const uint32_t missing[] = {100, 4, 3};
+  service.handle_history_fill(missing, 3);
+  REQUIRE(characteristic.all_values.size() == 7); // two valid indices, then done
+  const auto &fill_four = characteristic.all_values[4];
+  const auto &fill_three = characteristic.all_values[5];
+  REQUIRE(fill_four.size() == 3 + 56);
+  REQUIRE(fill_three.size() == 3 + 56);
+  CHECK(timestamp_at(fill_four, 0) == 1800000058);
+  CHECK(timestamp_at(fill_three, 0) == 1800000048);
+  CHECK(find_entry(response(), "sent")->uint_val == 2);
 }
 
 TEST_CASE_METHOD(MeasurementHistoryFixture, "History retries backpressure inside the handler",

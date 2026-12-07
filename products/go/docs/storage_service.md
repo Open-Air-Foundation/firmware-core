@@ -230,6 +230,61 @@ a known zero count from an unavailable count. The legacy
 `get_session_point_count()` and its callers keep their file-size-only behavior,
 returning zero for both empty and unavailable sessions.
 
+### Companion Timing Metadata
+
+Tracking timestamps route points using wall time at Start plus elapsed retained
+monotonic time. The first fresh GPS or BLE time sample received during Recording
+or Paused establishes a correction to that starting estimate, including drift
+after sleep. Tracking adopts the correction when it handles the sample. Later
+points use the corrected timeline even if the system clock changes again.
+
+At adoption, Tracking writes `route_NNNNN.meta` next to the route with two
+decimal, LF-terminated fields:
+
+| Key | Field | Meaning |
+|---|---|---|
+| `d` | `correction_s` | Signed seconds to add to each provisional timestamp |
+| `n` | `prefix_count` | Complete points written before Tracking adopted the correction |
+
+A route without a fresh sample uses its starting estimate throughout. The count
+includes complete points followed by a sync error and survives Pause. A failed
+metadata write is retried with the frozen pair on a later record, pause or stop.
+Route history adds `d` to returned timestamps with a zero-based record index
+below `n`, including when a read starts or ends inside that range. Session-start
+lookup uses the first returned point. Missing or invalid metadata leaves the
+stored timestamps in place. If an individual sum falls outside the unsigned
+32-bit Unix timestamp range used by route History, that point keeps its stored
+timestamp. Reading leaves the route file intact.
+
+The parser requires one `d` and one `n`, ignores unknown keys, and rejects
+incomplete lines, malformed numbers, duplicates, and values outside
+the signed 64-bit correction or unsigned 32-bit count range. Failed reads leave
+the caller's output unchanged.
+
+`write_route_time_metadata()` requires an existing route. It writes the complete
+replacement to `route_NNNNN.meta.tmp`, flushes, synchronizes, and closes it,
+then removes the old companion and renames the temporary file to the final
+name. Readers use only the final file. Calls are synchronous and must be
+serialized by the caller; metadata operations do not change the route writer
+or its sync budget.
+
+ESP-IDF FATFS refuses rename over an existing destination, so replacement has
+a gap where no final companion exists. A failed write, flush, sync, or close
+leaves the old companion untouched; a failed rename after removal leaves no
+final mapping. A later write retries the full sequence. Temporary files are
+never promoted automatically. The installed FATFS implementation synchronizes
+unlink and rename through `sync_fs()`; the NAND `CTRL_SYNC` path calls
+`spi_nand_flash_sync()`. This does not establish atomic replacement or guarantee
+filesystem integrity during power interruption; on-device verification remains
+necessary.
+
+Deleting a route removes its companion and temporary file first. A cleanup
+failure returns false and preserves the route file, though one companion may
+already have been removed. Clearing routes also removes orphan metadata files.
+Creating a fresh route removes stale companions for that ID before opening
+the binary file and fails if cleanup fails. Refusing an existing route or
+resuming it preserves its metadata. Companions never appear in session lists.
+
 ### Durability Budget
 
 Route creation, the first append, and subsequent appends have separate
@@ -310,7 +365,8 @@ surfacing, and `_last_fsync_ms` update behavior directly via call counts
 without depending on libc buffering or FATFS cache semantics. Production
 builds compile to direct `fflush` / `fsync` calls with no overhead.
 
-The seam also injects partial measurement writes, capacity-query failure, and
+The seam also injects metadata write, flush, sync, close, removal, and rename
+failures, partial measurement writes, capacity-query failure, and
 free-space/reclamation results for log tests. The normal host capacity query
 uses `statvfs()`; firmware uses `esp_vfs_fat_info()`.
 
@@ -492,6 +548,9 @@ because each one is at least one window after the previous successful sync.
 empty-file and first-append synchronization, sync failures, and torn-record
 truncation, shared-writer ownership, measurement rotation, sequence recovery,
 oldest-file reclamation, download protection, and log read/delete failures.
+Metadata tests cover resolved and unresolved round trips, field validation,
+replacement failures and retries, final-file-only reads, companion cleanup,
+session ID reuse, and unchanged route bytes.
 [`go_orchestrator.tests.cpp`](../tests/go_orchestrator.tests.cpp) and
 [`go_app.tests.cpp`](../tests/go_app.tests.cpp) cover logging policy and boot paths.
 Use the

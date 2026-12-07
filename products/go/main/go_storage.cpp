@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <cinttypes>
 #include <cstring>
 #include <dirent.h>
@@ -18,6 +19,7 @@
 #include <unistd.h>
 
 #include "ag_log.h"
+#include "decimal64.h"
 #include "go_types.h"
 #include "rtos.h"
 
@@ -53,6 +55,55 @@ bool valid_header(const LogHeader &h, uint32_t sequence) {
          h.record_size == sizeof(MeasurementLogRecord) && h.sequence == sequence && sequence != 0;
 }
 bool sync_file(FILE *file) { return fflush(file) == 0 && fsync(fileno(file)) == 0; }
+
+bool remove_if_present(const char *path) { return unlink(path) == 0 || errno == ENOENT; }
+
+// Read a line with bounded memory. Long unknown fields are ignored in full.
+bool parse_route_time_metadata(FILE *file, RouteTimeMetadata &out) {
+  constexpr unsigned DELTA = 1;
+  constexpr unsigned COUNT = 2;
+  unsigned seen = 0;
+  RouteTimeMetadata parsed{};
+  char line[64];
+  size_t length = 0;
+  int ch;
+  while ((ch = fgetc(file)) != EOF) {
+    if (ch != '\n') {
+      if (length < sizeof(line)) {
+        line[length++] = static_cast<char>(ch);
+      }
+      continue;
+    }
+
+    const unsigned field = length == 0 ? 0 : line[0] == 'd' ? DELTA : line[0] == 'n' ? COUNT : 0;
+    if (field != 0 && (length == 1 || line[1] == '=')) {
+      if ((seen & field) != 0 || length < 3 || length == sizeof(line)) {
+        return false;
+      }
+      int64_t value = 0;
+      const auto result = std::from_chars(line + 2, line + length, value);
+      if (result.ec != std::errc{} || result.ptr != line + length) {
+        return false;
+      }
+      if (field == DELTA) {
+        parsed.correction_s = value;
+      } else {
+        if (value < 0 || value > UINT32_MAX) {
+          return false;
+        }
+        parsed.prefix_count = static_cast<uint32_t>(value);
+      }
+      seen |= field;
+    }
+    length = 0;
+  }
+  // Require complete LF-terminated lines, including the last field.
+  if (ferror(file) || length != 0 || seen != (DELTA | COUNT)) {
+    return false;
+  }
+  out = parsed;
+  return true;
+}
 
 uint32_t log_sequence(const char *name) {
   uint32_t id = 0;
@@ -195,6 +246,11 @@ bool StorageService::create_route(uint32_t session_id) {
     return false;
   }
 
+  // An orphan companion must never be inherited by a reused session ID.
+  if (!remove_route_metadata(session_id)) {
+    return false;
+  }
+
   _write_file = fopen(path, "wb");
   if (_write_file == nullptr) {
     AG_LOGE(TAG, "create_route: fopen failed for %s (errno=%d)", path, errno);
@@ -288,6 +344,91 @@ bool StorageService::route_file_exists(uint32_t session_id) const {
 
   struct stat st{};
   return stat(path, &st) == 0;
+}
+
+bool StorageService::write_route_time_metadata(uint32_t session_id,
+                                               const RouteTimeMetadata &metadata) {
+  if (session_id == 0 || !route_file_exists(session_id)) {
+    return false;
+  }
+
+  char path[MAX_PATH_LEN];
+  char temporary[MAX_PATH_LEN];
+  format_route_metadata_path(session_id, false, path, sizeof(path));
+  format_route_metadata_path(session_id, true, temporary, sizeof(temporary));
+  char contents[96];
+  char correction[DECIMAL64_BUFFER_SIZE];
+  const int length =
+      snprintf(contents, sizeof(contents), "d=%s\nn=%" PRIu32 "\n",
+               format_int64_decimal(metadata.correction_s, correction), metadata.prefix_count);
+  if (length < 0 || static_cast<size_t>(length) >= sizeof(contents)) {
+    return false;
+  }
+  FILE *file = fopen(temporary, "wb");
+  if (file == nullptr) {
+    return false;
+  }
+  size_t write_size = static_cast<size_t>(length);
+#ifdef TEST_HOST
+  const auto failure = _test_seam ? _test_seam->metadata_failure : MetadataFailure::None;
+  if (failure == MetadataFailure::Write) {
+    write_size /= 2;
+  }
+#endif
+  bool ok = fwrite(contents, 1, write_size, file) == static_cast<size_t>(length);
+#ifdef TEST_HOST
+  ok = ok && failure != MetadataFailure::Flush;
+#endif
+  ok = ok && fflush(file) == 0;
+#ifdef TEST_HOST
+  ok = ok && failure != MetadataFailure::Sync;
+#endif
+  ok = ok && fsync(fileno(file)) == 0;
+  const bool closed = fclose(file) == 0;
+  ok = ok && closed;
+#ifdef TEST_HOST
+  ok = ok && failure != MetadataFailure::Close;
+#endif
+  if (!ok) {
+    return false;
+  }
+
+  // FATFS f_rename returns FR_EXIST for an existing destination. Publish only
+  // after the replacement is complete. A cut here may leave no final mapping.
+#ifdef TEST_HOST
+  if (failure == MetadataFailure::Remove) {
+    return false;
+  }
+#endif
+  if (!remove_if_present(path)) {
+    return false;
+  }
+#ifdef TEST_HOST
+  if (failure == MetadataFailure::Rename) {
+    return false;
+  }
+#endif
+  return rename(temporary, path) == 0;
+}
+
+bool StorageService::read_route_time_metadata(uint32_t session_id, RouteTimeMetadata &out) const {
+  if (session_id == 0 || !route_file_exists(session_id)) {
+    return false;
+  }
+  char path[MAX_PATH_LEN];
+  format_route_metadata_path(session_id, false, path, sizeof(path));
+  FILE *file = fopen(path, "rb");
+  if (file == nullptr) {
+    return false;
+  }
+  RouteTimeMetadata parsed{};
+  const bool valid = parse_route_time_metadata(file, parsed);
+  const bool closed = fclose(file) == 0;
+  if (!valid || !closed) {
+    return false;
+  }
+  out = parsed;
+  return true;
 }
 
 bool StorageService::append_route_point(const RoutePoint &point) {
@@ -389,6 +530,20 @@ uint32_t StorageService::current_route_point_count() const { return _current_poi
 
 void StorageService::format_route_path(uint32_t session_id, char *out, size_t out_len) const {
   snprintf(out, out_len, "%s/routes/route_%05" PRIu32 ".bin", _nand.mount_path(), session_id);
+}
+
+void StorageService::format_route_metadata_path(uint32_t session_id, bool temporary, char *out,
+                                                size_t out_len) const {
+  snprintf(out, out_len, "%s/routes/route_%05" PRIu32 ".meta%s", _nand.mount_path(), session_id,
+           temporary ? ".tmp" : "");
+}
+
+bool StorageService::remove_route_metadata(uint32_t session_id) const {
+  char path[MAX_PATH_LEN];
+  format_route_metadata_path(session_id, false, path, sizeof(path));
+  const bool removed = remove_if_present(path);
+  format_route_metadata_path(session_id, true, path, sizeof(path));
+  return remove_if_present(path) && removed;
 }
 
 bool StorageService::ensure_route_dir() const {
@@ -549,16 +704,29 @@ uint16_t StorageService::read_route_points(uint32_t session_id, uint32_t offset,
     return 0;
   }
 
-  // Seek to the requested offset
-  long byte_offset = static_cast<long>(offset) * static_cast<long>(sizeof(RoutePoint));
-  if (fseek(f, byte_offset, SEEK_SET) != 0) {
+  long byte_offset;
+  if (__builtin_mul_overflow(offset, sizeof(RoutePoint), &byte_offset) ||
+      fseek(f, byte_offset, SEEK_SET) != 0) {
     fclose(f);
     return 0;
   }
 
-  size_t read = fread(out, sizeof(RoutePoint), count, f);
+  const size_t read = fread(out, sizeof(RoutePoint), count, f);
   fclose(f);
 
+  RouteTimeMetadata metadata{};
+  if (read != 0 && read_route_time_metadata(session_id, metadata) &&
+      offset < metadata.prefix_count) {
+    const size_t prefix = std::min<size_t>(read, metadata.prefix_count - offset);
+    for (size_t i = 0; i < prefix; ++i) {
+      // Route history carries unsigned 32-bit Unix seconds. Preserve the stored
+      // timestamp if adding the signed correction cannot produce a wire timestamp.
+      uint32_t corrected;
+      if (!__builtin_add_overflow(out[i].timestamp, metadata.correction_s, &corrected)) {
+        out[i].timestamp = corrected;
+      }
+    }
+  }
   return static_cast<uint16_t>(read);
 }
 
@@ -585,7 +753,7 @@ bool StorageService::delete_route(uint32_t session_id) {
     return false;
   }
 
-  if (unlink(path) != 0) {
+  if (!remove_route_metadata(session_id) || unlink(path) != 0) {
     AG_LOGE(TAG, "delete_route: unlink failed for %s (errno=%d)", path, errno);
     return false;
   }

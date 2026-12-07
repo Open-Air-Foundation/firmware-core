@@ -8,6 +8,7 @@
 #include "go_melody.h"
 #include "go_settings.h"
 #include "go_types.h"
+#include "tracking/go_tracking_session.h"
 #include "gps/gps_types.h"
 #include "measures_types.h"
 #include "types/provisioning_types.h"
@@ -98,14 +99,6 @@ struct UIActionResult {
 // ---------------------------------------------------------------------------
 // BuildContext — all external state for building a DisplayValues snapshot.
 // ---------------------------------------------------------------------------
-
-struct TrackingStatusSnapshot {
-  uint32_t recording_s = TRACKING_TIME_INVALID_S;
-  uint32_t elapsed_s = TRACKING_TIME_INVALID_S;
-  uint32_t last_record_age_s = TRACKING_TIME_INVALID_S;
-  uint32_t point_count = 0; ///< Meaningful only when point_count_known is true
-  bool point_count_known = false;
-};
 
 struct ChartHistoryView {
   /// Corrected samples borrowed from the orchestrator for this build.

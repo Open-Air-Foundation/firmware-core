@@ -353,8 +353,9 @@ The firmware keeps an export session open after the initial stream so clients
 can request missing point indices with `fill`; `done` marks completion of one
 send pass, while `end` releases the export session.
 
-History reads raw routes and measurement logs through `StorageService`;
-correction policy belongs to the client. Export never rewrites stored points. The orchestrator rejects
+History uses the same [route timestamps](storage_service.md#companion-timing-metadata)
+for session listing, downloads, and fill requests. Sensor readings in routes and
+measurement logs remain raw for client-side measurement corrections. The orchestrator rejects
 deletion of its current Recording or Paused session before delegating to BLE.
 
 Session listing allocates a vector of IDs and sends paginated results. Start
