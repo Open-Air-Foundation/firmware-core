@@ -14,6 +14,7 @@
 #include <algorithm>
 
 #include "ag_log.h"
+#include "ooa_events.h"
 #include "services/sensor_manager.h"
 
 namespace {

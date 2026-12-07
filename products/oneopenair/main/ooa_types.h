@@ -1,0 +1,34 @@
+/**
+ * AirGradient OneOpenAir — Shared product types
+ *
+ * Defines touch pad identifiers and tagged sensor readings.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
+#ifndef OOA_TYPES_H
+#define OOA_TYPES_H
+
+#include <cstdint>
+
+#include "measures_types.h"
+
+enum class TouchPad : uint8_t { Left, Select, Right };
+
+enum class SensorType : uint8_t { CO2, PM, Gas, TempHum, Pressure };
+
+struct SensorData {
+  SensorType type = SensorType::CO2;
+  union {
+    CO2Data co2{};
+    PMData pm;
+    TVOCNOxData gas;
+    TempHumData temp_hum;
+    PressureData pressure;
+  };
+};
+
+#endif // OOA_TYPES_H

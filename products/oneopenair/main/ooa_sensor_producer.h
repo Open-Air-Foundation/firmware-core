@@ -12,7 +12,7 @@
 #ifndef OOA_SENSOR_PRODUCER_H
 #define OOA_SENSOR_PRODUCER_H
 
-#include "ooa_events.h"
+#include "ooa_types.h"
 #include "periodic_timer.h"
 #include "rtos.h"
 

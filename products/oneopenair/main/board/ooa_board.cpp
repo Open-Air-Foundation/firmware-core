@@ -14,6 +14,7 @@
 #include "ag_log.h"
 #include "airgradient_watchdog.h"
 #include "board/ooa_board_identity.h"
+#include "cap1133.h"
 #include "drivers/pms5003/pms5003.h"
 #include "drivers/s8/s8.h"
 #include "drivers/sgp41/sgp41.h"
@@ -47,7 +48,8 @@ constexpr gpio_num_t DISPLAY_DC = GPIO_NUM_8;
 constexpr gpio_num_t DISPLAY_BUSY = GPIO_NUM_9;
 constexpr gpio_num_t DISPLAY_RESET = GPIO_NUM_10;
 constexpr gpio_num_t TOUCH_INT = GPIO_NUM_25;
-constexpr gpio_num_t TOUCH_PWM = GPIO_NUM_3;
+constexpr gpio_num_t DISPLAY_FRONTLIGHT_PWM = GPIO_NUM_3;
+constexpr TouchService::PadMap TOUCH_PADS{TouchPad::Left, TouchPad::Select, TouchPad::Right};
 constexpr gpio_num_t LED_DATA = GPIO_NUM_27;
 constexpr unsigned LED_PIXEL_COUNT = 11;
 constexpr gpio_num_t WATCHDOG_DONE = GPIO_NUM_15;
@@ -98,7 +100,9 @@ BoardStartup detect_board() {
 
 } // namespace
 
-Board::Board() : _watchdog([this] { watchdog::feed(gpio::native::hal, _watchdog_done); }) {}
+Board::Board()
+    : _watchdog([this] { watchdog::feed(gpio::native::hal, _watchdog_done); }),
+      _touch_service(gpio::native::hal) {}
 
 void Board::init() {
   _model = detect_board();
@@ -111,6 +115,7 @@ void Board::init() {
   init_watchdog(one_gen10::WATCHDOG_DONE);
   init_led(one_gen10::LED_DATA, one_gen10::LED_PIXEL_COUNT);
   init_i2c(one_gen10::I2C_SDA, one_gen10::I2C_SCL);
+  init_touch(one_gen10::TOUCH_INT, one_gen10::TOUCH_PADS);
   init_spi(one_gen10::DISPLAY_SPI, one_gen10::DISPLAY_CS, one_gen10::DISPLAY_CLK,
            one_gen10::DISPLAY_MOSI);
 
@@ -186,6 +191,23 @@ void Board::init_led(gpio_num_t data_pin, unsigned pixel_count) {
   }
 }
 
+void Board::init_touch(gpio_num_t interrupt_pin, const TouchService::PadMap &pads) {
+  if (!_i2c_bus) {
+    AG_LOGW(TAG, "Touch unavailable: I2C bus unavailable");
+    return;
+  }
+  std::unique_ptr<CAP1133> touch(new (std::nothrow) CAP1133(_i2c_bus));
+  if (!touch || !_touch_service.init(*touch, interrupt_pin, pads)) {
+    AG_LOGW(TAG, "Touch unavailable");
+    return;
+  }
+  if (!touch->enable_pad_leds()) {
+    AG_LOGW(TAG, "CAP1133 pad LED setup failed");
+  }
+  _touch_sensor = std::move(touch);
+  AG_LOGI(TAG, "CAP1133 ready on GPIO%d (INT)", interrupt_pin);
+}
+
 void Board::init_i2c(gpio_num_t sda, gpio_num_t scl) {
   i2c_master_bus_config_t i2c{};
   i2c.i2c_port = I2C_NUM_0;
@@ -223,6 +245,8 @@ void Board::init_spi(spi_host_device_t host, gpio_num_t cs, gpio_num_t clk, gpio
 }
 
 Board::~Board() {
+  _touch_service.stop();
+  _touch_sensor.reset();
   delete _sensors.pressure;
   delete _sensors.pms_a;
   delete _sensors.tvoc_nox;

@@ -15,27 +15,20 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "measures_types.h"
+#include "ooa_types.h"
 
-enum class EventType : uint8_t { SensorDataReady };
+enum class EventType : uint8_t { SensorDataReady, TouchChanged };
 
-enum class SensorType : uint8_t { CO2, PM, Gas, TempHum, Pressure };
-
-struct SensorData {
-  SensorType type = SensorType::CO2;
-  union {
-    CO2Data co2{};
-    PMData pm;
-    TVOCNOxData gas;
-    TempHumData temp_hum;
-    PressureData pressure;
-  };
+struct TouchEvent {
+  TouchPad pad;
+  bool pressed;
 };
 
 struct Event {
   EventType type;
   union {
     SensorData sensor_data;
+    TouchEvent touch;
   };
 };
 

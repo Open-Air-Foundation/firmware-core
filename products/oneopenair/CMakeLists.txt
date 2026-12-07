@@ -5,6 +5,7 @@ set(EXTRA_COMPONENT_DIRS
     "${AG_COMPONENTS}/airgradient-common"
     "${AG_COMPONENTS}/airgradient-gpio"
     "${AG_COMPONENTS}/airgradient-sensors"
+    "${AG_COMPONENTS}/airgradient-touch"
     "${AG_COMPONENTS}/ads1115"
     "${AG_COMPONENTS}/embedded-i2c-scd4x"
     "${AG_COMPONENTS}/sensirion-gas-index-algorithm"

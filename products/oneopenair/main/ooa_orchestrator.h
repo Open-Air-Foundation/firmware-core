@@ -12,12 +12,13 @@
 #ifndef OOA_ORCHESTRATOR_H
 #define OOA_ORCHESTRATOR_H
 
-#include "ooa_events.h"
+#include "ooa_types.h"
 #include "rtos.h"
 
 class LedService;
 class PeriodicTimer;
 class SensorProducer;
+class TouchService;
 
 class MeasurementConsumer {
 public:
@@ -30,6 +31,7 @@ public:
   // The referenced services must outlive the orchestrator.
   struct Services {
     SensorProducer &sensor_producer;
+    TouchService &touch_service;
     MeasurementConsumer &consumer;
     LedService &led_service;
     PeriodicTimer &watchdog;

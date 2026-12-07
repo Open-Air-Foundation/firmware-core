@@ -19,6 +19,7 @@
 #include "led/ooa_led_service.h"
 #include "periodic_timer.h"
 #include "services/sensor_manager.h"
+#include "touch/ooa_touch_service.h"
 
 #include <memory>
 #include <optional>
@@ -34,6 +35,7 @@ public:
   void init();
   const Sensors &sensors() const { return _sensors; }
   LedService &led_service() { return _led_service; }
+  TouchService &touch_service() { return _touch_service; }
   PeriodicTimer &watchdog_timer() { return _watchdog; }
 
 private:
@@ -41,6 +43,7 @@ private:
   PMSensor *init_pm_sensor();
   void init_watchdog(gpio_num_t done);
   void init_led(gpio_num_t data_pin, unsigned pixel_count);
+  void init_touch(gpio_num_t interrupt_pin, const TouchService::PadMap &pads);
   void init_i2c(gpio_num_t sda, gpio_num_t scl);
   void init_spi(spi_host_device_t host, gpio_num_t cs, gpio_num_t clk, gpio_num_t mosi);
 
@@ -55,6 +58,8 @@ private:
   std::optional<AirgradientUART> _pm_uart;
   // Owns the initialized drivers. The producer borrows their HAL interfaces.
   Sensors _sensors{};
+  std::unique_ptr<CapTouchSensor> _touch_sensor;
+  TouchService _touch_service;
 };
 
 #endif // OOA_BOARD_H
