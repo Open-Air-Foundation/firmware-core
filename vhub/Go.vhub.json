@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "d5e1918",
+  "rev": "80c0a41",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -2064,6 +2064,57 @@
         "products/go/docs/display_service.md",
         "products/go/docs/ui_manager.md#tracking-duration",
         "products/go/docs/display_service.md#status-bar--tracking-and-logging-indicators"
+      ]
+    },
+    {
+      "id": "go.tracking.route-time-export",
+      "title": "Route CSV shows the first recording time and the pause gap",
+      "objective": "Check the first point’s time, the normal recording interval and the pause gap in a route started before time sync.",
+      "category": "Tracking & Storage",
+      "sub_category": "Route Lifecycle",
+      "applicability": [
+        "V1",
+        "V2"
+      ],
+      "setup": [
+        "A Bluetooth-enabled computer with Google Chrome and access to the AirGradient Go Route Manager.",
+        "A clock showing UTC with seconds, such as time.is/UTC on a phone.",
+        "An outdoor location with an unobstructed view of the sky.",
+        "The saved Tracking Interval is a fixed menu choice.",
+        "Tracking is idle."
+      ],
+      "steps": [
+        {
+          "action": "Disconnect USB and Bluetooth clients. Under Settings > Operations, note the current GPS and Tracking Interval settings. Set GPS to Always Off and Tracking Interval to 10 seconds. Power Go off on battery, wait ten seconds, then turn it back on.",
+          "expected_result": "Home shows the missing-time clock (a clock with an X). Keep Bluetooth clients disconnected until export."
+        },
+        {
+          "action": "Select Main Menu > Start Tracking > Off and open Tracking > Status. When Points first shows 1, note the current UTC. Let at least three points accumulate.",
+          "expected_result": "Go has recorded the first few points with GPS off. You have one reference time for the first point."
+        },
+        {
+          "action": "Select Pause Tracking. Outdoors, set GPS to On When Tracking and return Home. Resume Tracking once the route has been paused for at least a minute and the missing-time clock has cleared.",
+          "expected_result": "GPS has supplied time during the pause. If the clock does not clear during the outdoor check, mark the test blocked."
+        },
+        {
+          "action": "Record for about 30 more seconds, then stop tracking. Unlock Go and select Connect in AirGradient Route Manager. Select Export CSV for the session you just recorded.",
+          "expected_result": "The route CSV downloads."
+        },
+        {
+          "action": "Open the CSV in recording order and compare the first timestamp_iso with the UTC you noted. Look at the spacing between consecutive rows.",
+          "expected_result": "The first timestamp is close to the noted time (within about 10 seconds). Points during recording are roughly 10 seconds apart. One clearly longer gap separates the points before and after the pause.",
+          "evidence": [
+            "Attach the CSV and the UTC noted for the first point."
+          ]
+        }
+      ],
+      "cleanup": [
+        "Stop the test session if it is still active. Disconnect Route Manager, restore the recorded GPS and Tracking Interval settings and return Home, including after interruption. Leave saved routes intact."
+      ],
+      "references": [
+        "https://www.airgradient.com/go/route-manager",
+        "products/go/go_ble_client.md",
+        "products/go/docs/storage_service.md#companion-timing-metadata"
       ]
     },
     {
