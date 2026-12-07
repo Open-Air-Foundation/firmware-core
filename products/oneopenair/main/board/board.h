@@ -5,6 +5,7 @@
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
 #include "periodic_timer.h"
+#include "services/sensor_manager.h"
 
 #include <optional>
 
@@ -17,9 +18,12 @@ public:
 
   // Called once at boot. Blocks before touching any pins if the identity is unsupported.
   void init();
+  const Sensors &sensors() const { return _sensors; }
   PeriodicTimer &watchdog_timer() { return _watchdog; }
 
 private:
+  void init_sensors();
+  PMSensor *init_pm_sensor();
   void init_watchdog(gpio_num_t done);
   void init_i2c(gpio_num_t sda, gpio_num_t scl);
   void init_spi(spi_host_device_t host, gpio_num_t cs, gpio_num_t clk, gpio_num_t mosi);
@@ -31,4 +35,6 @@ private:
   std::optional<spi_host_device_t> _display_spi;
   std::optional<AirgradientUART> _co2_uart;
   std::optional<AirgradientUART> _pm_uart;
+  // Owns the initialized drivers. The producer borrows their HAL interfaces.
+  Sensors _sensors{};
 };

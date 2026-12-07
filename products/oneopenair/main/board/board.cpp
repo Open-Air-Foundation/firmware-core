@@ -2,9 +2,18 @@
 
 #include "ag_log.h"
 #include "airgradient_watchdog.h"
+#include "drivers/pms5003/pms5003.h"
+#include "drivers/s8/s8.h"
+#include "drivers/sgp41/sgp41.h"
+#include "drivers/sht40/sht40.h"
+#include "drivers/spl07_003/spl07_003.h"
+#include "drivers/sps30/sps30.h"
 #include "esp_efuse.h"
 #include "native_gpio.h"
 #include "rtos.h"
+
+#include <new>
+#include <utility>
 
 namespace {
 
@@ -37,6 +46,19 @@ constexpr uint32_t WATCHDOG_FEED_INTERVAL_MS = 60000;
 constexpr int S8_S88_BAUD = 9600;
 constexpr int PMS5003_BAUD = 9600;
 constexpr unsigned I2C_GLITCH_FILTER_CYCLES = 7;
+
+template <typename Driver, typename... Args> Driver *init_sensor(Args &&...args) {
+  auto *sensor = new (std::nothrow) Driver(std::forward<Args>(args)...);
+  if (!sensor) {
+    AG_LOGE(TAG, "Cannot allocate sensor driver");
+    return nullptr;
+  }
+  if (!sensor->init()) {
+    delete sensor;
+    return nullptr;
+  }
+  return sensor;
+}
 
 BoardStartup detect_board() {
   uint8_t id = 0;
@@ -79,14 +101,55 @@ void Board::init() {
 
   _co2_uart.emplace(LP_UART_NUM_0, one_gen10::CO2_RX, one_gen10::CO2_TX);
   const bool co2_ready = _co2_uart->begin(S8_S88_BAUD);
+  if (!co2_ready) {
+    _co2_uart.reset();
+  }
   AG_LOGI(TAG, "CO2 LP UART: %s", co2_ready ? "ready" : "unavailable");
+  init_sensors();
+}
+
+void Board::init_sensors() {
+  if (_co2_uart) {
+    _sensors.co2 = init_sensor<S8>(*_co2_uart);
+  }
+  if (_i2c_bus) {
+    _sensors.temp_hum = init_sensor<SHT40>(_i2c_bus);
+    _sensors.tvoc_nox = init_sensor<SGP41>(_i2c_bus);
+    for (const auto address : {SPL07_003::ADDRESS_SDO_GND, SPL07_003::ADDRESS_SDO_VDD}) {
+      _sensors.pressure = init_sensor<SPL07_003>(_i2c_bus, address);
+      if (_sensors.pressure) {
+        break;
+      }
+    }
+  }
+  _sensors.pms_a = init_pm_sensor();
+}
+
+PMSensor *Board::init_pm_sensor() {
+  if (_i2c_bus) {
+    if (auto *sps30 = init_sensor<SPS30>(_i2c_bus)) {
+      AG_LOGI(TAG, "PM source: SPS30");
+      return sps30;
+    }
+  }
+
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
   _pm_uart.emplace(UART_NUM_0, one_gen10::PM_RX, one_gen10::PM_TX);
-  const bool pm_ready = _pm_uart->begin(PMS5003_BAUD);
-  AG_LOGI(TAG, "PM UART0: %s", pm_ready ? "ready" : "unavailable");
+  if (_pm_uart->begin(PMS5003_BAUD)) {
+    AG_LOGI(TAG, "PM UART0: ready");
+    if (auto *pms5003 = init_sensor<PMS5003>(*_pm_uart)) {
+      AG_LOGI(TAG, "PM source: PMS5003");
+      return pms5003;
+    }
+    _pm_uart->end();
+  } else {
+    AG_LOGW(TAG, "PM UART0: unavailable");
+  }
+  _pm_uart.reset();
 #else
   AG_LOGW(TAG, "PM UART0 disabled: select USB Serial/JTAG as the primary console in menuconfig");
 #endif
+  return nullptr;
 }
 
 void Board::init_watchdog(gpio_num_t done) {
@@ -136,6 +199,11 @@ void Board::init_spi(spi_host_device_t host, gpio_num_t cs, gpio_num_t clk, gpio
 }
 
 Board::~Board() {
+  delete _sensors.pressure;
+  delete _sensors.pms_a;
+  delete _sensors.tvoc_nox;
+  delete _sensors.temp_hum;
+  delete _sensors.co2;
   if (_pm_uart) {
     _pm_uart->end();
   }

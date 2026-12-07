@@ -4,7 +4,7 @@
 #include "periodic_timer.h"
 #include "sensor_producer.h"
 
-bool Orchestrator::start() { return _services.sensor_producer.request_measurement(); }
+bool Orchestrator::start() { return _services.sensor_producer.start(); }
 
 void Orchestrator::run() {
   for (;;) {
@@ -19,7 +19,7 @@ bool Orchestrator::process_next_event() {
   if (received) {
     switch (event.type) {
     case EventType::SensorDataReady:
-      _services.consumer.consume(event.measures);
+      _services.consumer.consume(event.sensor_data);
       break;
     }
   }

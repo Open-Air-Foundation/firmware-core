@@ -8,7 +8,7 @@
 namespace {
 
 constexpr char TAG[] = "OneOpenAir";
-constexpr uint32_t EVENT_QUEUE_DEPTH = 1; // One outstanding startup measurement.
+constexpr uint32_t EVENT_QUEUE_DEPTH = 10; // Two batches when all five sensors are due together.
 
 } // namespace
 
@@ -22,12 +22,12 @@ extern "C" void app_main() {
     return;
   }
 
-  SensorProducer sensor_producer(events);
+  SensorProducer sensor_producer(events, board.sensors());
   DiagnosticConsumer consumer;
   Orchestrator::Services services{sensor_producer, consumer, board.watchdog_timer()};
   Orchestrator orchestrator(events, services);
   if (!orchestrator.start()) {
-    AG_LOGE(TAG, "Failed to queue startup measurement");
+    AG_LOGE(TAG, "Failed to start sensor producer task");
   }
   orchestrator.run();
 }

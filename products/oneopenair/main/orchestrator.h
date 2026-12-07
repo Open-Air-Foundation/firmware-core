@@ -1,6 +1,6 @@
 #pragma once
 
-#include "measures_types.h"
+#include "events.h"
 #include "rtos.h"
 
 class PeriodicTimer;
@@ -9,7 +9,7 @@ class SensorProducer;
 class MeasurementConsumer {
 public:
   virtual ~MeasurementConsumer() = default;
-  virtual void consume(const MeasuresBasic &measures) = 0;
+  virtual void consume(const SensorData &reading) = 0;
 };
 
 class Orchestrator {
