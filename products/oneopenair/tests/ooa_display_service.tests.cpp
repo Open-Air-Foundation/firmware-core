@@ -31,6 +31,17 @@ public:
 };
 
 namespace {
+class RecordingFrontlight final : public Frontlight {
+public:
+  bool set_brightness(uint8_t percent) override {
+    requests.push_back(percent);
+    return write_ok;
+  }
+
+  std::vector<uint8_t> requests;
+  bool write_ok = true;
+};
+
 class RecordingPanel final : public EpaperPanel {
 public:
   bool init() override { return init_ok; }
@@ -66,12 +77,33 @@ public:
   std::vector<uint8_t> frame;
 };
 
+TEST_CASE_METHOD(EventQueueFixture, "Frontlight brightness is independent of display refresh",
+                 "[oneopenair][display_service]") {
+  RecordingPanel panel;
+  RecordingFrontlight frontlight;
+  DisplayService display;
+  REQUIRE(display.init(panel, &frontlight));
+  DisplayServiceTestAccess::attach_worker(display);
+
+  CHECK(display.set_frontlight_brightness(0));
+  CHECK(display.set_frontlight_brightness(50));
+  CHECK(display.set_frontlight_brightness(100));
+  CHECK_FALSE(display.set_frontlight_brightness(101));
+  frontlight.write_ok = false;
+  CHECK_FALSE(display.set_frontlight_brightness(25));
+  CHECK(frontlight.requests == std::vector<uint8_t>{0, 50, 100, 25});
+  CHECK(rtos.task_notifications == 0);
+  CHECK(DisplayServiceTestAccess::step(display) == UINT32_MAX);
+  CHECK(panel.refreshes == 0);
+}
+
 TEST_CASE_METHOD(EventQueueFixture,
                  "The Gen 10 diagnostic frame is upright and leaves RAM padding white",
                  "[oneopenair][display_service]") {
   RecordingPanel panel;
   DisplayService service;
   REQUIRE(service.init(panel));
+  CHECK_FALSE(service.set_frontlight_brightness(50));
   DisplayServiceTestAccess::attach_worker(service);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   REQUIRE(panel.frame.empty());

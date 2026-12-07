@@ -17,6 +17,7 @@
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
 #include "display/ooa_display_service.h"
+#include "display/ooa_ledc_frontlight.h"
 #include "led/ooa_led_service.h"
 #include "periodic_timer.h"
 #include "services/sensor_manager.h"
@@ -43,6 +44,7 @@ public:
 private:
   void init_sensors();
   void init_display();
+  Frontlight *init_frontlight();
   PMSensor *init_pm_sensor();
   void init_watchdog(gpio_num_t done);
   void init_led(gpio_num_t data_pin, unsigned pixel_count);
@@ -58,6 +60,7 @@ private:
   i2c_master_bus_handle_t _i2c_bus = nullptr;
   bool _spi_ready = false;
   std::unique_ptr<EpaperPanel> _panel;
+  LedcFrontlight _frontlight;
   DisplayService _display_service;
   std::optional<AirgradientUART> _co2_uart;
   std::optional<AirgradientUART> _pm_uart;

@@ -53,15 +53,23 @@ uint8_t DisplayService::setup_geometry(u8x8_t *display, uint8_t message, uint8_t
   return 1;
 }
 
-bool DisplayService::init(EpaperPanel &panel) {
+bool DisplayService::init(EpaperPanel &panel, Frontlight *frontlight) {
   if (!panel.init()) {
     return false;
   }
   _panel = &panel;
+  _frontlight = frontlight;
   u8g2_SetupDisplay(&_renderer, setup_geometry, u8x8_dummy_cb, u8x8_dummy_cb, u8x8_dummy_cb);
   u8g2_SetupBuffer(&_renderer, _frame, TILE_ROWS, u8g2_ll_hvline_horizontal_right_lsb,
                    &GEN10_LANDSCAPE);
   return true;
+}
+
+bool DisplayService::set_frontlight_brightness(uint8_t percent) {
+  if (!_frontlight || percent > Frontlight::MAX_BRIGHTNESS_PERCENT) {
+    return false;
+  }
+  return _frontlight->set_brightness(percent);
 }
 
 bool DisplayService::start() {

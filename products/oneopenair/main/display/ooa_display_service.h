@@ -12,13 +12,16 @@
 
 #include "epaper_panel.h"
 #include "ooa_display_values.h"
+#include "ooa_frontlight.h"
 #include "rtos.h"
 #include "u8g2.h"
 
 class DisplayService {
 public:
-  // The board owns the panel and must call stop() before releasing it.
-  bool init(EpaperPanel &panel);
+  // The board owns both drivers and must stop the service before releasing them.
+  bool init(EpaperPanel &panel, Frontlight *frontlight = nullptr);
+  // Called from the orchestrator task. Applies immediately, independently of screen updates.
+  bool set_frontlight_brightness(uint8_t percent);
   bool start();
   // Called by the orchestrator. The worker owns all rendering and panel transfers.
   void update(const DisplayValues &values);
@@ -41,6 +44,7 @@ private:
   bool show_frame(const DisplayValues &values);
 
   EpaperPanel *_panel = nullptr;
+  Frontlight *_frontlight = nullptr;
   u8g2_t _renderer{};
   uint8_t _frame[TILE_ROWS * 8 * TILE_COLUMNS]{};
   RtosMutex _values_mutex;

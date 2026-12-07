@@ -58,6 +58,8 @@ void Orchestrator::update_display() {
 }
 
 bool Orchestrator::start() {
+  _svc.display_service.set_frontlight_brightness(10);
+
   if (!_svc.display_service.start()) {
     AG_LOGW(TAG, "Failed to start display service task");
   } else {

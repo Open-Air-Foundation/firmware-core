@@ -144,10 +144,24 @@ void Board::init_display() {
                                .reset = one_gen10::DISPLAY_RESET,
                                .busy = one_gen10::DISPLAY_BUSY};
   _panel.reset(new (std::nothrow) SSD1680(config));
-  if (!_panel || !_display_service.init(*_panel)) {
+  if (!_panel) {
+    AG_LOGW(TAG, "Cannot allocate display driver");
+    return;
+  }
+
+  Frontlight *frontlight = init_frontlight();
+  if (!_display_service.init(*_panel, frontlight)) {
     AG_LOGW(TAG, "Display unavailable");
     _panel.reset();
   }
+}
+
+Frontlight *Board::init_frontlight() {
+  if (!_frontlight.init(one_gen10::DISPLAY_FRONTLIGHT_PWM)) {
+    AG_LOGW(TAG, "Display frontlight unavailable");
+    return nullptr;
+  }
+  return &_frontlight;
 }
 
 void Board::init_sensors() {
