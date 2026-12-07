@@ -1,6 +1,9 @@
 add_executable(oneopenair_orchestrator_tests
     board_identity.tests.cpp
+    led_service.tests.cpp
     orchestrator.tests.cpp
+    sensor_producer.tests.cpp
+    ../main/led/led_service.cpp
     ../main/orchestrator.cpp
     ../main/sensor_producer.cpp
 )

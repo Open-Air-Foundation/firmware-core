@@ -3,6 +3,7 @@
 #include "events.h"
 #include "rtos.h"
 
+class LedService;
 class PeriodicTimer;
 class SensorProducer;
 
@@ -18,10 +19,11 @@ public:
   struct Services {
     SensorProducer &sensor_producer;
     MeasurementConsumer &consumer;
+    LedService &led_service;
     PeriodicTimer &watchdog;
   };
 
-  Orchestrator(RtosQueueHandle events, Services services) : _events(events), _services(services) {}
+  Orchestrator(RtosQueueHandle events, Services services) : _events(events), _svc(services) {}
 
   bool start();
   [[noreturn]] void run();
@@ -29,5 +31,5 @@ public:
 
 private:
   RtosQueueHandle _events;
-  Services _services;
+  Services _svc;
 };

@@ -2,6 +2,7 @@
 
 #include "ag_log.h"
 #include "airgradient_watchdog.h"
+#include "board/board_identity.h"
 #include "drivers/pms5003/pms5003.h"
 #include "drivers/s8/s8.h"
 #include "drivers/sgp41/sgp41.h"
@@ -9,6 +10,7 @@
 #include "drivers/spl07_003/spl07_003.h"
 #include "drivers/sps30/sps30.h"
 #include "esp_efuse.h"
+#include "led/rmt_led_bar.h"
 #include "native_gpio.h"
 #include "rtos.h"
 
@@ -36,6 +38,7 @@ constexpr gpio_num_t DISPLAY_RESET = GPIO_NUM_10;
 constexpr gpio_num_t TOUCH_INT = GPIO_NUM_25;
 constexpr gpio_num_t TOUCH_PWM = GPIO_NUM_3;
 constexpr gpio_num_t LED_DATA = GPIO_NUM_27;
+constexpr unsigned LED_PIXEL_COUNT = 11;
 constexpr gpio_num_t WATCHDOG_DONE = GPIO_NUM_15;
 } // namespace one_gen10
 
@@ -95,6 +98,7 @@ void Board::init() {
   }
 
   init_watchdog(one_gen10::WATCHDOG_DONE);
+  init_led(one_gen10::LED_DATA, one_gen10::LED_PIXEL_COUNT);
   init_i2c(one_gen10::I2C_SDA, one_gen10::I2C_SCL);
   init_spi(one_gen10::DISPLAY_SPI, one_gen10::DISPLAY_CS, one_gen10::DISPLAY_CLK,
            one_gen10::DISPLAY_MOSI);
@@ -159,6 +163,15 @@ void Board::init_watchdog(gpio_num_t done) {
     (void)_watchdog.start(WATCHDOG_FEED_INTERVAL_MS, RTOS::get_time_ms());
   } else {
     AG_LOGE(TAG, "Failed to initialize watchdog DONE");
+  }
+}
+
+void Board::init_led(gpio_num_t data_pin, unsigned pixel_count) {
+  _led_bar.reset(new (std::nothrow) RmtLedBar(data_pin, pixel_count));
+  if (!_led_bar) {
+    AG_LOGW(TAG, "Cannot allocate LED bar driver");
+  } else if (!_led_service.init(*_led_bar)) {
+    _led_bar.reset();
   }
 }
 
