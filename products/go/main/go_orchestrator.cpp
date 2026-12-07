@@ -765,7 +765,8 @@ void Orchestrator::on_bms_timer() {
     update_charging_feedback();
   } else if (_svc.ble_service.is_initialized()) {
     // Steady-state Status refresh is Read-only; transitions also send a delta.
-    _svc.ble_service.update_status(_latest_power, _latest_gps, _tracking.id(), _tracking.state());
+    _svc.ble_service.update_status(_latest_power, _latest_gps, _tracking.id(), _tracking.state(),
+                                   _tracking.remaining_minutes());
   }
 }
 
@@ -797,7 +798,7 @@ void Orchestrator::update_charging_feedback() {
   // The delta also refreshes the full Read snapshot with the latest battery data.
   if (_svc.ble_service.is_initialized()) {
     _svc.ble_service.notify_charging_status(_latest_power, _latest_gps, _tracking.id(),
-                                            _tracking.state());
+                                            _tracking.state(), _tracking.remaining_minutes());
   }
   // Submit after notification, waiting out a busy worker so this edge is not lost.
   request_background_display_update(/*wait=*/true);
@@ -1611,7 +1612,7 @@ void Orchestrator::on_input(const InputEventData &input) {
     stop_tracking();
     break;
   case UIAction::SetTrackingDuration:
-    (void)_tracking.set_duration(result.duration_minutes);
+    (void)set_tracking_duration(result.duration_minutes);
     break;
   case UIAction::SettingsChanged:
     apply_settings_change();
@@ -1820,7 +1821,7 @@ bool Orchestrator::begin_tracking_session(uint16_t duration_minutes) {
     update_display();
     _svc.ble_service.notify_tracking_status(_latest_power, _latest_gps,
                                             _svc.storage_service.current_route_session_id(),
-                                            _tracking.state());
+                                            _tracking.state(), _tracking.remaining_minutes());
     return false;
   }
 
@@ -1880,8 +1881,7 @@ bool Orchestrator::start_tracking(uint16_t duration_minutes) {
   }
 
   update_display();
-  _svc.ble_service.notify_tracking_status(_latest_power, _latest_gps, _tracking.id(),
-                                          _tracking.state());
+  notify_tracking_status();
   return true;
 }
 
@@ -1894,8 +1894,7 @@ bool Orchestrator::pause_tracking() {
   _svc.ui_manager.show_snackbar(saved ? "Tracking paused" : "Paused - storage sync failed");
   update_display(/*wait=*/true);
   // Keep the legacy active-session fields while notifying the new state.
-  _svc.ble_service.notify_tracking_status(_latest_power, _latest_gps, _tracking.id(),
-                                          _tracking.state());
+  notify_tracking_status();
   return saved;
 }
 
@@ -1917,8 +1916,7 @@ bool Orchestrator::resume_tracking() {
 
   _svc.ui_manager.show_snackbar("Tracking resumed");
   update_display(/*wait=*/true);
-  _svc.ble_service.notify_tracking_status(_latest_power, _latest_gps, _tracking.id(),
-                                          _tracking.state());
+  notify_tracking_status();
   return true;
 }
 
@@ -1944,8 +1942,20 @@ void Orchestrator::stop_tracking(TrackingStopReason reason) {
   (void)snprintf(msg, sizeof(msg), "Tracking stop = %05" PRIu32, ended_session_id);
   _svc.ui_manager.show_snackbar(msg);
   update_display(/*wait=*/true);
+  notify_tracking_status();
+}
+
+bool Orchestrator::set_tracking_duration(uint16_t minutes) {
+  if (!_tracking.set_duration(minutes)) {
+    return false;
+  }
+  notify_tracking_status();
+  return true;
+}
+
+void Orchestrator::notify_tracking_status() {
   _svc.ble_service.notify_tracking_status(_latest_power, _latest_gps, _tracking.id(),
-                                          _tracking.state());
+                                          _tracking.state(), _tracking.remaining_minutes());
 }
 
 void Orchestrator::check_tracking_deadline() {
@@ -2439,7 +2449,8 @@ bool Orchestrator::clear_data() {
   const bool routes_cleared = _svc.storage_service.clear_routes();
 
   if (_svc.ble_service.is_connected()) {
-    _svc.ble_service.update_status(_latest_power, _latest_gps, _tracking.id(), _tracking.state());
+    _svc.ble_service.update_status(_latest_power, _latest_gps, _tracking.id(), _tracking.state(),
+                                   _tracking.remaining_minutes());
   }
 
   if (routes_cleared && logs_cleared) {
@@ -2596,7 +2607,8 @@ void Orchestrator::on_ble_connected() {
 
   // Seed characteristics for the new client (Read is authoritative on connect).
   _svc.ble_service.notify_measures(_raw_measures, _latest_gps, time(nullptr));
-  _svc.ble_service.update_status(_latest_power, _latest_gps, _tracking.id(), _tracking.state());
+  _svc.ble_service.update_status(_latest_power, _latest_gps, _tracking.id(), _tracking.state(),
+                                 _tracking.remaining_minutes());
   _svc.ble_service.update_config(_settings);
 
   reconcile_connectivity();
@@ -2790,7 +2802,7 @@ void Orchestrator::on_ble_config_write() {
                                              ok ? nullptr : BLE_VAL_ERR_FLASH_ERROR);
     } break;
     case BleCommand::SetTrackingDuration: {
-      const bool ok = _tracking.set_duration(result.duration_minutes);
+      const bool ok = set_tracking_duration(result.duration_minutes);
       accepted = ok;
       _svc.ble_service.notify_command_result(result.cmd, ok,
                                              ok ? nullptr : BLE_VAL_ERR_NOT_TRACKING);
@@ -2903,7 +2915,8 @@ void Orchestrator::on_ble_history_write() {
     } else {
       accepted = true;
       _svc.ble_service.handle_history_delete(result.session_id);
-      _svc.ble_service.update_status(_latest_power, _latest_gps, _tracking.id(), _tracking.state());
+      _svc.ble_service.update_status(_latest_power, _latest_gps, _tracking.id(), _tracking.state(),
+                                     _tracking.remaining_minutes());
     }
     break;
   case BleHistoryOp::Invalid:

@@ -818,9 +818,11 @@ bool BleService::is_authenticated() const { return false; }
 void BleService::notify_measures(const MeasuresAGo & /*m*/, const GpsData & /*gps*/,
                                  time_t /*ts*/) {}
 void BleService::update_status(const PowerSnapshot & /*power*/, const GpsData & /*gps*/,
-                               uint32_t /*session_id*/, TrackingState /*state*/) {}
+                               uint32_t /*session_id*/, TrackingState /*state*/,
+                               uint32_t /*remaining_minutes*/) {}
 void BleService::notify_charging_status(const PowerSnapshot & /*power*/, const GpsData & /*gps*/,
-                                        uint32_t /*session_id*/, TrackingState /*state*/) {}
+                                        uint32_t /*session_id*/, TrackingState /*state*/,
+                                        uint32_t /*remaining_minutes*/) {}
 void BleService::notify_disconnect(BleDiscReason /*reason*/) {}
 void BleService::update_config(const GoSettings & /*settings*/) {}
 void BleService::notify_config(const GoSettings & /*prev*/, const GoSettings & /*cur*/) {}
@@ -860,7 +862,8 @@ size_t BleService::encode_measures(uint8_t * /*buf*/, size_t /*sz*/, const Measu
   return 0;
 }
 size_t BleService::encode_status(uint8_t * /*buf*/, size_t /*sz*/, const PowerSnapshot & /*p*/,
-                                 const GpsData & /*g*/, uint32_t /*s*/, TrackingState /*state*/) {
+                                 const GpsData & /*g*/, uint32_t /*s*/, TrackingState /*state*/,
+                                 uint32_t /*remaining_minutes*/) {
   return 0;
 }
 size_t BleService::encode_config(uint8_t * /*buf*/, size_t /*sz*/, const GoSettings & /*s*/) {

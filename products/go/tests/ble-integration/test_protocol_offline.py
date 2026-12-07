@@ -9,12 +9,43 @@ import pytest
 import ago_protocol as proto
 from conftest import NotificationCollector
 from test_measurement_history import _collect_pass, _download
+from test_status_notify import _ensure_tracking_idle
 from test_tracking_duration import _assert_unchanged, _next_tracking_status
+
+
+@pytest.mark.parametrize("config_first", [False, True])
+async def test_cleanup_consumes_delayed_stop_replies(config_first):
+    config, status = NotificationCollector(), NotificationCollector()
+    wrote_stop = asyncio.Event()
+
+    class Client:
+        async def read_gatt_char(self, uuid):
+            assert uuid == proto.CHAR_STATUS_UUID
+            return cbor2.dumps({"tracking": not wrote_stop.is_set()})
+
+        async def write_gatt_char(self, uuid, data, response):
+            assert uuid == proto.CHAR_CONFIG_UUID and response
+            assert cbor2.loads(data) == {"op": "cmd", "cmd": "stop_tracking"}
+            wrote_stop.set()
+
+    cleanup = asyncio.create_task(_ensure_tracking_idle(Client(), config, status, 1))
+    await asyncio.wait_for(wrote_stop.wait(), 1)
+    # Status is already readable as idle while both notifications are in flight.
+    assert not cleanup.done()
+    replies = [
+        (config, {"type": "cmd_result", "cmd": "stop_tracking", "ok": True}),
+        (status, {"tracking": False, "session": 0, "trk": 0, "stop": 1, "rem_min": None}),
+    ]
+    for collector, payload in replies if config_first else reversed(replies):
+        collector.callback(None, cbor2.dumps(payload))
+    await cleanup
+    assert config.drain_pending() == []
+    assert status.drain_pending() == []
 
 
 @pytest.mark.parametrize("extra", [None, "charging", "config_delta", "duplicate_result", "tracking"])
 async def test_unchanged_check_ignores_consumed_notifications_but_rejects_extras(extra):
-    status = {"tracking": True, "session": 42, "trk": 1, "stop": 0}
+    status = {"tracking": True, "session": 42, "trk": 1, "stop": 0, "rem_min": None}
     config = {"gps_mode": "off"}
     result = {"type": "cmd_result", "cmd": "tracking_duration", "ok": True}
     statuses, results = NotificationCollector(), NotificationCollector()
@@ -57,7 +88,7 @@ def test_command_duration_encoding(arguments):
 @pytest.mark.parametrize("stop", [0, 1, 2])
 async def test_tracking_collector_skips_charging_delta(stop):
     collector = NotificationCollector()
-    status = {"tracking": False, "session": 0, "trk": 0, "stop": stop}
+    status = {"tracking": False, "session": 0, "trk": 0, "stop": stop, "rem_min": None}
     collector.callback(None, cbor2.dumps({"charging": "fast", "bat_pct": 75, "bat_v": 4.0}))
     collector.callback(None, cbor2.dumps(status))
     assert await _next_tracking_status(collector, 0.01) == status
@@ -68,14 +99,14 @@ async def test_tracking_collector_skips_charging_delta(stop):
 @pytest.mark.parametrize("stop", [True, False, "user", 1.0, -1, 3])
 async def test_tracking_collector_rejects_invalid_stop(stop):
     collector = NotificationCollector()
-    collector.callback(None, cbor2.dumps({"tracking": False, "session": 0, "trk": 0, "stop": stop}))
+    collector.callback(None, cbor2.dumps({"tracking": False, "session": 0, "trk": 0, "stop": stop, "rem_min": None}))
     with pytest.raises(AssertionError):
         await _next_tracking_status(collector, 0.01)
 
 
 async def test_tracking_collector_rejects_old_status_shape():
     collector = NotificationCollector()
-    collector.callback(None, cbor2.dumps({"tracking": False, "session": 0, "trk": 0}))
+    collector.callback(None, cbor2.dumps({"tracking": False, "session": 0, "trk": 0, "stop": 0}))
     with pytest.raises(AssertionError):
         await _next_tracking_status(collector, 0.01)
 

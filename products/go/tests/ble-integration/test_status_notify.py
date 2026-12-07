@@ -29,35 +29,39 @@ async def _read_status(client: BleakClient) -> dict:
     return proto.decode_cbor(bytes(raw))
 
 
-async def _ensure_tracking_idle(client: BleakClient) -> None:
-    """If a tracking session is active, stop it and wait for the device to clear.
-
-    Idempotent — leaves the device idle whether or not a session was open.
-    Bounded poll so a stuck device does not hang the suite.
-    """
-    if not (await _read_status(client)).get("tracking"):
+async def _ensure_tracking_idle(
+    client: BleakClient, config: NotificationCollector, status: NotificationCollector, timeout: float,
+) -> None:
+    """Consume the cleanup Stop replies before another command uses either queue."""
+    if not (await _read_status(client))["tracking"]:
         return
 
+    config.drain()
+    status.drain()
     await client.write_gatt_char(
-        proto.CHAR_CONFIG_UUID,
-        proto.encode_command("stop_tracking"),
-        response=True,
+        proto.CHAR_CONFIG_UUID, proto.encode_command("stop_tracking"), response=True,
     )
-
-    # Poll Read until tracking clears (max 5 s).
-    deadline = asyncio.get_event_loop().time() + 5.0
-    while asyncio.get_event_loop().time() < deadline:
-        if not (await _read_status(client)).get("tracking"):
-            return
-        await asyncio.sleep(0.1)
-
-    raise RuntimeError("Could not clear pre-existing tracking session")
+    async with asyncio.timeout(timeout):
+        while True:
+            result = proto.decode_cbor(await config.wait_for(timeout))
+            if result.get("type") == "cmd_result" and result.get("cmd") == "stop_tracking":
+                break
+        if result.get("ok") is True:
+            while True:
+                delta = proto.decode_cbor(await status.wait_for(timeout))
+                if delta.get("trk") == proto.TRACKING_STATES["idle"]:
+                    break
+        else:
+            # The countdown can expire between the initial Read and Stop.
+            assert result.get("err") == "not_tracking", result
+    assert not (await _read_status(client))["tracking"]
 
 
 @pytest_asyncio.fixture(autouse=True)
 async def tracking_without_gps_restart(
     ago_client: BleakClient,
     config_notifications: NotificationCollector,
+    status_notifications: NotificationCollector,
     ago_notify_timeout: float,
 ):
     """Exercise notification transitions without a GPS-triggered restart."""
@@ -77,7 +81,7 @@ async def tracking_without_gps_restart(
         config_notifications.drain()
         yield
     finally:
-        await _ensure_tracking_idle(ago_client)
+        await _ensure_tracking_idle(ago_client, config_notifications, status_notifications, ago_notify_timeout)
         current = proto.decode_cbor(
             bytes(await ago_client.read_gatt_char(proto.CHAR_CONFIG_UUID))
         )["gps_mode"]
@@ -108,7 +112,7 @@ class TestStatusNotify:
         config_notifications: NotificationCollector,
         status_notifications: NotificationCollector,
     ):
-        await _ensure_tracking_idle(ago_client)
+        await _ensure_tracking_idle(ago_client, config_notifications, status_notifications, ago_notify_timeout)
         commands = ["start_tracking", "pause_tracking"] if paused else ["start_tracking"]
         for command in commands:
             config_notifications.drain()
@@ -150,7 +154,7 @@ class TestStatusNotify:
         Also confirms the matching Config cmd_result arrives. Cleanup
         stops the session so other tests start from idle.
         """
-        await _ensure_tracking_idle(ago_client)
+        await _ensure_tracking_idle(ago_client, config_notifications, status_notifications, ago_notify_timeout)
         status_notifications.drain()
         config_notifications.drain()
 
@@ -184,7 +188,7 @@ class TestStatusNotify:
             assert type(status["trk"]) is int
             assert status["trk"] == proto.TRACKING_STATES["recording"]
 
-            # READ remains the full 11-key snapshot.
+            # READ remains the full Status snapshot.
             read_back = await _read_status(ago_client)
             assert set(read_back.keys()) == proto.STATUS_ALL_KEYS, (
                 f"Status READ is not the full snapshot.\n"
@@ -211,7 +215,7 @@ class TestStatusNotify:
             )
             assert cmd.get("ok") is True, f"cmd_result not ok: {cmd!r}"
         finally:
-            await _ensure_tracking_idle(ago_client)
+            await _ensure_tracking_idle(ago_client, config_notifications, status_notifications, ago_notify_timeout)
 
     async def test_stop_tracking_pushes_status_notify(
         self,
@@ -221,7 +225,7 @@ class TestStatusNotify:
         config_notifications: NotificationCollector,
     ):
         """stop_tracking command -> Status NOTIFY with tracking=false, session=0."""
-        await _ensure_tracking_idle(ago_client)
+        await _ensure_tracking_idle(ago_client, config_notifications, status_notifications, ago_notify_timeout)
 
         # Open a session so we have something to stop. Drain both
         # collectors after so the next wait_for() returns the stop notify
@@ -262,7 +266,7 @@ class TestStatusNotify:
             assert type(status["trk"]) is int
             assert status["trk"] == proto.TRACKING_STATES["idle"]
 
-            # READ remains the full 11-key snapshot.
+            # READ remains the full Status snapshot.
             read_back = await _read_status(ago_client)
             assert set(read_back.keys()) == proto.STATUS_ALL_KEYS, (
                 f"Status READ is not the full snapshot: {set(read_back.keys())}"
@@ -281,7 +285,7 @@ class TestStatusNotify:
             assert cmd.get("cmd") == "stop_tracking"
             assert cmd.get("ok") is True, f"cmd_result not ok: {cmd!r}"
         finally:
-            await _ensure_tracking_idle(ago_client)
+            await _ensure_tracking_idle(ago_client, config_notifications, status_notifications, ago_notify_timeout)
 
     async def test_pause_resume_preserves_session(
         self,
@@ -291,7 +295,7 @@ class TestStatusNotify:
         config_notifications: NotificationCollector,
     ):
         """Pause/resume changes trk while keeping tracking=true and the same ID."""
-        await _ensure_tracking_idle(ago_client)
+        await _ensure_tracking_idle(ago_client, config_notifications, status_notifications, ago_notify_timeout)
         status_notifications.drain()
         config_notifications.drain()
         session_id = None
@@ -337,7 +341,7 @@ class TestStatusNotify:
                 assert cmd.get("cmd") == command
                 assert cmd.get("ok") is True, f"cmd_result not ok: {cmd!r}"
         finally:
-            await _ensure_tracking_idle(ago_client)
+            await _ensure_tracking_idle(ago_client, config_notifications, status_notifications, ago_notify_timeout)
 
     async def test_already_tracking_does_not_push_status_notify(
         self,
@@ -352,7 +356,7 @@ class TestStatusNotify:
         on Config, but the actual state did not change — so Status must
         stay silent.
         """
-        await _ensure_tracking_idle(ago_client)
+        await _ensure_tracking_idle(ago_client, config_notifications, status_notifications, ago_notify_timeout)
 
         # First start: produces both notifies. Consume them.
         await ago_client.write_gatt_char(
@@ -392,4 +396,4 @@ class TestStatusNotify:
                 f"{status_notifications.all_received!r}"
             )
         finally:
-            await _ensure_tracking_idle(ago_client)
+            await _ensure_tracking_idle(ago_client, config_notifications, status_notifications, ago_notify_timeout)

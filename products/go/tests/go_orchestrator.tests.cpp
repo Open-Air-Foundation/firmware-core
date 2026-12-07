@@ -200,6 +200,7 @@ extern uint32_t ble_notify_disconnect_count;
 extern BleDiscReason ble_last_disc_reason;
 extern bool ble_last_status_tracking;
 extern uint32_t ble_last_status_session;
+extern uint32_t ble_remaining_minutes;
 extern bool ble_update_config_called;
 extern bool ble_notify_config_called;
 extern bool ble_notify_command_progress_called;
@@ -3465,10 +3466,11 @@ TEST_CASE("paused session survives reconnect and is saved for sleep",
           "[Orchestrator][tracking][pause]") {
   TestFixture f;
   auto orch = f.make_orchestrator();
-  REQUIRE(A::start_tracking(orch));
+  REQUIRE(A::start_tracking(orch, 3));
   REQUIRE(A::pause_tracking(orch));
   const auto session = A::tracking_session_id(orch);
   test_spy::reset();
+  f.mock_rtos.retained_time_ms += 90000;
   Event event{};
   test_spy::ble_initialized = true;
   test_spy::ble_connected = true;
@@ -3478,6 +3480,11 @@ TEST_CASE("paused session survives reconnect and is saved for sleep",
   CHECK(test_spy::ble_last_status_tracking);
   CHECK(test_spy::ble_last_status_session == session);
   CHECK_FALSE(test_spy::route_resumed);
+  CHECK(test_spy::ble_remaining_minutes == 2);
+  f.mock_rtos.retained_time_ms += 30000;
+  A::on_bms_timer(orch);
+  CHECK(test_spy::ble_remaining_minutes == 1);
+  CHECK(test_spy::ble_notify_tracking_status_count == 0);
 
   A::prepare_for_sleep(orch);
   CHECK(test_spy::state_saved);
@@ -16473,6 +16480,7 @@ TEST_CASE("Tracking duration BLE commands reject invalid requests without changi
   A::dispatch(orch, event);
   CHECK_FALSE(test_spy::ble_last_command_success);
   CHECK(std::string(test_spy::ble_last_command_error) == "not_tracking");
+  CHECK(test_spy::ble_notify_tracking_status_count == 0);
   request.cmd = BleCommand::StartTracking;
   test_spy::ble_pending_config_len = 1;
   A::dispatch(orch, event);
@@ -16486,11 +16494,15 @@ TEST_CASE("Tracking duration BLE commands reject invalid requests without changi
   CHECK_FALSE(test_spy::ble_last_command_success);
   CHECK(std::string(test_spy::ble_last_command_error) == "invalid_config_value");
   CHECK(A::tracking_deadline(orch) == 30 * TRACKING_MINUTE_MS);
+  CHECK(test_spy::ble_notify_tracking_status_count == 1);
+  CHECK(test_spy::ble_remaining_minutes == 30);
   request.has_invalid_config_values = false;
   test_spy::ble_pending_config_len = 1;
   A::dispatch(orch, event);
   CHECK(test_spy::ble_last_command_success);
   CHECK(A::tracking_deadline(orch) == 0);
+  CHECK(test_spy::ble_notify_tracking_status_count == 2);
+  CHECK(test_spy::ble_remaining_minutes == TRACKING_TIME_INVALID_S);
 }
 
 TEST_CASE("Tracking duration refreshes on menu input and expires through timer handling",
@@ -16515,18 +16527,28 @@ TEST_CASE("Tracking duration refreshes on menu input and expires through timer h
   CHECK(A::build_context(orch).tracking_remaining_minutes == 1);
   const auto values = f.ui_manager.build_values(A::build_context(orch));
   CHECK(std::string(values.list.rows[5].text) == "Stop in: 1m");
-  const auto session = A::tracking_session_id(orch);
-  f.mock_rtos.retained_time_ms = 120000;
-  Event event{};
-  event.type = EventType::SensorDataReady;
-  A::dispatch(orch, event);
-  CHECK(A::tracking_state(orch) == TrackingState::Recording);
-  CHECK(test_spy::route_point_counts[session] == 1);
-  A::check_timers(orch);
-  CHECK(A::tracking_state(orch) == TrackingState::Idle);
-  CHECK(test_spy::ble_stop_reason == TrackingStopReason::Duration);
-  A::dispatch(orch, event);
-  CHECK(test_spy::route_point_counts[session] == 1);
+  SECTION("Changing the countdown on Go publishes tracking status") {
+    const auto notifications = test_spy::ble_notify_tracking_status_count;
+    open_ui_row(f, orch, "Stop in");
+    open_ui_row(f, orch, "30 min");
+    CHECK(test_spy::ble_notify_tracking_status_count == notifications + 1);
+    CHECK(test_spy::ble_remaining_minutes == 30);
+  }
+  SECTION("Expiry publishes idle status") {
+    const auto session = A::tracking_session_id(orch);
+    f.mock_rtos.retained_time_ms = 120000;
+    Event event{};
+    event.type = EventType::SensorDataReady;
+    A::dispatch(orch, event);
+    CHECK(A::tracking_state(orch) == TrackingState::Recording);
+    CHECK(test_spy::route_point_counts[session] == 1);
+    A::check_timers(orch);
+    CHECK(A::tracking_state(orch) == TrackingState::Idle);
+    CHECK(test_spy::ble_stop_reason == TrackingStopReason::Duration);
+    A::dispatch(orch, event);
+    CHECK(test_spy::route_point_counts[session] == 1);
+    CHECK(test_spy::ble_remaining_minutes == TRACKING_TIME_INVALID_S);
+  }
 }
 
 TEST_CASE("UI starts tracking only after duration selection",

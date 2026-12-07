@@ -192,13 +192,11 @@ public:
   /// refreshes (BMS poll, GPS fix, history delete) — clients see it on
   /// the next Read.
   void update_status(const PowerSnapshot &power, const GpsData &gps, uint32_t session_id,
-                     TrackingState tracking_state);
+                     TrackingState tracking_state, uint32_t remaining_minutes);
 
-  /// Refresh the full Status snapshot AND push a `{tracking, session, trk, stop}` delta
-  /// NOTIFY. Use on urgent tracking transitions (start success, start failure,
-  /// pause, resume, manual stop) so the client need not poll.
+  /// Refresh the full Status snapshot and notify tracking state or countdown changes.
   void notify_tracking_status(const PowerSnapshot &power, const GpsData &gps, uint32_t session_id,
-                              TrackingState tracking_state);
+                              TrackingState tracking_state, uint32_t remaining_minutes);
 
   /// Refresh the full Status snapshot AND push a `{charging, bat_pct, bat_v}`
   /// delta NOTIFY. Use on charging transitions (plug in, unplug, charge
@@ -206,7 +204,7 @@ public:
   /// disjoint from notify_tracking_status()'s, so clients merge either shape by
   /// key.
   void notify_charging_status(const PowerSnapshot &power, const GpsData &gps, uint32_t session_id,
-                              TrackingState tracking_state);
+                              TrackingState tracking_state, uint32_t remaining_minutes);
 
   /// Push a NOTIFY-only `{disc}` Status delta announcing that the device is
   /// about to drop the BLE link, and why (shutdown or operating-mode change).
@@ -398,11 +396,12 @@ private:
   size_t encode_measures(uint8_t *buf, size_t buf_size, const MeasuresAGo &m, const GpsData &gps,
                          time_t ts);
   size_t encode_status(uint8_t *buf, size_t buf_size, const PowerSnapshot &power,
-                       const GpsData &gps, uint32_t session_id, TrackingState tracking_state);
-  /// Encode the Status transition delta (`{tracking, session, trk, stop}`) for NOTIFY.
+                       const GpsData &gps, uint32_t session_id, TrackingState tracking_state,
+                       uint32_t remaining_minutes);
+  /// Encode the Status transition delta (`{tracking, session, trk, stop, rem_min}`) for NOTIFY.
   /// Returns 0 on encoder overflow.
   size_t encode_status_transition(uint8_t *buf, size_t buf_size, uint32_t session_id,
-                                  TrackingState tracking_state);
+                                  TrackingState tracking_state, uint32_t remaining_minutes);
   /// Encode the Status charging delta (`{charging, bat_pct, bat_v}`) for NOTIFY.
   /// Returns 0 on encoder overflow.
   size_t encode_status_charging(uint8_t *buf, size_t buf_size, const PowerSnapshot &power);
