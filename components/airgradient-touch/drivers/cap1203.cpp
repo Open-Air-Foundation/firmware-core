@@ -63,9 +63,8 @@ bool CAP1203::init() {
   ESP_LOGI(TAG, "product=0x%02X manufacturer=0x%02X revision=0x%02X", product_id, manufacturer_id,
            revision);
 
-  if (product_id != EXPECTED_PRODUCT_ID) {
-    ESP_LOGE(TAG, "unexpected product ID 0x%02X (expected 0x%02X)", product_id,
-             EXPECTED_PRODUCT_ID);
+  if (product_id != PRODUCT_ID) {
+    ESP_LOGE(TAG, "unexpected product ID 0x%02X (expected 0x%02X)", product_id, PRODUCT_ID);
     _rm_device();
     return false;
   }
@@ -156,8 +155,8 @@ bool CAP1203::clear_interrupt() {
   }
 
   // Clear the INT bit (bit 0) if set.
-  if (main_ctrl & 0x01) {
-    main_ctrl &= static_cast<uint8_t>(~0x01u);
+  if (main_ctrl & MAIN_INTERRUPT) {
+    main_ctrl &= static_cast<uint8_t>(~MAIN_INTERRUPT);
     if (!_write_reg(REG_MAIN_CONTROL, main_ctrl)) {
       return false;
     }
