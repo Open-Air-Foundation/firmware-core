@@ -13,6 +13,7 @@ Today it includes:
 
 - shared firmware components under `components/`
 - the **AirGradient Go** portable monitor under `products/go/`
+- the **AirGradient ONE Generation 10** indoor monitor under `products/oneopenair`
 - a thin reference ESP-IDF product under `products/reference/`
 - host-side test entrypoints under `tests/`
 
@@ -42,6 +43,9 @@ Adjust the example export-script path to your installation.
 
 # AirGradient Go
 idf.py -C products/go build
+
+# OneOpenAir (ONE Generation 10)
+idf.py -C products/oneopenair build
 
 # Reference product
 idf.py -C products/reference build

@@ -59,3 +59,5 @@ add_subdirectory("${AIRGRADIENT_REPO_ROOT}/components/airgradient-ota/tests"
                  components_airgradient_ota_tests)
 add_subdirectory("${AIRGRADIENT_REPO_ROOT}/products/go/tests"
                  products_go_tests)
+add_subdirectory("${AIRGRADIENT_REPO_ROOT}/products/oneopenair/tests"
+                 products_oneopenair_tests)

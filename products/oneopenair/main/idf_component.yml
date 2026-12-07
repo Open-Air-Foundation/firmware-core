@@ -1,0 +1,4 @@
+targets:
+  - esp32c5
+dependencies:
+  idf: "^5.5.6"
