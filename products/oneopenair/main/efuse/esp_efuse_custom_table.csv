@@ -1,0 +1,2 @@
+# field_name, efuse_block, bit_start, bit_count, comment
+USER_DATA.OOA_BOARD_ID, EFUSE_BLK3, 0, 8, OneOpenAir board identity (0xA6 = ONE Gen 10)

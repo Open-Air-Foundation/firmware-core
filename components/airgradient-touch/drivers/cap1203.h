@@ -20,10 +20,7 @@
 //
 // Supports: noise detection, manual recalibration, per-channel thresholds,
 // global sensitivity control, and selective channel/interrupt enable masks.
-//
-// Interrupt acknowledgement (clear_interrupt()) is driver-specific and not
-// part of the CapTouchSensor HAL interface.
-class CAP1203 : public CapTouchSensor {
+class CAP1203 final : public CapTouchSensor {
 public:
   struct Config {
     // Channels to enable for touch detection. Bitmask of TouchChannel flags.
@@ -59,6 +56,7 @@ public:
     int timeout_ms = 1000;
   };
 
+  static constexpr uint8_t PRODUCT_ID = 0x6D;
   static constexpr uint8_t DEFAULT_ADDRESS = 0x28;
 
   // Constructs the driver. init() must be called before any other method.
@@ -66,6 +64,8 @@ public:
   explicit CAP1203(i2c_master_bus_handle_t i2c_bus, uint8_t address = DEFAULT_ADDRESS);
   CAP1203(i2c_master_bus_handle_t i2c_bus, uint8_t address, const Config &config);
   ~CAP1203() override;
+  CAP1203(const CAP1203 &) = delete;
+  CAP1203 &operator=(const CAP1203 &) = delete;
 
   // CapTouchSensor interface
   bool init() override;
@@ -77,7 +77,7 @@ public:
 
   // Clears the interrupt line. Reads MAIN_CONTROL to clear the INT bit, then
   // reads GENERAL_STATUS to latch-clear the touch status flags.
-  // Call this from the interrupt handler or after processing a touch event.
+  // Call from task context after reading the touch state.
   bool clear_interrupt() override;
 
 private:
@@ -112,7 +112,6 @@ private:
   static constexpr uint8_t REG_REVISION = 0xFF;
 
   // Expected identity values
-  static constexpr uint8_t EXPECTED_PRODUCT_ID = 0x6D;
   static constexpr uint8_t EXPECTED_MANUFACTURER_ID = 0x5D;
 };
 

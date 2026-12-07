@@ -1,8 +1,7 @@
 # airgradient-touch
 
-Capacitive touch HAL with the Microchip CAP1203 3-channel controller as the
-concrete driver. The driver is a clean re-implementation from the chip
-datasheet — no vendor library is used.
+The Microchip CAP1133 and CAP1203 drivers expose three capacitive touch
+channels through the shared `CapTouchSensor` interface.
 
 ## Status
 
@@ -19,7 +18,8 @@ This component owns:
 - touch status reads (which channels are currently touched)
 - noise flag reads (optional capability)
 - manual recalibration trigger (optional capability)
-- interrupt-line acknowledgement (driver-specific, not in HAL)
+- interrupt acknowledgement through `CapTouchSensor::clear_interrupt()`
+- optional hardware linking of the three CAP1133 LEDs to their touch pads
 
 This component does not own:
 
@@ -38,62 +38,51 @@ components/airgradient-touch/
 
 - `hal/` — `TouchChannel` flags, `TouchData` struct, `CapTouchSensor`
   abstract interface with feature-check methods
-- `drivers/` — `CAP1203` concrete driver with `Config` struct
+- `drivers/` — [CAP1133](drivers/cap1133.h) and [CAP1203](drivers/cap1203.h) concrete drivers
 
 ## Public Includes
 
 ```cpp
-#include "hal/cap_touch_sensor.h"
-#include "drivers/cap1203.h"
+#include "cap_touch_sensor.h"
+#include "cap1133.h"
+#include "cap1203.h"
 ```
 
 ## Design
 
-```mermaid
-flowchart LR
-    Caller["Caller"] --> HAL["CapTouchSensor"] --> Driver["CAP1203"] --> Bus["I2C master"] --> Chip["CAP1203 chip"]
-```
+Both controllers default to I2C address `0x28`. To select a driver at runtime,
+read the product ID at register `0xFD`. CAP1133 returns `0x54` and CAP1203
+returns `0x6D`. Each driver's `init()` verifies the product and manufacturer IDs.
 
-Product code creates a `CAP1203` instance and passes a `CapTouchSensor &`
-to any service that only needs touch state. Code that also needs
-`clear_interrupt()` holds a `CAP1203 &` directly. ESP-IDF I2C types are
-confined to `drivers/` and never leak to callers.
+The caller owns the I2C bus and keeps it alive for the driver's lifetime.
+Each driver owns its device handle and releases it on destruction. Services
+can borrow a `CapTouchSensor &` to read pads and acknowledge interrupts.
+Read and process the latched state in task context, then call
+`clear_interrupt()` to acknowledge it.
 
-CAP1203 initialization verifies identity, clears sleep and verifies the mode,
-then applies configuration and clears the interrupt latch. `set_sleep(true)`
-disables sensing and verifies the sleep bits by readback; `set_sleep(false)`
-resumes it. Both report communication or verification failures to the caller.
+### Driver Capabilities
 
-### HAL Feature Checks
-
-Optional capabilities follow the same pattern as `PMSensor`:
-
-| Method | Default | CAP1203 |
+| Capability | CAP1133 | CAP1203 |
 |---|---|---|
-| `set_sleep(asleep)` | `false` | sets and verifies deep-sleep mode |
-| `supports_noise()` | `false` | `true` |
-| `supports_calibration()` | `false` | `true` |
-| `calibrate(mask)` | no-op `false` | writes `REG_CALIBRATION_ACTIVATE` |
+| Pad state and per-channel noise | `read()` | `read()` |
+| Calibration | Recalibrates all pads during initialization | `calibrate(mask)` triggers recalibration |
+| Sleep control | `set_sleep()` returns `false` | `set_sleep()` sets and verifies the power mode |
+| Pad LED feedback | `enable_pad_leds()` | No LED outputs |
 
-`out.noise` in `TouchData` is only meaningful when
-`supports_noise() == true`.
+After a successful CAP1133 initialization, call `enable_pad_leds()` to link
+each LED to its corresponding pad. The controller drives each LED on at rest
+and off while touched. Check the return value to detect an LED setup failure.
 
 ## Usage
 
 ```cpp
-CAP1203 touch(i2c_bus);   // default I2C address 0x28
-if (!touch.init()) { /* handle failure */ }
-
-TouchData data;
-if (touch.read(data) && (data.touched & TouchChannel::CH1)) {
-    // CH1 touched
-}
-
-// read() does not clear the INT latch; ack explicitly to advance state.
-touch.clear_interrupt();
-
-if (touch.supports_calibration()) {
-    touch.calibrate(TouchChannel::ALL);
+bool service_touch(CapTouchSensor &touch) {
+    TouchData data{};
+    if (!touch.read(data)) {
+        return false;
+    }
+    // Process data.touched and data.noise before acknowledging the interrupt.
+    return touch.clear_interrupt();
 }
 ```
 

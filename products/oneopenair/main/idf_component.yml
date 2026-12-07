@@ -2,3 +2,4 @@ targets:
   - esp32c5
 dependencies:
   idf: "^5.5.6"
+  espressif/led_strip: "^3.0.0"

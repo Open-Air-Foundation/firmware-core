@@ -1,41 +1,43 @@
+/**
+ * AirGradient OneOpenAir — Application entry point
+ *
+ * Connects the board services and sensor event queue to the orchestrator.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
 #include "ag_log.h"
-#include "board/one_indoor.h"
-#include "events.h"
-#include "orchestrator.h"
-#include "sensor_producer.h"
+#include "board/ooa_board.h"
+#include "ooa_events.h"
+#include "ooa_orchestrator.h"
+#include "ooa_sensor_producer.h"
 
 namespace {
 
 constexpr char TAG[] = "OneOpenAir";
-constexpr uint32_t EVENT_QUEUE_DEPTH = 1; // One outstanding startup measurement.
-
-class DiagnosticConsumer final : public oneopenair::MeasurementConsumer {
-public:
-  void consume(const MeasuresBasic &measures) override {
-    AG_LOGI(TAG, "Placeholder CO2 sample: %d ppm", measures.co2.co2);
-  }
-};
+constexpr uint32_t EVENT_QUEUE_DEPTH = 10; // Two batches when all five sensors are due together.
 
 } // namespace
 
 extern "C" void app_main() {
-  AG_LOGI(TAG, "Starting %s", oneopenair::one_indoor::MODEL_NAME);
-  const auto events = RTOS::queue_create(EVENT_QUEUE_DEPTH, sizeof(oneopenair::Event));
+  static Board board;
+  board.init();
+
+  const auto events = RTOS::queue_create(EVENT_QUEUE_DEPTH, sizeof(Event));
   if (!events) {
     AG_LOGE(TAG, "Failed to create event queue");
     return;
   }
 
-  oneopenair::SensorProducer producer(events);
-  DiagnosticConsumer consumer;
-  oneopenair::Orchestrator orchestrator(events, producer, consumer);
+  SensorProducer sensor_producer(events, board.sensors());
+  Orchestrator::Services services{sensor_producer, board.touch_service(), board.led_service(),
+                                  board.display_service(), board.watchdog_timer()};
+  Orchestrator orchestrator(events, services);
   if (!orchestrator.start()) {
-    AG_LOGE(TAG, "Failed to queue startup measurement");
-    RTOS::queue_delete(events);
-    return;
+    AG_LOGE(TAG, "Failed to start sensor producer task");
   }
-
-  for (;;) {
-    orchestrator.process_next_event(UINT32_MAX);
-  }
+  orchestrator.run();
 }

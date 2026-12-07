@@ -30,7 +30,7 @@ bool AirgradientUART::begin(int baud) {
       .stop_bits = UART_STOP_BITS_1,
       .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
       .rx_flow_ctrl_thresh = 0,
-      .source_clk = UART_SCLK_DEFAULT,
+      .source_clk = {}, // Let ESP-IDF select the default for this HP or LP UART.
       .flags = {},
   };
 

@@ -41,6 +41,7 @@ components/airgradient-common/
 | [`measurement_corrections.h`](include/measurement_corrections.h) | Correction configuration, validation, derived views |
 | [`air_quality.h`](include/air_quality.h), [`rgb.h`](include/rgb.h) | Classification and unscaled colors |
 | [`rtos.h`](include/rtos.h) | Timing, tasks, queues, notifications, synchronization |
+| [`periodic_timer.h`](include/periodic_timer.h) | Periodic callbacks and the wait until each is due |
 | [`retained_uptime.h`](include/retained_uptime.h) | Completed session uptime minutes |
 | [`common.h`](include/common.h), [`ag_log.h`](include/ag_log.h) | Identity, formatting, reset, logging |
 | [`device_model.h`](include/device_model.h) | Build-selected device model |
@@ -100,6 +101,20 @@ memory and reports completed minutes, saturating at the `uint32_t` maximum.
 Uninitialized state or a backward clock restarts the session. This is uptime,
 not wall-clock time or persisted history across loss of the RTC domain.
 
+### Periodic Callbacks
+
+Give each independently scheduled operation a `PeriodicTimer`. Its owning task
+calls `start(interval_ms, now_ms)` to schedule the first callback one interval
+ahead. Pass monotonic milliseconds from `RTOS::get_time_ms()`. On wake, call
+`run_if_due(now_ms)` on each timer. A late timer invokes its callback once in
+the calling task and skips missed periods while preserving its original cadence.
+
+After servicing the callbacks, sample the clock again and take the minimum
+`remaining_ms(now_ms)` across the timers as the task's queue or notification
+timeout. Zero means work is due now. Stopped timers return `UINT32_MAX`, so
+the task can wait indefinitely when all timers are stopped. When converting
+a positive wait to RTOS ticks, allow at least one tick so the task blocks.
+
 ## Usage
 
 ```cpp
@@ -132,6 +147,7 @@ See [`CMakeLists.txt`](CMakeLists.txt) for the build boundary.
 
 Run through the [host-test workflow](../../tests/README.md). Component tests
 cover [air quality](tests/air_quality.tests.cpp),
-[corrections](tests/measurement_corrections.tests.cpp), and
+[corrections](tests/measurement_corrections.tests.cpp),
+[periodic callbacks](tests/periodic_timer.tests.cpp), and
 [RTOS/retained uptime](tests/rtos.tests.cpp). Hardware-dependent utilities and
 actual FreeRTOS scheduling require firmware or hardware verification.
