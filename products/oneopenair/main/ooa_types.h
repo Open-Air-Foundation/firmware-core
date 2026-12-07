@@ -18,6 +18,18 @@
 
 enum class TouchPad : uint8_t { Left, Select, Right };
 
+constexpr const char *touch_pad_name(TouchPad pad) {
+  switch (pad) {
+  case TouchPad::Left:
+    return "Left";
+  case TouchPad::Select:
+    return "Select";
+  case TouchPad::Right:
+    return "Right";
+  }
+  return "Unknown";
+}
+
 enum class SensorType : uint8_t { CO2, PM, Gas, TempHum, Pressure };
 
 struct SensorData {

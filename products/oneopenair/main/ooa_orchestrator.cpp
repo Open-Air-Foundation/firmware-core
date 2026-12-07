@@ -22,18 +22,6 @@ namespace {
 constexpr char TAG[] = "Orchestrator";
 constexpr char SENSOR_LOG_TAG[] = "OneOpenAir";
 
-const char *pad_name(TouchPad pad) {
-  switch (pad) {
-  case TouchPad::Left:
-    return "Left";
-  case TouchPad::Select:
-    return "Select";
-  case TouchPad::Right:
-    return "Right";
-  }
-  return "Unknown";
-}
-
 void log_sensor_reading(const SensorData &reading) {
   switch (reading.type) {
   case SensorType::CO2:
@@ -85,7 +73,7 @@ bool Orchestrator::process_next_event() {
       _svc.led_service.show(LedIndication::WifiConnected);
       break;
     case EventType::TouchChanged:
-      AG_LOGI(TAG, "Touch %s %s", pad_name(event.touch.pad),
+      AG_LOGI(TAG, "Touch %s %s", touch_pad_name(event.touch.pad),
               event.touch.pressed ? "pressed" : "released");
       break;
     }
