@@ -20,7 +20,7 @@ enum class EventType : uint8_t {
   PmSensorAsleep,       // no payload (PM sleep done; orchestrator may isolate now)
   SensorTestDone,       // payload: SensorTestResults sensor_test_results (bulk AQ self-test)
   GpsFixUpdate,         // payload: GpsData
-  GpsTimeSynced,        // no payload; system clock already synchronized
+  GpsTimeSynced,        // payload: ClockSyncSample
   InputPress,           // payload: InputEventData
   ShakeDetected,        // payload: uint32_t shake_detected_ms (monotonic uptime)
 
@@ -123,6 +123,7 @@ struct Event {
   union {
     SensorEventData sensor_data;             // SensorDataReady
     GpsData gps_data;                        // GpsFixUpdate (~68 bytes)
+    ClockSyncSample clock_sync;              // GpsTimeSynced
     InputEventData input;                    // InputPress (2 bytes)
     uint32_t shake_detected_ms;              // ShakeDetected
     WakeEventData wake;                      // WakeFromSleep (1 byte)

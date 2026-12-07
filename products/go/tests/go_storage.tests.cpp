@@ -1918,7 +1918,7 @@ struct RouteMetadataFixture {
   const char *route = "routes/route_12345.bin";
   const char *meta = "routes/route_12345.meta";
   const char *temporary = "routes/route_12345.meta.tmp";
-  RouteTimeMetadata mapping{100, 1800000000, 5, true};
+  RouteTimeMetadata mapping{1799999900, 5};
 
   RouteMetadataFixture() {
     storage.set_test_seam(&seam);
@@ -1949,25 +1949,15 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata round trips without chang
   REQUIRE(storage.end_route());
   const auto records = read(route);
 
-  REQUIRE(storage.write_route_time_metadata(12345, {100}));
-  CHECK(read(meta) == "c=100\n");
-  RouteTimeMetadata loaded = mapping;
-  REQUIRE(storage.read_route_time_metadata(12345, loaded));
-  CHECK_FALSE(loaded.resolved);
-  CHECK(loaded.start_clock_s == 100);
-  CHECK(loaded.start_utc_s == 0);
-  CHECK(loaded.unsynced_record_count == 0);
-
+  RouteTimeMetadata loaded{};
   REQUIRE(storage.write_route_time_metadata(12345, mapping));
-  CHECK(read(meta) == "c=100\nu=1800000000\nn=5\n");
+  CHECK(read(meta) == "d=1799999900\nn=5\n");
   CHECK_FALSE(std::filesystem::exists(dir / temporary));
 
   StorageService reloaded(cache, nand);
   REQUIRE(reloaded.read_route_time_metadata(12345, loaded));
-  CHECK(loaded.resolved);
-  CHECK(loaded.start_clock_s == mapping.start_clock_s);
-  CHECK(loaded.start_utc_s == mapping.start_utc_s);
-  CHECK(loaded.unsynced_record_count == mapping.unsynced_record_count);
+  CHECK(loaded.correction_s == mapping.correction_s);
+  CHECK(loaded.prefix_count == mapping.prefix_count);
   CHECK(read(route) == records);
   RoutePoint point{};
   REQUIRE(reloaded.read_route_points(12345, 0, &point, 1) == 1);
@@ -1977,68 +1967,54 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata round trips without chang
 TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata accepts keyed fields and integer limits",
                  "[Storage][metadata]") {
   SECTION("reordered fields and unknown keys") {
-    write(meta, "future=" + std::string(300, 'x') + "\nn=5\nu=1800000000\nc=100\nfuture=2\n");
+    write(meta, "future=" + std::string(300, 'x') + "\nn=5\nd=1799999900\nfuture=2\n");
   }
-  SECTION("signed clock and zero boundary") {
-    mapping = {-100, 1577836800, 0, true};
+  SECTION("reordered correction and count") { write(meta, "n=5\nfoo=3\nd=1799999900\n"); }
+  SECTION("signed correction and zero boundary") {
+    mapping = {-100, 0};
     REQUIRE(storage.write_route_time_metadata(12345, mapping));
   }
   SECTION("maximum representable fields") {
-    mapping = {std::numeric_limits<int64_t>::max(), std::numeric_limits<int64_t>::max(), UINT32_MAX,
-               true};
+    mapping = {std::numeric_limits<int64_t>::max(), UINT32_MAX};
     REQUIRE(storage.write_route_time_metadata(12345, mapping));
   }
   SECTION("minimum representable clock") {
-    mapping.start_clock_s = std::numeric_limits<int64_t>::min();
+    mapping.correction_s = std::numeric_limits<int64_t>::min();
     REQUIRE(storage.write_route_time_metadata(12345, mapping));
   }
   RouteTimeMetadata loaded{};
   REQUIRE(storage.read_route_time_metadata(12345, loaded));
-  CHECK(loaded.resolved);
-  CHECK(loaded.start_clock_s == mapping.start_clock_s);
-  CHECK(loaded.start_utc_s == mapping.start_utc_s);
-  CHECK(loaded.unsynced_record_count == mapping.unsynced_record_count);
+  CHECK(loaded.correction_s == mapping.correction_s);
+  CHECK(loaded.prefix_count == mapping.prefix_count);
 }
 
 TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata rejects incomplete and corrupt mappings",
                  "[Storage][metadata]") {
   const std::vector<std::string> invalid{"",
-                                         "u=1800000000\nn=5\n",
-                                         "c=100\nu=1800000000\n",
-                                         "c=100\nn=5\n",
-                                         "c=100\nu=1800000000\nn=5",
-                                         "c=100\nu=1800000000\nn=\n",
-                                         "c=100\nu=1577836799\nn=5\n",
-                                         "c=100\nu=-1\nn=5\n",
-                                         "c=100\nu=1800000000\nn=-1\n",
-                                         "c=100\nu=1800000000\nn=4294967296\n",
-                                         "c=9223372036854775808\nu=1800000000\nn=5\n",
-                                         "c=-9223372036854775809\nu=1800000000\nn=5\n",
-                                         "c=100\nu=9223372036854775808\nn=5\n",
-                                         "c=100\nc=100\nu=1800000000\nn=5\n",
-                                         "c=100\nu=1800000000\nu=1800000000\nn=5\n",
-                                         "c=100\nu=1800000000\nn=5\nn=5\n",
-                                         "c=100\nc=bad\nu=1800000000\nn=5\n",
-                                         "c=100\nc=100\n",
-                                         "c=100\nu=bad\nn=5\n",
-                                         "c=100\nu=1800000000\nn=1.5\n",
-                                         "c=100junk\nu=1800000000\nn=5\n",
-                                         "c= 100\nu=1800000000\nn=5\n",
-                                         "c=100 \nu=1800000000\nn=5\n",
-                                         "c=+100\nu=1800000000\nn=5\n",
-                                         "c=100\r\nu=1800000000\nn=5\n",
-                                         "c\nu=1800000000\nn=5\n",
-                                         "c=" + std::string(300, '1') + "\nu=1800000000\nn=5\n",
-                                         std::string("c=100\0junk\n", 11) + "u=1800000000\nn=5\n"};
+                                         "d=8\n",
+                                         "n=0\n",
+                                         "n=3\nd=8",
+                                         "d=-8\nn=-1\n",
+                                         "d=8\nn=4294967296\n",
+                                         "d=1\nn=3\nd=2\n",
+                                         "d=no\nn=3\n",
+                                         "d=9223372036854775808\nn=3\n",
+                                         "c=100\nu=1800000000\nn=5\n",
+                                         "c=100\n",
+                                         "d=8\nn=1\nn=2\n",
+                                         "d=-9223372036854775809\nn=1\n",
+                                         "d=+8\nn=3\n",
+                                         "d=8\r\nn=3\n",
+                                         "d=8\nn=1.5\n",
+                                         "d=" + std::string(300, '1') + "\nn=5\n",
+                                         std::string("d=8\0junk\n", 9) + "n=5\n"};
   for (const auto &contents : invalid) {
     CAPTURE(contents);
     write(meta, contents);
     RouteTimeMetadata loaded = mapping;
     CHECK_FALSE(storage.read_route_time_metadata(12345, loaded));
-    CHECK(loaded.resolved == mapping.resolved);
-    CHECK(loaded.start_clock_s == mapping.start_clock_s);
-    CHECK(loaded.start_utc_s == mapping.start_utc_s);
-    CHECK(loaded.unsynced_record_count == mapping.unsynced_record_count);
+    CHECK(loaded.correction_s == mapping.correction_s);
+    CHECK(loaded.prefix_count == mapping.prefix_count);
   }
 }
 
@@ -2048,11 +2024,9 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Unavailable route metadata does not prev
   REQUIRE(storage.append_route_point(make_route_point(1)));
   REQUIRE(storage.end_route());
   SECTION("missing companion") {}
-  SECTION("temporary file is ignored even when complete") {
-    write(temporary, "c=100\nu=1800000000\nn=1\n");
-  }
+  SECTION("temporary file is ignored even when complete") { write(temporary, "d=8\nn=1\n"); }
   SECTION("unreadable companion") { REQUIRE(std::filesystem::create_directory(dir / meta)); }
-  SECTION("corrupt companion") { write(meta, "c=bad\nu=1800000000\nn=1\n"); }
+  SECTION("corrupt companion") { write(meta, "d=bad\nn=1\n"); }
   RouteTimeMetadata loaded{};
   CHECK_FALSE(storage.read_route_time_metadata(12345, loaded));
   RoutePoint point{};
@@ -2062,7 +2036,7 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Unavailable route metadata does not prev
 
 TEST_CASE_METHOD(RouteMetadataFixture, "Metadata replacement failures never publish partial data",
                  "[Storage][metadata]") {
-  REQUIRE(storage.write_route_time_metadata(12345, {100}));
+  write(meta, "d=-4\nn=1\n");
   const auto records = read(route);
   SECTION("partial write") { seam.metadata_failure = MetadataFailure::Write; }
   SECTION("flush") { seam.metadata_failure = MetadataFailure::Flush; }
@@ -2077,11 +2051,12 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Metadata replacement failures never publ
   if (seam.metadata_failure == MetadataFailure::Rename) {
     CHECK_FALSE(std::filesystem::exists(dir / meta));
     CHECK_FALSE(storage.read_route_time_metadata(12345, loaded));
-    CHECK(read(temporary) == "c=100\nu=1800000000\nn=5\n");
+    CHECK(read(temporary) == "d=1799999900\nn=5\n");
   } else {
-    CHECK(read(meta) == "c=100\n");
+    CHECK(read(meta) == "d=-4\nn=1\n");
     REQUIRE(storage.read_route_time_metadata(12345, loaded));
-    CHECK_FALSE(loaded.resolved);
+    CHECK(loaded.correction_s == -4);
+    CHECK(loaded.prefix_count == 1);
   }
   CHECK(read(route) == records);
 
@@ -2091,14 +2066,13 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Metadata replacement failures never publ
   }
   REQUIRE(storage.write_route_time_metadata(12345, mapping));
   REQUIRE(storage.read_route_time_metadata(12345, loaded));
-  CHECK(loaded.resolved);
-  CHECK(loaded.unsynced_record_count == 5);
+  CHECK(loaded.prefix_count == 5);
 }
 
 TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata follows deletion clearing and ID reuse",
                  "[Storage][metadata]") {
   REQUIRE(storage.write_route_time_metadata(12345, mapping));
-  write(temporary, "c=100\nu=180");
+  write(temporary, "d=100\nn=");
   SECTION("delete empty route") { REQUIRE(storage.delete_route(12345)); }
   SECTION("delete populated route") {
     REQUIRE(storage.resume_route(12345));
@@ -2107,8 +2081,8 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata follows deletion clearing
     REQUIRE(storage.delete_route(12345));
   }
   SECTION("clear includes orphan companions") {
-    write("routes/route_54321.meta", "c=200\n");
-    write("routes/route_54321.meta.tmp", "c=200\n");
+    write("routes/route_54321.meta", "d=2\nn=0\n");
+    write("routes/route_54321.meta.tmp", "d=2\nn=0\n");
     REQUIRE(storage.clear_routes());
     CHECK(std::filesystem::is_empty(dir / "routes"));
   }
@@ -2125,19 +2099,19 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata follows deletion clearing
 TEST_CASE_METHOD(RouteMetadataFixture, "Companions do not appear in route listings",
                  "[Storage][metadata]") {
   REQUIRE(storage.write_route_time_metadata(12345, mapping));
-  write(temporary, "c=100\n");
-  write("routes/route_54321.meta", "c=200\n");
-  write("routes/route_54321.meta.tmp", "c=200\n");
+  write(temporary, "d=1\nn=0\n");
+  write("routes/route_54321.meta", "d=2\nn=0\n");
+  write("routes/route_54321.meta.tmp", "d=2\nn=0\n");
   CHECK(storage.session_count() == 1);
   uint32_t sessions[4]{};
   REQUIRE(storage.list_sessions(sessions, 4) == 1);
   CHECK(sessions[0] == 12345);
 
   CHECK_FALSE(storage.create_route(12345));
-  CHECK(read(meta) == "c=100\nu=1800000000\nn=5\n");
+  CHECK(read(meta) == "d=1799999900\nn=5\n");
   REQUIRE(storage.resume_route(12345));
   REQUIRE(storage.end_route());
-  CHECK(read(meta) == "c=100\nu=1800000000\nn=5\n");
+  CHECK(read(meta) == "d=1799999900\nn=5\n");
 }
 
 TEST_CASE_METHOD(RouteMetadataFixture, "Metadata cleanup failure prevents unsafe session reuse",
@@ -2164,8 +2138,6 @@ TEST_CASE_METHOD(RouteMetadataFixture,
   CHECK_FALSE(storage.read_route_time_metadata(0, loaded));
   CHECK_FALSE(storage.write_route_time_metadata(54321, mapping));
   CHECK_FALSE(storage.read_route_time_metadata(54321, loaded));
-  mapping.start_utc_s = 1577836799;
-  CHECK_FALSE(storage.write_route_time_metadata(12345, mapping));
   CHECK_FALSE(std::filesystem::exists(dir / meta));
   CHECK_FALSE(std::filesystem::exists(dir / temporary));
 

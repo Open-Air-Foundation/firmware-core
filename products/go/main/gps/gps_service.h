@@ -19,6 +19,7 @@
 
 #include "gps/gps_driver.h"
 #include "gps/gps_types.h"
+#include "go_types.h"
 #include "rtos.h"
 
 #include <cstdint>
@@ -134,6 +135,6 @@ private:
 
   void update_latest_fix(const GpsData &data); // writes under mutex
   void post_fix_event();                       // post GpsData to event queue
-  bool sync_system_clock(const GpsTimestamp &ts);
-  bool post_time_synced_event();
+  bool sync_system_clock(const GpsTimestamp &ts, ClockSyncSample &sample);
+  bool post_time_synced_event(const ClockSyncSample &sample);
 };

@@ -116,7 +116,10 @@ The worker waits for the scheduled wake with an interruptible notification
 wait, capped at one hour per wait. It then configures acquisition and reads
 NMEA. Events are posted at the configured interval even for `NoFix`, so the UI
 can clear stale location data. Consumers validate fix and individual fields.
-The first valid GPS timestamp synchronizes system time through the RTOS layer.
+The first valid GPS timestamp per acquisition synchronizes system time through
+the RTOS layer. The `GpsTimeSynced` event carries that UTC and the retained
+monotonic milliseconds at the update. A delayed notification carries the
+original pair. Tracking can use it to [correct a route timeline](storage_service.md#companion-timing-metadata).
 
 A-GNSS data can be supplied before or during acquisition. The worker copies
 pending aiding data under its mutex, then sends CASIC AID-POS/AID-TIME outside

@@ -119,6 +119,10 @@ bool route_resumed = false; ///< set when resume_route() runs successfully
 uint32_t route_session_id = 0;
 bool route_point_appended = false;
 RoutePoint last_route_point{};
+RouteTimeMetadata route_metadata{};
+uint32_t metadata_session_id = 0;
+unsigned metadata_attempts = 0;
+bool metadata_write_ok = true;
 bool route_ended = false;
 // Models the real is_route_active() state.  Survives reset() so that
 // end_route() after reset() still behaves like the real implementation.
@@ -378,6 +382,10 @@ void reset() {
   route_session_id = 0;
   route_point_appended = false;
   last_route_point = RoutePoint{};
+  route_metadata = {};
+  metadata_session_id = 0;
+  metadata_attempts = 0;
+  metadata_write_ok = true;
   route_ended = false;
   cache_backed_up = false;
   cache_restored = false;
@@ -748,6 +756,14 @@ bool StorageService::try_get_session_point_count(uint32_t session_id, uint32_t &
   return true;
 }
 
+bool StorageService::write_route_time_metadata(uint32_t session_id,
+                                               const RouteTimeMetadata &metadata) {
+  ++test_spy::metadata_attempts;
+  test_spy::metadata_session_id = session_id;
+  test_spy::route_metadata = metadata;
+  return test_spy::metadata_write_ok;
+}
+
 bool StorageService::append_route_point(const RoutePoint &point) {
   test_spy::route_point_appended = true;
   test_spy::last_route_point = point;
@@ -911,8 +927,6 @@ void GpsService::task_entry(void * /*arg*/) {}
 void GpsService::run() {}
 void GpsService::update_latest_fix(const GpsData & /*data*/) {}
 void GpsService::post_fix_event() {}
-bool GpsService::sync_system_clock(const GpsTimestamp &) { return false; }
-bool GpsService::post_time_synced_event() { return false; }
 
 // InputService private methods
 void InputService::process_touch_interrupt() {}

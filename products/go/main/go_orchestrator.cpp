@@ -853,6 +853,7 @@ void Orchestrator::dispatch(const Event &event) {
     on_gps_fix(event.gps_data);
     break;
   case EventType::GpsTimeSynced:
+    _tracking.apply_clock_sync(event.clock_sync);
     request_background_display_update();
     break;
   case EventType::InputPress:
@@ -2810,7 +2811,9 @@ void Orchestrator::on_ble_config_write() {
       }
       if (has_time) {
         // Apply immediately here; the GPS worker only forwards aiding to the receiver.
-        RTOS::set_system_time_from_epoch(result.aiding.epoch_s);
+        const ClockSyncSample sample{result.aiding.epoch_s, RTOS::get_retained_time_ms()};
+        RTOS::set_system_time_from_epoch(sample.utc_s);
+        _tracking.apply_clock_sync(sample);
         if (time_was_valid != is_utc_time_valid(time(nullptr))) {
           request_background_display_update();
         }

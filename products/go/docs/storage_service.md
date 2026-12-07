@@ -232,26 +232,30 @@ returning zero for both empty and unavailable sessions.
 
 ### Companion Timing Metadata
 
-Storage can persist and reload timing metadata in `route_NNNNN.meta`, alongside
-`route_NNNNN.bin`. This is storage support only: tracking does not yet create
-metadata or capture clock synchronization, and route reads still return stored
-timestamps unchanged.
+Tracking timestamps route points using wall time at Start plus elapsed retained
+monotonic time. The first fresh GPS or BLE time sample received during Recording
+or Paused establishes a correction to that starting estimate, including drift
+after sleep. Tracking adopts the correction when it handles the sample. Later
+points use the corrected timeline even if the system clock changes again.
 
-The text format uses decimal `key=value` lines terminated by LF:
+At adoption, Tracking writes `route_NNNNN.meta` next to the route with two
+decimal, LF-terminated fields:
 
 | Key | Field | Meaning |
 |---|---|---|
-| `c` | `start_clock_s` | Device clock at tracking start |
-| `u` | `start_utc_s` | Resolved tracking start in Unix UTC seconds |
-| `n` | `unsynced_record_count` | Initial complete records using the old clock |
+| `d` | `correction_s` | Signed seconds to add to each provisional timestamp |
+| `n` | `prefix_count` | Complete points written before Tracking adopted the correction |
 
-A file containing only `c` loads with `resolved=false`. A resolved mapping
-requires all three fields exactly once. The parser reads by key, ignores
-unknown keys, and rejects incomplete lines, malformed numbers, duplicates,
-and out-of-range fields. Clock values use signed 64-bit seconds; resolved UTC
-must be at least 2020-01-01, and the count fits `uint32_t`.
-Failed reads leave the caller's output unchanged. Missing or invalid metadata
-does not prevent reading route records.
+A route without a fresh sample uses its starting estimate throughout. The count
+includes complete points followed by a sync error and survives Pause. A failed
+metadata write is retried with the frozen pair on a later record, pause or stop.
+Route history currently returns raw timestamps; applying the correction to the
+first `n` points is [Stage 3](../specs/tracking_time_recovery.md#delivery-and-verification).
+
+The parser requires one `d` and one `n`, ignores unknown keys, and rejects
+incomplete lines, malformed numbers, duplicates, and values outside
+the signed 64-bit correction or unsigned 32-bit count range. Failed reads leave
+the caller's output unchanged.
 
 `write_route_time_metadata()` requires an existing route. It writes the complete
 replacement to `route_NNNNN.meta.tmp`, flushes, synchronizes, and closes it,

@@ -300,7 +300,7 @@ void GpsService::run_acquisition() {
   uint64_t last_post_ms = 0;
   uint32_t wait_ms = 0;
   bool time_announced = false;
-  bool clock_synced = false;
+  ClockSyncSample sample{};
 
   // Complete each aiding/read/publish iteration before handling the next job.
   // The first check also handles requests received during receiver setup.
@@ -333,12 +333,12 @@ void GpsService::run_acquisition() {
     if (had_data) {
       const GpsData data = _driver.get_data();
       update_latest_fix(data);
-      if (!clock_synced) {
-        clock_synced = sync_system_clock(data.timestamp);
+      if (sample.utc_s == 0) {
+        sync_system_clock(data.timestamp, sample);
       }
     }
-    if (clock_synced && !time_announced) {
-      time_announced = post_time_synced_event();
+    if (sample.utc_s != 0 && !time_announced) {
+      time_announced = post_time_synced_event(sample);
     }
 
     const uint64_t now_ms = RTOS::get_time_ms();
@@ -378,7 +378,7 @@ void GpsService::post_fix_event() {
   RTOS::queue_send(_event_queue, &evt, 0);
 }
 
-bool GpsService::sync_system_clock(const GpsTimestamp &ts) {
+bool GpsService::sync_system_clock(const GpsTimestamp &ts, ClockSyncSample &sample) {
   if (!is_gps_timestamp_valid(ts)) {
     return false;
   }
@@ -395,13 +395,15 @@ bool GpsService::sync_system_clock(const GpsTimestamp &ts) {
   if (!is_utc_time_valid(epoch)) {
     return false;
   }
+  sample = {epoch, RTOS::get_retained_time_ms()};
   RTOS::set_system_time_from_epoch(epoch);
   return true;
 }
 
-bool GpsService::post_time_synced_event() {
+bool GpsService::post_time_synced_event(const ClockSyncSample &sample) {
   Event event{};
   event.type = EventType::GpsTimeSynced;
+  event.clock_sync = sample;
   // Retry only the notification if the queue is full; the clock is already set.
   return RTOS::queue_send(_event_queue, &event, 0);
 }

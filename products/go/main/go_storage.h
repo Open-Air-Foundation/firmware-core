@@ -29,6 +29,7 @@
 #include "nand_storage.h"
 #include "services/payload_cache.h"
 #include "gps/gps_types.h"
+#include "tracking/go_tracking_type.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -42,18 +43,10 @@
 /// timestamp.  Written sequentially to a binary route file — no header, no
 /// framing.  Fixed size allows O(1) seeks to the Nth point.
 struct RoutePoint {
-  time_t timestamp;                 ///< System time at this point (synced from GPS)
+  time_t timestamp;                 ///< Whole-second timestamp on the session timeline
   GpsData gps;                      ///< GPS position and fix metadata
   MeasuresAGo sensors;              ///< Sensor readings at this point
   float battery_percentage = -1.0f; ///< Battery SOC (0–100 %), -1 = invalid
-};
-
-/// Companion timing data; never part of the binary RoutePoint layout.
-struct RouteTimeMetadata {
-  int64_t start_clock_s = 0;
-  int64_t start_utc_s = 0;
-  uint32_t unsynced_record_count = 0;
-  bool resolved = false;
 };
 
 struct MeasurementLogRecord {
@@ -195,16 +188,15 @@ public:
   /// is not mounted.
   bool route_file_exists(uint32_t session_id) const;
 
-  /// Replace companion timing metadata for an existing route. Unresolved
-  /// metadata stores only start_clock_s. Flushes, syncs, and closes a temporary
+  /// Write a resolved d/n mapping for an existing route.
+  /// Flushes, syncs, and closes a temporary
   /// file before removing the old companion and renaming (FATFS cannot replace).
   /// Failure can leave the old companion or no companion; readers ignore .tmp.
   /// Does not alter route records or the active writer. Caller serializes access.
   bool write_route_time_metadata(uint32_t session_id, const RouteTimeMetadata &metadata);
 
   /// Read only the final companion. Returns false for missing/unreadable or
-  /// invalid metadata, leaving out unchanged. A valid c-only file succeeds
-  /// with resolved=false; u and n must both be present for resolved=true.
+  /// invalid metadata, leaving out unchanged. Both d and n are required.
   bool read_route_time_metadata(uint32_t session_id, RouteTimeMetadata &out) const;
 
   /// Append one data point to the current route file.

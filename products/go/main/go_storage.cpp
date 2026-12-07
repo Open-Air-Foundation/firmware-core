@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "ag_log.h"
+#include "decimal64.h"
 #include "go_types.h"
 #include "rtos.h"
 
@@ -57,15 +58,10 @@ bool sync_file(FILE *file) { return fflush(file) == 0 && fsync(fileno(file)) == 
 
 bool remove_if_present(const char *path) { return unlink(path) == 0 || errno == ENOENT; }
 
-bool valid_route_time_metadata(const RouteTimeMetadata &metadata) {
-  return !metadata.resolved || metadata.start_utc_s >= GO_MIN_VALID_UTC;
-}
-
 // Read a line with bounded memory. Long unknown fields are ignored in full.
 bool parse_route_time_metadata(FILE *file, RouteTimeMetadata &out) {
-  constexpr unsigned CLOCK = 1;
-  constexpr unsigned UTC = 2;
-  constexpr unsigned COUNT = 4;
+  constexpr unsigned DELTA = 1;
+  constexpr unsigned COUNT = 2;
   unsigned seen = 0;
   RouteTimeMetadata parsed{};
   char line[64];
@@ -79,11 +75,7 @@ bool parse_route_time_metadata(FILE *file, RouteTimeMetadata &out) {
       continue;
     }
 
-    const unsigned field = length == 0      ? 0
-                           : line[0] == 'c' ? CLOCK
-                           : line[0] == 'u' ? UTC
-                           : line[0] == 'n' ? COUNT
-                                            : 0;
+    const unsigned field = length == 0 ? 0 : line[0] == 'd' ? DELTA : line[0] == 'n' ? COUNT : 0;
     if (field != 0 && (length == 1 || line[1] == '=')) {
       if ((seen & field) != 0 || length < 3 || length == sizeof(line)) {
         return false;
@@ -93,26 +85,20 @@ bool parse_route_time_metadata(FILE *file, RouteTimeMetadata &out) {
       if (result.ec != std::errc{} || result.ptr != line + length) {
         return false;
       }
-      if (field == CLOCK) {
-        parsed.start_clock_s = value;
-      } else if (field == UTC) {
-        parsed.start_utc_s = value;
+      if (field == DELTA) {
+        parsed.correction_s = value;
       } else {
         if (value < 0 || value > UINT32_MAX) {
           return false;
         }
-        parsed.unsynced_record_count = static_cast<uint32_t>(value);
+        parsed.prefix_count = static_cast<uint32_t>(value);
       }
       seen |= field;
     }
     length = 0;
   }
   // Require complete LF-terminated lines, including the last field.
-  if (ferror(file) || length != 0 || (seen != CLOCK && seen != (CLOCK | UTC | COUNT))) {
-    return false;
-  }
-  parsed.resolved = (seen & UTC) != 0;
-  if (!valid_route_time_metadata(parsed)) {
+  if (ferror(file) || length != 0 || seen != (DELTA | COUNT)) {
     return false;
   }
   out = parsed;
@@ -362,7 +348,7 @@ bool StorageService::route_file_exists(uint32_t session_id) const {
 
 bool StorageService::write_route_time_metadata(uint32_t session_id,
                                                const RouteTimeMetadata &metadata) {
-  if (session_id == 0 || !route_file_exists(session_id) || !valid_route_time_metadata(metadata)) {
+  if (session_id == 0 || !route_file_exists(session_id)) {
     return false;
   }
 
@@ -371,11 +357,10 @@ bool StorageService::write_route_time_metadata(uint32_t session_id,
   format_route_metadata_path(session_id, false, path, sizeof(path));
   format_route_metadata_path(session_id, true, temporary, sizeof(temporary));
   char contents[96];
+  char correction[DECIMAL64_BUFFER_SIZE];
   const int length =
-      metadata.resolved
-          ? snprintf(contents, sizeof(contents), "c=%" PRId64 "\nu=%" PRId64 "\nn=%" PRIu32 "\n",
-                     metadata.start_clock_s, metadata.start_utc_s, metadata.unsynced_record_count)
-          : snprintf(contents, sizeof(contents), "c=%" PRId64 "\n", metadata.start_clock_s);
+      snprintf(contents, sizeof(contents), "d=%s\nn=%" PRIu32 "\n",
+               format_int64_decimal(metadata.correction_s, correction), metadata.prefix_count);
   if (length < 0 || static_cast<size_t>(length) >= sizeof(contents)) {
     return false;
   }

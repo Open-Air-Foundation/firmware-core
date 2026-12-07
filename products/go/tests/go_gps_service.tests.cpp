@@ -56,7 +56,8 @@ public:
   static RtosTaskHandle task_handle(const GpsService &service) { return service._task_handle; }
   static uint32_t active_interval(const GpsService &service) { return service._sleep_interval_ms; }
   static bool sync_time(GpsService &service, const GpsTimestamp &ts) {
-    return service.sync_system_clock(ts);
+    ClockSyncSample sample{};
+    return service.sync_system_clock(ts, sample);
   }
   static void seed_fix(GpsService &service) {
     GpsData data;
@@ -290,6 +291,7 @@ TEST_CASE_METHOD(Fixture,
                  "GPS synchronizes before notification and retries without resynchronizing",
                  "[gps_service][time_event]") {
   clock.reject_time_events = 1;
+  uint64_t sync_ms = 0;
   clock.on_wait = [&] {
     if (clock.waits.size() == 1) {
       std::string sentence = "GPRMC,000000.00,A,4717.11364,N,00833.91565,E,0.004,77.52,010126,,,A";
@@ -302,6 +304,7 @@ TEST_CASE_METHOD(Fixture,
       sentence = "$" + sentence + tail;
       serial.rx.insert(serial.rx.end(), sentence.begin(), sentence.end());
     } else if (clock.waits.size() == 2) {
+      sync_ms = clock.retained_ms;
       CHECK(clock.time_event_attempts == 1);
       CHECK(clock.clock_updates == std::vector<int64_t>{1767225600});
     } else if (clock.waits.size() == 3) {
@@ -317,6 +320,8 @@ TEST_CASE_METHOD(Fixture,
   for (const auto &event : clock.events) {
     if (event.type == EventType::GpsTimeSynced) {
       ++time_events;
+      CHECK(event.clock_sync.utc_s == 1767225600);
+      CHECK(event.clock_sync.monotonic_ms == sync_ms);
     }
   }
   CHECK(time_events == 1);

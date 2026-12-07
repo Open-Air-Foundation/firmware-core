@@ -11,6 +11,7 @@
 
 namespace {
 constexpr const char *TAG = "TrackingSession";
+constexpr uint64_t MS_PER_SECOND = 1000;
 
 uint32_t now_s() { return tracking_seconds_from_ms(RTOS::get_retained_time_ms()); }
 
@@ -45,10 +46,12 @@ bool TrackingSession::start(uint16_t duration_minutes) {
     AG_LOGE(TAG, "begin_tracking_session: failed to open route (session=%" PRIu32 ")", id);
     return false;
   }
+  _start_ms = RTOS::get_retained_time_ms();
+  _origin_s = time(nullptr);
   _id = id;
   _state = TrackingState::Recording;
   (void)set_duration(duration_minutes);
-  if (!tracking_timing_start(_timing, now_s())) {
+  if (!tracking_timing_start(_timing, tracking_seconds_from_ms(_start_ms))) {
     _timing = {};
   }
   return true;
@@ -63,6 +66,7 @@ bool TrackingSession::pause() {
     _timing.recording_accumulated_s = TRACKING_TIME_INVALID_S;
     _timing.recording_started_s = TRACKING_TIME_INVALID_S;
   }
+  persist_pending_metadata();
   _state = TrackingState::Paused;
   return _storage.end_route();
 }
@@ -73,6 +77,9 @@ bool TrackingSession::resume() {
   }
   if (!_storage.resume_route(_id)) {
     return false;
+  }
+  if (_correction_state == CorrectionState::AwaitingSync) {
+    _metadata.prefix_count = _storage.current_route_point_count();
   }
   AG_LOGI(TAG, "resume_tracking: session %" PRIu32, _id);
   if (!tracking_timing_resume(_timing, now_s())) {
@@ -85,6 +92,7 @@ bool TrackingSession::resume() {
 
 void TrackingSession::stop() {
   if (active()) {
+    persist_pending_metadata();
     _storage.end_route();
     reset();
   }
@@ -95,6 +103,10 @@ void TrackingSession::reset() {
   _id = 0;
   _timing = {};
   _stop_ms = 0;
+  _start_ms = 0;
+  _origin_s = 0;
+  _metadata = {};
+  _correction_state = CorrectionState::AwaitingSync;
 }
 
 bool TrackingSession::set_duration(uint16_t minutes) {
@@ -119,22 +131,68 @@ uint32_t TrackingSession::remaining_minutes() const {
                                  : (remaining + TRACKING_MINUTE_MS - 1) / TRACKING_MINUTE_MS;
 }
 
+bool TrackingSession::timestamp_at(uint64_t monotonic_ms, int64_t &timestamp_s) const {
+  if (monotonic_ms < _start_ms) {
+    return false;
+  }
+  const int64_t elapsed_s = static_cast<int64_t>((monotonic_ms - _start_ms) / MS_PER_SECOND);
+  return !__builtin_add_overflow(_origin_s, elapsed_s, &timestamp_s);
+}
+
+void TrackingSession::apply_clock_sync(const ClockSyncSample &sample) {
+  if (!active() || _correction_state != CorrectionState::AwaitingSync ||
+      !is_utc_time_valid(sample.utc_s)) {
+    return;
+  }
+  int64_t estimate_s;
+  int64_t correction_s;
+  if (!timestamp_at(sample.monotonic_ms, estimate_s) ||
+      __builtin_sub_overflow(sample.utc_s, estimate_s, &correction_s)) {
+    return;
+  }
+
+  // A delayed notification resolves every point written on the original timeline.
+  _origin_s += correction_s;
+  _metadata.correction_s = correction_s;
+  _correction_state = CorrectionState::PendingWrite;
+  persist_pending_metadata();
+}
+
+void TrackingSession::persist_pending_metadata() {
+  if (_correction_state != CorrectionState::PendingWrite) {
+    return;
+  }
+  if (_storage.write_route_time_metadata(_id, _metadata)) {
+    _correction_state = CorrectionState::Saved;
+  } else {
+    AG_LOGW(TAG, "Could not save route timing for session %" PRIu32, _id);
+  }
+}
+
 void TrackingSession::record(const MeasuresAGo &sensors, const GpsData &gps,
                              float battery_percentage) {
   if (_state != TrackingState::Recording || !_storage.is_route_active()) {
     return;
   }
   RoutePoint point{};
-  point.timestamp = time(nullptr);
+  const uint64_t now_ms = RTOS::get_retained_time_ms();
+  if (!timestamp_at(now_ms, point.timestamp)) {
+    AG_LOGW(TAG, "Invalid route timestamp for session %" PRIu32, _id);
+    return;
+  }
   point.gps = gps;
   point.sensors = sensors;
   point.battery_percentage = battery_percentage;
-  const uint32_t record_s = now_s();
+  const uint32_t record_s = tracking_seconds_from_ms(now_ms);
   const uint32_t count_before = _storage.current_route_point_count();
   (void)_storage.append_route_point(point);
   // A complete write advances the count even when the subsequent sync fails.
-  if (_storage.current_route_point_count() > count_before &&
-      !tracking_timing_record_accepted(_timing, _state, record_s)) {
+  const uint32_t count_after = _storage.current_route_point_count();
+  if (_correction_state == CorrectionState::AwaitingSync) {
+    _metadata.prefix_count = count_after;
+  }
+  persist_pending_metadata();
+  if (count_after > count_before && !tracking_timing_record_accepted(_timing, _state, record_s)) {
     _timing.last_record_s = TRACKING_TIME_INVALID_S;
   }
 }

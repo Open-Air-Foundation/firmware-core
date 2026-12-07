@@ -1,6 +1,7 @@
 #pragma once
 
 #include "go_types.h"
+#include "tracking/go_tracking_type.h"
 
 class StorageService;
 struct GpsData;
@@ -39,13 +40,22 @@ public:
   bool duration_expired() const { return time_until_expiry_ms() == 0; }
   uint32_t remaining_minutes() const;
 
+  void apply_clock_sync(const ClockSyncSample &sample);
   void record(const MeasuresAGo &sensors, const GpsData &gps, float battery_percentage);
 
 private:
 #ifdef TEST_HOST
   friend class OrchestratorTestAccess;
 #endif
+  void persist_pending_metadata();
+  bool timestamp_at(uint64_t monotonic_ms, int64_t &timestamp_s) const;
+
   StorageService &_storage;
+  uint64_t _start_ms = 0;
+  int64_t _origin_s = 0; ///< Wall estimate at Start, then corrected session start UTC.
+  RouteTimeMetadata _metadata{};
+  enum class CorrectionState { AwaitingSync, PendingWrite, Saved };
+  CorrectionState _correction_state = CorrectionState::AwaitingSync;
   TrackingState _state = TrackingState::Idle;
   uint32_t _id = 0;
   TrackingTiming _timing{};
