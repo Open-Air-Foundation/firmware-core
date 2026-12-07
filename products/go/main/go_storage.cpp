@@ -704,16 +704,29 @@ uint16_t StorageService::read_route_points(uint32_t session_id, uint32_t offset,
     return 0;
   }
 
-  // Seek to the requested offset
-  long byte_offset = static_cast<long>(offset) * static_cast<long>(sizeof(RoutePoint));
-  if (fseek(f, byte_offset, SEEK_SET) != 0) {
+  long byte_offset;
+  if (__builtin_mul_overflow(offset, sizeof(RoutePoint), &byte_offset) ||
+      fseek(f, byte_offset, SEEK_SET) != 0) {
     fclose(f);
     return 0;
   }
 
-  size_t read = fread(out, sizeof(RoutePoint), count, f);
+  const size_t read = fread(out, sizeof(RoutePoint), count, f);
   fclose(f);
 
+  RouteTimeMetadata metadata{};
+  if (read != 0 && read_route_time_metadata(session_id, metadata) &&
+      offset < metadata.prefix_count) {
+    const size_t prefix = std::min<size_t>(read, metadata.prefix_count - offset);
+    for (size_t i = 0; i < prefix; ++i) {
+      // Route history carries unsigned 32-bit Unix seconds. Preserve the stored
+      // timestamp if adding the signed correction cannot produce a wire timestamp.
+      uint32_t corrected;
+      if (!__builtin_add_overflow(out[i].timestamp, metadata.correction_s, &corrected)) {
+        out[i].timestamp = corrected;
+      }
+    }
+  }
   return static_cast<uint16_t>(read);
 }
 

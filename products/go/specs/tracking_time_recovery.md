@@ -1,8 +1,8 @@
 # Tracking Time Recovery
 
-Status: Stages 1 and 2 are implemented. Go records a session timeline and
-writes the correction for its initial points. The common route reader still
-returns stored timestamps. Stage 3 will apply that correction to history.
+Status: Stages 1 through 3 are implemented. Go records the session timeline
+and applies the saved correction to initial points when reading route history.
+On-device verification remains pending.
 See [Companion Timing Metadata](../docs/storage_service.md#companion-timing-metadata).
 
 ## Scope
@@ -76,7 +76,7 @@ elapsed +25 s, corresponding to wall time +33. A third point stores +30
 before the notification reaches Tracking. Tracking adopts `d=8, n=3`. The
 fourth point stores +48 at elapsed +40 s.
 
-Stage 3 will return +18, +28, +38 and +48. All four points are ten seconds
+Route history returns +18, +28, +38 and +48. All four points are ten seconds
 apart; only the first three need correction. The same calculation handles a
 fast starting clock with a negative delta or an unset clock with a large
 positive delta.
@@ -90,11 +90,12 @@ positive delta.
    session timeline and freeze the boundary. Verify delayed delivery, forward
    and backward corrections, cold boot, Paused sessions, complete writes
    followed by sync failure, metadata retries and session isolation.
-3. **History recovery (pending).** In `StorageService::read_route_points()`,
+3. **History recovery (implemented).** In `StorageService::read_route_points()`,
    apply `stored_timestamp + d` with checked signed arithmetic to returned
    copies with index below `n`. Return the original timestamp when the mapping
-   or result is unusable. Verify first-point lookup, repeated and paginated BLE
-   reads, metadata reload and unchanged sensor/GPS fields. Keep raw files intact.
+   is unavailable or the sum falls outside the unsigned 32-bit history timestamp
+   range. Verify first-point lookup, repeated and paginated reads, metadata
+   reload, BLE downloads and fills, and unchanged sensor/GPS fields.
 4. **Hardware verification (pending).** Update VHUB for cold boot, sleep drift,
    GPS/BLE sync, pause/resume, export after restart and interrupted metadata
    writes. Hardware verification is user-run.

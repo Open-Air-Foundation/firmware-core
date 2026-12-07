@@ -23,6 +23,7 @@
 #include <trompeloeil.hpp>
 #include <trompeloeil/mock.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -1961,7 +1962,66 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata round trips without chang
   CHECK(read(route) == records);
   RoutePoint point{};
   REQUIRE(reloaded.read_route_points(12345, 0, &point, 1) == 1);
-  CHECK(point.timestamp == make_route_point(0).timestamp); // Recovery is stage 3.
+  CHECK(point.timestamp == make_route_point(0).timestamp + mapping.correction_s);
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Route history recovers only the provisional prefix",
+                 "[Storage][history][metadata]") {
+  int64_t correction = 8;
+  SECTION("clock started slow") {}
+  SECTION("clock started fast") { correction = -8; }
+  SECTION("cold boot") { correction = 1800000000; }
+  constexpr uint32_t session = 12345;
+  REQUIRE(storage.resume_route(session));
+  for (int i = 0; i < 4; ++i) {
+    RoutePoint point = make_route_point(i);
+    point.timestamp = 100 + 10 * i + (i == 3 ? correction : 0);
+    REQUIRE(storage.append_route_point(point));
+  }
+  REQUIRE(storage.end_route());
+  const auto raw = read(route);
+  REQUIRE(storage.write_route_time_metadata(session, {correction, 3}));
+  StorageService reloaded(cache, nand);
+  CHECK(reloaded.get_session_start_time(session) == 100 + correction);
+
+  RoutePoint page[3]{};
+  for (const uint32_t offset : {0u, 2u, 3u, 1u, 2u}) {
+    const uint32_t count = std::min(3u, 4u - offset);
+    REQUIRE(reloaded.read_route_points(session, offset, page, 3) == count);
+    for (uint32_t i = 0; i < count; ++i) {
+      const uint32_t index = offset + i;
+      CHECK(page[i].timestamp == 100 + 10 * index + correction);
+      // Restore the raw timestamp before comparing every byte of the other fields.
+      const char *stored = raw.data() + index * sizeof(RoutePoint);
+      std::memcpy(&page[i].timestamp, stored, sizeof(time_t));
+      CHECK(std::memcmp(&page[i], stored, sizeof(RoutePoint)) == 0);
+    }
+  }
+  REQUIRE(reloaded.read_route_points(session, 4, page, 3) == 0);
+  REQUIRE(reloaded.read_route_points(session, UINT32_MAX, page, 3) == 0);
+  CHECK(read(route) == raw);
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Route history keeps stored time for unusable corrections",
+                 "[Storage][history][metadata]") {
+  REQUIRE(storage.resume_route(12345));
+  REQUIRE(storage.append_route_point(make_route_point(0)));
+  REQUIRE(storage.append_route_point(make_route_point(1)));
+  REQUIRE(storage.end_route());
+  SECTION("empty prefix") { mapping = {8, 0}; }
+  SECTION("signed overflow") { mapping = {INT64_MAX, 2}; }
+  SECTION("outside history wire range") { mapping = {UINT32_MAX, 2}; }
+  SECTION("only the first timestamp falls below zero") {
+    mapping = {-1001, 2};
+    REQUIRE(storage.write_route_time_metadata(12345, mapping));
+    RoutePoint page[2]{};
+    REQUIRE(storage.read_route_points(12345, 0, page, 2) == 2);
+    CHECK(page[0].timestamp == 1000);
+    CHECK(page[1].timestamp == 0);
+    return;
+  }
+  REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  CHECK(storage.get_session_start_time(12345) == 1000);
 }
 
 TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata accepts keyed fields and integer limits",

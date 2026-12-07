@@ -241,7 +241,8 @@ public:
   bool try_get_session_point_count(uint32_t session_id, uint32_t &count) const;
 
   /// Read route points from a session file.
-  /// Reads up to count points starting at point index offset.
+  /// Reads up to count points from offset, correcting provisional timestamps
+  /// in the returned copies when the session has usable timing metadata.
   /// Returns the number of points actually read.
   uint16_t read_route_points(uint32_t session_id, uint32_t offset, RoutePoint *out,
                              uint16_t count) const;

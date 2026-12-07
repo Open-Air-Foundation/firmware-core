@@ -249,8 +249,12 @@ decimal, LF-terminated fields:
 A route without a fresh sample uses its starting estimate throughout. The count
 includes complete points followed by a sync error and survives Pause. A failed
 metadata write is retried with the frozen pair on a later record, pause or stop.
-Route history currently returns raw timestamps; applying the correction to the
-first `n` points is [Stage 3](../specs/tracking_time_recovery.md#delivery-and-verification).
+Route history adds `d` to returned timestamps with a zero-based record index
+below `n`, including when a read starts or ends inside that range. Session-start
+lookup uses the first returned point. Missing or invalid metadata leaves the
+stored timestamps in place. If an individual sum falls outside the unsigned
+32-bit Unix timestamp range used by route History, that point keeps its stored
+timestamp. Reading leaves the route file intact.
 
 The parser requires one `d` and one `n`, ignores unknown keys, and rejects
 incomplete lines, malformed numbers, duplicates, and values outside
