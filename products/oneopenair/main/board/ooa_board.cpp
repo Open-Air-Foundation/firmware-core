@@ -1,8 +1,19 @@
-#include "board.h"
+/**
+ * AirGradient OneOpenAir — Board bring-up
+ *
+ * Reads the eFuse identity and initializes the peripherals fitted to the detected board.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
+#include "ooa_board.h"
 
 #include "ag_log.h"
 #include "airgradient_watchdog.h"
-#include "board/board_identity.h"
+#include "board/ooa_board_identity.h"
 #include "drivers/pms5003/pms5003.h"
 #include "drivers/s8/s8.h"
 #include "drivers/sgp41/sgp41.h"
@@ -10,7 +21,7 @@
 #include "drivers/spl07_003/spl07_003.h"
 #include "drivers/sps30/sps30.h"
 #include "esp_efuse.h"
-#include "led/rmt_led_bar.h"
+#include "led/ooa_rmt_led_bar.h"
 #include "native_gpio.h"
 #include "rtos.h"
 

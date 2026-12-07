@@ -1,10 +1,21 @@
-#include "orchestrator.h"
+/**
+ * AirGradient OneOpenAir — Event loop
+ *
+ * Dispatches sensor events and services the watchdog deadline.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
+#include "ooa_orchestrator.h"
 
 #include "ag_log.h"
-#include "events.h"
-#include "led/led_service.h"
+#include "ooa_events.h"
+#include "led/ooa_led_service.h"
 #include "periodic_timer.h"
-#include "sensor_producer.h"
+#include "ooa_sensor_producer.h"
 
 bool Orchestrator::start() {
   if (!_svc.led_service.start()) {

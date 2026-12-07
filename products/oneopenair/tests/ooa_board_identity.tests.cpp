@@ -1,6 +1,17 @@
+/**
+ * AirGradient OneOpenAir — Board identity tests
+ *
+ * Checks startup decisions for provisioned, blank, and unreadable identities.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
 #include <catch2/catch_test_macros.hpp>
 
-#include "board/board_identity.h"
+#include "board/ooa_board_identity.h"
 
 TEST_CASE("OneOpenAir admits only a readable Gen 10 identity", "[oneopenair][board]") {
   CHECK(select_board(true, 0xA6) == BoardStartup::Gen10);

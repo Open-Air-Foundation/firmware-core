@@ -1,9 +1,20 @@
+/**
+ * AirGradient OneOpenAir — Application entry point
+ *
+ * Connects the board services and sensor event queue to the orchestrator.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
 #include "ag_log.h"
-#include "board/board.h"
-#include "diagnostic_consumer.h"
-#include "events.h"
-#include "orchestrator.h"
-#include "sensor_producer.h"
+#include "board/ooa_board.h"
+#include "ooa_diagnostic_consumer.h"
+#include "ooa_events.h"
+#include "ooa_orchestrator.h"
+#include "ooa_sensor_producer.h"
 
 namespace {
 

@@ -1,120 +1,128 @@
 # AirGradient OneOpenAir Architecture
 
-The ONE Generation 10 skeleton follows Go’s producer, orchestrator, and consumer
-pattern. A single startup measurement exercises the path on the ESP-IDF main
-task. The queue separates sample production from delivery even though both
-currently run on that task. [Go architecture](../go/ARCHITECTURE.md)
+The ONE Gen 10 runs a sensor producer, an orchestrator on the ESP-IDF main
+task, and an LED worker. The producer sends readings through the application
+event queue. The orchestrator logs each reading and requests an LED indication
+through a task notification. The product follows [Go’s service pattern](../go/ARCHITECTURE.md).
 
 ## System Structure
 
 | Owner | Responsibility |
 |---|---|
-| [Board](main/board/board.cpp) | Reads the eFuse identity and uses the detected model to initialize the buses and watchdog. |
-| [Application entrypoint](main/main.cpp) | Owns the event queue and the lifetime of the producer, orchestrator, and diagnostic consumer. Passes service references to the orchestrator and starts it. |
-| [SensorProducer](main/sensor_producer.cpp) | Builds a placeholder measurement on request and reports whether the queue accepted it. |
-| [Orchestrator](main/orchestrator.cpp) | Owns the event loop. Requests the startup measurement, dispatches readings, and services the watchdog deadline. |
-| [MeasurementConsumer](main/orchestrator.h) | Receives a measurement during dispatch. The temporary `DiagnosticConsumer` logs it. A future display or reporting service can implement the same interface. |
+| [Board](main/board/ooa_board.h) | Owns the buses, sensor drivers, LED driver, LED service, and watchdog timer. Supplies sensor interfaces and a configured LED service to the application. |
+| [Application entry point](main/main.cpp) | Initializes the board, creates the event queue, constructs the sensor producer and diagnostic consumer, then starts and runs the orchestrator. |
+| [SensorProducer](main/ooa_sensor_producer.cpp) | Owns the sampling schedule. Reads each initialized sensor through its shared interface and publishes one typed event per read attempt. |
+| [Orchestrator](main/ooa_orchestrator.cpp) | Starts the workers, dispatches sensor events, and feeds the external watchdog when due. |
+| [DiagnosticConsumer](main/ooa_diagnostic_consumer.h) | Formats the borrowed reading for the serial log during dispatch. |
+| [LedService](main/led/ooa_led_service.cpp) | Maps indications to bar output and performs the write in its own task through the [LED driver interface](main/led/ooa_led_hal.h). |
 
-## Boot and Data Flow
-
-```mermaid
-sequenceDiagram
-    participant A as app_main
-    participant O as Orchestrator
-    participant P as SensorProducer
-    participant Q as Event queue
-    participant C as DiagnosticConsumer
-    A->>A: Identify board, initialize buses, create queue and services
-    A->>O: Start
-    O->>P: Request one measurement
-    P->>Q: Enqueue SensorDataReady with sample
-    A->>O: Run event loop
-    O->>Q: Wait for event until watchdog deadline
-    Q-->>O: Measurement payload
-    O->>C: Consume sample and log placeholder CO2
-    O->>O: Service watchdog if due
-```
-
-The producer sets only CO₂ to 500 ppm. Temperature, humidity, PM, and gas
-index fields retain their shared invalid defaults. After dispatch, the main
-task waits on the queue until the next watchdog feed. Periodic acquisition and a sampling interval are
-future product decisions. [Measurement validity](../../components/airgradient-common/README.md#measurement-validity)
-
-The queue has one slot for the one outstanding startup request. It copies
-the complete event by value, so the producer can return as soon as the send
-succeeds. The consumer borrows the dispatched measurement for the duration
-of `consume()`. A consumer that needs the sample later must copy it.
-[Event definition](main/events.h)
-
-If queue creation fails, the entrypoint logs the error and returns. If the
-startup measurement cannot be queued, the entrypoint logs the error and
-starts the event loop, which can still dispatch any pending event.
-[Startup handling](main/main.cpp)
+Product source and host-test filenames use the `ooa_` prefix. The ESP-IDF
+entry point is `main.cpp`. Board wiring lives under `main/board/`, and the
+LED interface, service, and RMT driver live under `main/led/`.
 
 ## Board Bring-Up
 
-All models share one application startup path. The entrypoint owns one concrete
-`Board`. At startup the board stores the detected model and passes its pins
-to the peripheral initialization functions. The Gen 10 wiring lives in the
-`one_gen10` namespace. [Board implementation](main/board/board.cpp)
+`Board::init()` reads byte 0 of the user-data eFuse block before configuring
+product pins. Only `0xA6` selects Gen 10. A blank byte (`0x00`), Gen 9
+(`0xA5`), Open Air (`0x5A`), an unknown value, or a read failure causes
+the firmware to log once and park. A fitted external watchdog can reset a
+parked board because it receives no DONE pulses. The planned ESP32-C3 build
+will serve both Gen 9 and Open Air. [Identity selection](main/board/ooa_board_identity.h)
 
-The first byte of the user-data eFuse block selects the board. The firmware
-reads the identity before configuring product pins. Only `0xA6` enables the
-Gen 10 buses. A blank byte (`0x00`), legacy Indoor (`0xA5`),
-Open Air (`0x5A`), other values, and a failed read stop service startup.
-On these paths the board logs the identity error once and blocks before
-configuring any GPIOs or starting the watchdog timer. A
-fitted external watchdog can reset the parked board because it receives no
-DONE pulses.
-[Identity selection](main/board/board_identity.h)
+On Gen 10, the board initializes the watchdog, LED bar, I²C, display SPI,
+and CO₂ UART, then initializes the sensor drivers. Peripheral failures allow
+bring-up of the remaining hardware to continue. Pin assignments use
+MCU-side signal names from the `one_gen10` namespace. [Board implementation](main/board/ooa_board.cpp)
 
-| Gen 10 Connection | ESP32-C5 GPIOs | Bring-Up Behavior |
+| Connection | ESP32-C5 GPIOs | Current Use |
 |---|---|---|
-| Sensor I²C | SDA 7, SCL 6 | Initialize the master using the board pull-ups. |
-| S8/S88 CO₂ serial | RX 4, TX 5, BUSY 26 | Initialize LP UART0 at 9600 baud. |
-| PMS5003 serial | RX 12, TX 11 | Initialize UART0 at 9600 baud with the USB Serial/JTAG primary console selected. |
-| E-ink | CLK 0, MOSI 1, CS 2, D/C 8, BUSY 9, RESET 10 | Deselect the panel and initialize SPI2. Panel commands belong to the display stage. |
-| External watchdog | DONE 15 | On supported hardware, pulse at startup and every 60 seconds from the application task. |
-| Touch and LED bar | Touch INT 25, PWM 3, LED data 27 | Pins reserved for the input and LED services. |
+| External watchdog | DONE 15 | Pulse at startup, then every 60 s from the orchestrator. |
+| LED bar | DATA 27 | RMT drives 11 addressable GRB pixels. |
+| Sensor I²C | SDA 7, SCL 6 | I²C master with external pull-ups for the sensor bus. |
+| S8/S88 CO₂ | RX 4, TX 5, BUSY 26 | The S8 driver uses LP UART0 at 9600 baud. BUSY is reserved. |
+| PMS5003 | RX 12, TX 11 | UART0 at 9600 baud for the PM fallback when USB Serial/JTAG is the primary console. |
+| E-ink | CLK 0, MOSI 1, CS 2, D/C 8, BUSY 9, RESET 10 | The board deselects the panel and initializes SPI2. Panel commands and rendering are pending. |
+| Touch | INT 25, PWM 3 | Reserved for the touch stage. |
 
-An individual bus failure is logged and the remaining controllers are still
-initialized. The readiness messages establish that the MCU controller was
-configured. Sensor presence and display operation require their own driver
-checks. [Pin definitions](main/board/board.cpp)
+## Sensor Acquisition
 
-For bench verification, observe the native USB log for the raw identity
-and each bus result. On a provisioned board, check that the system
-continues running beyond a full external watchdog period. With a blank
-board, verify the unsupported message and parked behavior.
+The board tries the SPS30 on I²C first. If the bus is unavailable or SPS30
+initialization fails, it tries the PMS5003 on UART0 when the console setting
+permits it. Only one PM driver is selected. The SPL07-003 probe tries
+addresses `0x76` and `0x77` in order. The producer borrows the initialized
+drivers from the board. [Board implementation](main/board/ooa_board.cpp) · [Shared sensor interfaces and drivers](../../components/airgradient-sensors/README.md)
 
-## Hardware and Service Integration
+| Sensor | Interval | Diagnostic Output |
+|---|---|---|
+| S8/S88 | 4 s | CO₂ in ppm |
+| SPS30 or PMS5003 | 2 s | PM1, PM2.5, and PM10 in µg/m³ |
+| SGP41 | 1 s after 10 s of conditioning | Raw VOC and NOx signals |
+| SHT40 | 6 s | Temperature in °C and relative humidity in percent |
+| SPL07-003 | 6 s | Pressure in hPa |
 
-- **Build targets.** Generation 10 uses the ESP32-C5 build. The planned
-  ESP32-C3 binary will serve both ONE Generation 9 and Open Air, so choosing
-  the chip at build time will still leave an indoor or outdoor board to
-  identify at startup.
-- **Sensor acquisition.** The shared sensor stack supplies `SensorManager`
-  and drivers including S8, PMS5003, and SGP41. Once the Indoor hardware is
-  confirmed, the producer can request readings through the manager and publish
-  them using the existing event path. Define sampling cadence and handling of
-  absent sensors at that stage. Outdoor dual-PM acquisition will also need
-  a payload decision because `MeasuresBasic` carries one PM channel.
-  [Sensor stack](../../components/airgradient-sensors/README.md) · [Measurement types](../../components/airgradient-common/include/measures_types.h)
-- **Outputs.** The first real consumer can replace the diagnostic logger at
-  application startup. If display and network reporting both need a sample,
-  the orchestrator will need to deliver it to each. Slow display or network
-  operations inside `consume()` would block event dispatch. Existing shared
-  components provide Wi-Fi management and the cloud HTTP client.
-  [Wi-Fi](../../components/airgradient-wifi/README.md) · [Cloud client](../../components/airgradient-client/README.md)
+Each initialized sensor has its own periodic timer. The producer task sleeps
+until the next deadline and waits indefinitely if all timers are stopped.
+SGP41 conditioning runs while other sensors continue sampling. If conditioning
+cannot start, gas sampling stays disabled. Valid SHT40 readings update the gas
+driver’s temperature and humidity compensation. [Sampling logic](main/ooa_sensor_producer.cpp) · [Periodic timer](../../components/airgradient-common/include/periodic_timer.h)
+
+A failed read publishes the sensor’s default invalid values and the producer
+tries again on its next deadline. Unsupported fields retain their individual
+invalid values. Diagnostics report these readings directly, including raw gas
+signals. [Measurement validity](../../components/airgradient-common/README.md#measurement-validity)
+
+## Event and LED Data Flow
+
+```mermaid
+sequenceDiagram
+    participant P as SensorProducer task
+    participant Q as Event queue
+    participant O as Orchestrator on main task
+    participant D as DiagnosticConsumer
+    participant L as LED worker
+    P->>Q: Send SensorDataReady with one tagged reading
+    Q-->>O: Deliver event
+    O->>D: Log reading
+    O->>L: Notify WifiConnected for bench check
+    L->>L: Fill bar green
+    O->>O: Feed watchdog if due
+```
+
+The queue holds ten events and copies each event by value. The sensor tag
+selects the active payload. If the queue is full, the producer logs the drop,
+leaves pending readings in place, and continues sampling. The orchestrator
+waits for an event until the watchdog deadline, so it can feed the watchdog
+even when the queue is idle. [Event definition](main/ooa_events.h) · [Event loop](main/ooa_orchestrator.cpp)
+
+During bring-up, **any** dispatched sensor reading requests
+`LedIndication::WifiConnected`, including a reading with invalid fields.
+Green therefore indicates sensor-event delivery during this bench test.
+The name is reserved for eventual Wi-Fi integration. The LED worker blocks
+on a value notification, applies the latest pending indication, and logs a
+failed write. With an unavailable bar or worker, indication requests have no
+effect. [LED service](main/led/ooa_led_service.cpp) · [RMT driver](main/led/ooa_rmt_led_bar.cpp)
+
+If event queue creation fails, the entry point logs the error and returns.
+If LED task creation fails, the orchestrator logs it and proceeds with the
+sensor producer. If sensor task creation fails, the main task still enters
+the event loop and services the watchdog. [Startup handling](main/main.cpp)
 
 ## Verification
 
-The host suite runs the product producer and orchestrator against the shared
-in-memory RTOS queue and a recording consumer. It checks that delivery occurs
-only after dispatch, occurs once, and preserves unavailable fields. A second
-case fills the queue first and verifies that the rejected startup request
-leaves the original sample available. A simulated clock checks watchdog feeds
-on an idle queue and when a reading arrives at the deadline. The ESP32-C5 build verifies target
-compilation and linkage. Host tests also check identity selection, including
-an unreadable or blank eFuse. Electrical verification remains a bench check.
-[Orchestrator tests](tests/orchestrator.tests.cpp) · [Board identity tests](tests/board_identity.tests.cpp)
+The host tests cover [identity decoding](tests/ooa_board_identity.tests.cpp),
+[sampling, validity, and full-queue handling](tests/ooa_sensor_producer.tests.cpp),
+[event dispatch and watchdog timing](tests/ooa_orchestrator.tests.cpp), and
+[LED notifications and failure handling](tests/ooa_led_service.tests.cpp).
+The [product README](README.md#build-and-test) gives the build and test commands.
+
+On a provisioned Gen 10 board, check the following over USB Serial/JTAG:
+
+1. Confirm the boot log identifies ONE Gen 10 and reports the expected PM
+   source for the fitted hardware. Verify the UART fallback with the SPS30
+   absent and the PMS5003 connected.
+2. Check for readings from each fitted sensor at its sampling interval.
+   For the PMS5003, a valid PM reading confirms communication with the sensor.
+3. Observe the green bar after the first sensor event. This bench path has
+   been exercised on Gen 10. Use the serial log to check the individual values.
+4. Observe operation beyond a watchdog feed interval. With an optional
+   peripheral absent, confirm the remaining sensors continue reporting.

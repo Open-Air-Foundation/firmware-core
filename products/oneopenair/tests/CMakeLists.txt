@@ -1,11 +1,11 @@
 add_executable(oneopenair_orchestrator_tests
-    board_identity.tests.cpp
-    led_service.tests.cpp
-    orchestrator.tests.cpp
-    sensor_producer.tests.cpp
-    ../main/led/led_service.cpp
-    ../main/orchestrator.cpp
-    ../main/sensor_producer.cpp
+    ooa_board_identity.tests.cpp
+    ooa_led_service.tests.cpp
+    ooa_orchestrator.tests.cpp
+    ooa_sensor_producer.tests.cpp
+    ../main/led/ooa_led_service.cpp
+    ../main/ooa_orchestrator.cpp
+    ../main/ooa_sensor_producer.cpp
 )
 target_include_directories(oneopenair_orchestrator_tests PRIVATE ../main
     "${AIRGRADIENT_REPO_ROOT}/components/airgradient-sensors"

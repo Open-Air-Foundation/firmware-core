@@ -1,9 +1,20 @@
+/**
+ * AirGradient OneOpenAir — LED service tests
+ *
+ * Verifies notification handling, indication colors, and unavailable hardware.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <optional>
 
-#include "led/led_service.h"
-#include "recording_led_bar.h"
+#include "led/ooa_led_service.h"
+#include "ooa_recording_led_bar.h"
 
 // Native RTOS tests supply a task handle and step the worker synchronously.
 class LedServiceTestAccess {

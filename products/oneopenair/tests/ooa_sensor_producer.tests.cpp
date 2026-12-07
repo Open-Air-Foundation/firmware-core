@@ -1,7 +1,18 @@
+/**
+ * AirGradient OneOpenAir — Sensor producer tests
+ *
+ * Checks sampling deadlines, queued readings, and sensor failure handling.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
 #include <catch2/catch_test_macros.hpp>
 
-#include "event_queue_fixture.h"
-#include "sensor_producer.h"
+#include "ooa_event_queue_fixture.h"
+#include "ooa_sensor_producer.h"
 #include "services/sensor_manager.h"
 
 namespace {

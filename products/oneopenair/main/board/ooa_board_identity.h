@@ -1,4 +1,16 @@
-#pragma once
+/**
+ * AirGradient OneOpenAir — Board identity
+ *
+ * Maps the provisioned eFuse byte and read status to a startup decision.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
+#ifndef OOA_BOARD_IDENTITY_H
+#define OOA_BOARD_IDENTITY_H
 
 #include <cstdint>
 
@@ -25,3 +37,5 @@ constexpr BoardStartup select_board(bool read_ok, uint8_t raw_id) {
     return BoardStartup::Unsupported;
   }
 }
+
+#endif // OOA_BOARD_IDENTITY_H

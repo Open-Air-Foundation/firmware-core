@@ -1,6 +1,18 @@
-#pragma once
+/**
+ * AirGradient OneOpenAir — Event queue test fixture
+ *
+ * Provides a host event queue and a clock that advances when a receive times out.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
 
-#include "events.h"
+#ifndef OOA_EVENT_QUEUE_FIXTURE_H
+#define OOA_EVENT_QUEUE_FIXTURE_H
+
+#include "ooa_events.h"
 #include "rtos.h"
 
 class ClockedRtos : public FreeRTOS {
@@ -33,3 +45,5 @@ struct EventQueueFixture {
     RTOS::set_instance(nullptr);
   }
 };
+
+#endif // OOA_EVENT_QUEUE_FIXTURE_H

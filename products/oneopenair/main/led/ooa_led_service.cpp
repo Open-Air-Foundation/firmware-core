@@ -1,4 +1,15 @@
-#include "led_service.h"
+/**
+ * AirGradient OneOpenAir — LED indication worker
+ *
+ * Receives task notifications and renders each requested indication on the bar.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
+#include "ooa_led_service.h"
 
 #include "ag_log.h"
 

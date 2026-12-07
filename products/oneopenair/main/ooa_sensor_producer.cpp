@@ -1,4 +1,15 @@
-#include "sensor_producer.h"
+/**
+ * AirGradient OneOpenAir — Sensor sampling
+ *
+ * Schedules each sensor independently and publishes its readings to the event queue.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
+#include "ooa_sensor_producer.h"
 
 #include <algorithm>
 

@@ -1,6 +1,18 @@
-#pragma once
+/**
+ * AirGradient OneOpenAir — LED service
+ *
+ * Accepts indication requests for the LED worker.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
 
-#include "led_hal.h"
+#ifndef OOA_LED_SERVICE_H
+#define OOA_LED_SERVICE_H
+
+#include "ooa_led_hal.h"
 #include "rtos.h"
 
 enum class LedIndication : uint32_t { WifiConnected };
@@ -28,3 +40,5 @@ private:
   LedBar *_bar = nullptr;
   RtosTaskHandle _task = nullptr;
 };
+
+#endif // OOA_LED_SERVICE_H

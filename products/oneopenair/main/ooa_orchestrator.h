@@ -1,6 +1,18 @@
-#pragma once
+/**
+ * AirGradient OneOpenAir — Orchestrator interface
+ *
+ * Declares the event loop and the services it coordinates.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
 
-#include "events.h"
+#ifndef OOA_ORCHESTRATOR_H
+#define OOA_ORCHESTRATOR_H
+
+#include "ooa_events.h"
 #include "rtos.h"
 
 class LedService;
@@ -33,3 +45,5 @@ private:
   RtosQueueHandle _events;
   Services _svc;
 };
+
+#endif // OOA_ORCHESTRATOR_H

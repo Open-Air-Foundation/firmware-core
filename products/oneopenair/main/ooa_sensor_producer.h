@@ -1,6 +1,18 @@
-#pragma once
+/**
+ * AirGradient OneOpenAir — Sensor producer
+ *
+ * Declares the worker that samples the available sensors.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
 
-#include "events.h"
+#ifndef OOA_SENSOR_PRODUCER_H
+#define OOA_SENSOR_PRODUCER_H
+
+#include "ooa_events.h"
 #include "periodic_timer.h"
 #include "rtos.h"
 
@@ -35,3 +47,5 @@ private:
   PeriodicTimer _pressure_timer;
   bool _conditioning = false;
 };
+
+#endif // OOA_SENSOR_PRODUCER_H

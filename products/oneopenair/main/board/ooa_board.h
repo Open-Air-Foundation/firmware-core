@@ -1,10 +1,22 @@
-#pragma once
+/**
+ * AirGradient OneOpenAir — Board interface
+ *
+ * Exposes initialized sensor drivers, the LED service, and the watchdog timer.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
+#ifndef OOA_BOARD_H
+#define OOA_BOARD_H
 
 #include "airgradient_uart.h"
-#include "board_identity.h"
+#include "ooa_board_identity.h"
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
-#include "led/led_service.h"
+#include "led/ooa_led_service.h"
 #include "periodic_timer.h"
 #include "services/sensor_manager.h"
 
@@ -44,3 +56,5 @@ private:
   // Owns the initialized drivers. The producer borrows their HAL interfaces.
   Sensors _sensors{};
 };
+
+#endif // OOA_BOARD_H

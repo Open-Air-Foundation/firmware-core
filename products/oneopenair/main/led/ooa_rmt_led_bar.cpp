@@ -1,4 +1,15 @@
-#include "rmt_led_bar.h"
+/**
+ * AirGradient OneOpenAir — RMT LED bar driver
+ *
+ * Configures the addressable strip and transmits pixel colors over RMT.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
+#include "ooa_rmt_led_bar.h"
 
 #include "ag_log.h"
 

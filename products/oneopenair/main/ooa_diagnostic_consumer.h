@@ -1,7 +1,19 @@
-#pragma once
+/**
+ * AirGradient OneOpenAir — Diagnostic consumer
+ *
+ * Logs sensor readings received from the orchestrator.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
+#ifndef OOA_DIAGNOSTIC_CONSUMER_H
+#define OOA_DIAGNOSTIC_CONSUMER_H
 
 #include "ag_log.h"
-#include "orchestrator.h"
+#include "ooa_orchestrator.h"
 
 class DiagnosticConsumer final : public MeasurementConsumer {
 public:
@@ -28,3 +40,5 @@ public:
     }
   }
 };
+
+#endif // OOA_DIAGNOSTIC_CONSUMER_H

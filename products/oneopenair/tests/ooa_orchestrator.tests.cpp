@@ -1,10 +1,21 @@
+/**
+ * AirGradient OneOpenAir — Orchestrator tests
+ *
+ * Checks event delivery and watchdog timing while the event queue is busy or idle.
+ *
+ * AirGradient
+ * https://airgradient.com
+ *
+ * CC BY-SA 4.0 Attribution-ShareAlike 4.0 International License
+ */
+
 #include <catch2/catch_test_macros.hpp>
 
-#include "event_queue_fixture.h"
-#include "led/led_service.h"
-#include "orchestrator.h"
+#include "ooa_event_queue_fixture.h"
+#include "led/ooa_led_service.h"
+#include "ooa_orchestrator.h"
 #include "periodic_timer.h"
-#include "sensor_producer.h"
+#include "ooa_sensor_producer.h"
 #include "services/sensor_manager.h"
 
 namespace {

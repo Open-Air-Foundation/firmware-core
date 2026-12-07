@@ -4,13 +4,19 @@ The first OneOpenAir firmware build targets the AirGradient ONE Generation 10
 indoor monitor on ESP32-C5. A second build is planned for ESP32-C3. ONE
 Generation 9 indoor and Open Air outdoor monitors will share that binary.
 
+## Sensors
+
+- **CO₂** — Senseair S8/S88
+- **Particulate matter** — SPS30 on I²C, with PMS5003 on UART as the fallback
+- **VOC / NOx** — SGP41 raw signals
+- **Temperature and humidity** — SHT40
+- **Pressure** — SPL07-003
+
 ## Hardware Notes
 
-The ESP32-C5 build recognizes ONE Gen 10 from eFuse identity
-`0xA6`. At boot it reports the identity and controller initialization results,
-then logs one synthetic `Placeholder CO2 sample: 500 ppm` to exercise the
-event path. See [board bring-up](ARCHITECTURE.md#board-bring-up) for the pin
-assignments and bench checks.
+The firmware requires a ONE Gen 10 provisioned with eFuse identity `0xA6`.
+See the architecture guide for [board wiring](ARCHITECTURE.md#board-bring-up) and
+[bench checks](ARCHITECTURE.md#verification).
 
 ## Build and Test
 
@@ -40,4 +46,4 @@ ctest --test-dir tests/build/products_oneopenair_tests --output-on-failure
 ## Documentation
 
 See the [OneOpenAir architecture](ARCHITECTURE.md) for startup order, service
-ownership, event delivery, and the next hardware integration steps.
+ownership, sampling intervals, and event delivery.
