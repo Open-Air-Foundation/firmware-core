@@ -14,6 +14,7 @@
 
 #include "rtos.h"
 
+class DisplayService;
 class LedService;
 class PeriodicTimer;
 class SensorProducer;
@@ -26,6 +27,7 @@ public:
     SensorProducer &sensor_producer;
     TouchService &touch_service;
     LedService &led_service;
+    DisplayService &display_service;
     PeriodicTimer &watchdog;
   };
 

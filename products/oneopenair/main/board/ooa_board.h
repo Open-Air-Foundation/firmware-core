@@ -16,6 +16,7 @@
 #include "ooa_board_identity.h"
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
+#include "display/ooa_display_service.h"
 #include "led/ooa_led_service.h"
 #include "periodic_timer.h"
 #include "services/sensor_manager.h"
@@ -35,11 +36,13 @@ public:
   void init();
   const Sensors &sensors() const { return _sensors; }
   LedService &led_service() { return _led_service; }
+  DisplayService &display_service() { return _display_service; }
   TouchService &touch_service() { return _touch_service; }
   PeriodicTimer &watchdog_timer() { return _watchdog; }
 
 private:
   void init_sensors();
+  void init_display();
   PMSensor *init_pm_sensor();
   void init_watchdog(gpio_num_t done);
   void init_led(gpio_num_t data_pin, unsigned pixel_count);
@@ -54,6 +57,8 @@ private:
   LedService _led_service;
   i2c_master_bus_handle_t _i2c_bus = nullptr;
   bool _spi_ready = false;
+  std::unique_ptr<EpaperPanel> _panel;
+  DisplayService _display_service;
   std::optional<AirgradientUART> _co2_uart;
   std::optional<AirgradientUART> _pm_uart;
   // Owns the initialized drivers. The producer borrows their HAL interfaces.

@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 set(AG_COMPONENTS "${CMAKE_CURRENT_LIST_DIR}/../../components")
 set(EXTRA_COMPONENT_DIRS
     "${AG_COMPONENTS}/airgradient-common"
+    "${AG_COMPONENTS}/airgradient-display"
     "${AG_COMPONENTS}/airgradient-gpio"
     "${AG_COMPONENTS}/airgradient-sensors"
     "${AG_COMPONENTS}/airgradient-touch"
@@ -11,6 +12,7 @@ set(EXTRA_COMPONENT_DIRS
     "${AG_COMPONENTS}/sensirion-gas-index-algorithm"
     "${AG_COMPONENTS}/airgradient-serial"
     "${AG_COMPONENTS}/airgradient-watchdog"
+    "${AG_COMPONENTS}/u8g2"
 )
 set(COMPONENTS main)
 

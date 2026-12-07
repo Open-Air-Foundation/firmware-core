@@ -25,6 +25,7 @@
 #include "led/ooa_rmt_led_bar.h"
 #include "native_gpio.h"
 #include "rtos.h"
+#include "ssd1680.h"
 
 #include <new>
 #include <utility>
@@ -120,6 +121,9 @@ void Board::init() {
   if (gpio::native::hal.configure(one_gen10::DISPLAY_CS, gpio::Mode::Output,
                                   gpio::PullMode::Floating, gpio::InterruptType::Disabled, 1)) {
     init_spi(one_gen10::SPI_HOST, one_gen10::SPI_CLK, one_gen10::SPI_MOSI);
+    if (_spi_ready) {
+      init_display();
+    }
   } else {
     AG_LOGE(TAG, "SPI bus unavailable: cannot deselect panel");
   }
@@ -131,6 +135,19 @@ void Board::init() {
   }
   AG_LOGI(TAG, "CO2 LP UART: %s", co2_ready ? "ready" : "unavailable");
   init_sensors();
+}
+
+void Board::init_display() {
+  const SSD1680::Config config{.spi_host = one_gen10::SPI_HOST,
+                               .cs = one_gen10::DISPLAY_CS,
+                               .dc = one_gen10::DISPLAY_DC,
+                               .reset = one_gen10::DISPLAY_RESET,
+                               .busy = one_gen10::DISPLAY_BUSY};
+  _panel.reset(new (std::nothrow) SSD1680(config));
+  if (!_panel || !_display_service.init(*_panel)) {
+    AG_LOGW(TAG, "Display unavailable");
+    _panel.reset();
+  }
 }
 
 void Board::init_sensors() {
@@ -256,6 +273,8 @@ Board::~Board() {
     _co2_uart->end();
   }
   if (_spi_ready) {
+    _display_service.stop();
+    _panel.reset();
     spi_bus_free(one_gen10::SPI_HOST);
   }
   if (_i2c_bus != nullptr) {

@@ -12,6 +12,7 @@
 #include "ooa_orchestrator.h"
 
 #include "ag_log.h"
+#include "display/ooa_display_service.h"
 #include "ooa_events.h"
 #include "led/ooa_led_service.h"
 #include "periodic_timer.h"
@@ -47,6 +48,9 @@ void log_sensor_reading(const SensorData &reading) {
 } // namespace
 
 bool Orchestrator::start() {
+  if (!_svc.display_service.start()) {
+    AG_LOGW(TAG, "Failed to start display service task");
+  }
   if (!_svc.led_service.start()) {
     AG_LOGW(TAG, "Failed to start LED service task");
   }

@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "ooa_event_queue_fixture.h"
+#include "display/ooa_display_service.h"
 #include "led/ooa_led_service.h"
 #include "ooa_orchestrator.h"
 #include "periodic_timer.h"
@@ -31,7 +32,9 @@ TEST_CASE_METHOD(EventQueueFixture,
   LedService led_service;
   const gpio::Operations gpio_ops{};
   TouchService touch_service(gpio::Hal{gpio_ops});
-  Orchestrator orchestrator(events, {sensor_producer, touch_service, led_service, timer});
+  DisplayService display_service;
+  Orchestrator orchestrator(events,
+                            {sensor_producer, touch_service, led_service, display_service, timer});
   REQUIRE(timer.start(100, rtos.now_ms));
   const Event event{.type = EventType::SensorDataReady,
                     .sensor_data = {.type = SensorType::Pressure, .pressure = {1001.0f}}};

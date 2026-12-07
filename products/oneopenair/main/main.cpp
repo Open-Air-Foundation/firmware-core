@@ -34,7 +34,7 @@ extern "C" void app_main() {
 
   SensorProducer sensor_producer(events, board.sensors());
   Orchestrator::Services services{sensor_producer, board.touch_service(), board.led_service(),
-                                  board.watchdog_timer()};
+                                  board.display_service(), board.watchdog_timer()};
   Orchestrator orchestrator(events, services);
   if (!orchestrator.start()) {
     AG_LOGE(TAG, "Failed to start sensor producer task");
