@@ -40,9 +40,9 @@ constexpr gpio_num_t CO2_TX = GPIO_NUM_5;
 constexpr gpio_num_t CO2_BUSY = GPIO_NUM_26;
 constexpr gpio_num_t PM_RX = GPIO_NUM_12;
 constexpr gpio_num_t PM_TX = GPIO_NUM_11;
-constexpr spi_host_device_t DISPLAY_SPI = SPI2_HOST;
-constexpr gpio_num_t DISPLAY_CLK = GPIO_NUM_0;
-constexpr gpio_num_t DISPLAY_MOSI = GPIO_NUM_1;
+constexpr spi_host_device_t SPI_HOST = SPI2_HOST;
+constexpr gpio_num_t SPI_CLK = GPIO_NUM_0;
+constexpr gpio_num_t SPI_MOSI = GPIO_NUM_1;
 constexpr gpio_num_t DISPLAY_CS = GPIO_NUM_2;
 constexpr gpio_num_t DISPLAY_DC = GPIO_NUM_8;
 constexpr gpio_num_t DISPLAY_BUSY = GPIO_NUM_9;
@@ -116,8 +116,13 @@ void Board::init() {
   init_led(one_gen10::LED_DATA, one_gen10::LED_PIXEL_COUNT);
   init_i2c(one_gen10::I2C_SDA, one_gen10::I2C_SCL);
   init_touch(one_gen10::TOUCH_INT, one_gen10::TOUCH_PADS);
-  init_spi(one_gen10::DISPLAY_SPI, one_gen10::DISPLAY_CS, one_gen10::DISPLAY_CLK,
-           one_gen10::DISPLAY_MOSI);
+  // Deselect the panel before enabling the SPI clock and data pins.
+  if (gpio::native::hal.configure(one_gen10::DISPLAY_CS, gpio::Mode::Output,
+                                  gpio::PullMode::Floating, gpio::InterruptType::Disabled, 1)) {
+    init_spi(one_gen10::SPI_HOST, one_gen10::SPI_CLK, one_gen10::SPI_MOSI);
+  } else {
+    AG_LOGE(TAG, "SPI bus unavailable: cannot deselect panel");
+  }
 
   _co2_uart.emplace(LP_UART_NUM_0, one_gen10::CO2_RX, one_gen10::CO2_TX);
   const bool co2_ready = _co2_uart->begin(S8_S88_BAUD);
@@ -220,28 +225,20 @@ void Board::init_i2c(gpio_num_t sda, gpio_num_t scl) {
   AG_LOGI(TAG, "Sensor I2C: %s", esp_err_to_name(i2c_err));
 }
 
-void Board::init_spi(spi_host_device_t host, gpio_num_t cs, gpio_num_t clk, gpio_num_t mosi) {
-  // Deselect the panel before enabling its clock and data pins.
-  if (gpio::native::hal.configure(cs, gpio::Mode::Output, gpio::PullMode::Floating,
-                                  gpio::InterruptType::Disabled, 1)) {
-    spi_bus_config_t spi{};
-    spi.sclk_io_num = clk;
-    spi.mosi_io_num = mosi;
-    spi.miso_io_num = -1;
-    spi.quadwp_io_num = -1;
-    spi.quadhd_io_num = -1;
-    spi.data4_io_num = -1;
-    spi.data5_io_num = -1;
-    spi.data6_io_num = -1;
-    spi.data7_io_num = -1;
-    const esp_err_t spi_err = spi_bus_initialize(host, &spi, SPI_DMA_CH_AUTO);
-    if (spi_err == ESP_OK) {
-      _display_spi = host;
-    }
-    AG_LOGI(TAG, "Display SPI: %s", esp_err_to_name(spi_err));
-  } else {
-    AG_LOGE(TAG, "Display SPI unavailable: cannot deselect panel");
-  }
+void Board::init_spi(spi_host_device_t host, gpio_num_t clk, gpio_num_t mosi) {
+  spi_bus_config_t spi{};
+  spi.sclk_io_num = clk;
+  spi.mosi_io_num = mosi;
+  spi.miso_io_num = -1;
+  spi.quadwp_io_num = -1;
+  spi.quadhd_io_num = -1;
+  spi.data4_io_num = -1;
+  spi.data5_io_num = -1;
+  spi.data6_io_num = -1;
+  spi.data7_io_num = -1;
+  const esp_err_t spi_err = spi_bus_initialize(host, &spi, SPI_DMA_CH_AUTO);
+  _spi_ready = spi_err == ESP_OK;
+  AG_LOGI(TAG, "SPI bus: %s", esp_err_to_name(spi_err));
 }
 
 Board::~Board() {
@@ -258,8 +255,8 @@ Board::~Board() {
   if (_co2_uart) {
     _co2_uart->end();
   }
-  if (_display_spi) {
-    spi_bus_free(*_display_spi);
+  if (_spi_ready) {
+    spi_bus_free(one_gen10::SPI_HOST);
   }
   if (_i2c_bus != nullptr) {
     i2c_del_master_bus(_i2c_bus);

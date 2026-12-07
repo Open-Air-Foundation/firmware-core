@@ -45,7 +45,7 @@ private:
   void init_led(gpio_num_t data_pin, unsigned pixel_count);
   void init_touch(gpio_num_t interrupt_pin, const TouchService::PadMap &pads);
   void init_i2c(gpio_num_t sda, gpio_num_t scl);
-  void init_spi(spi_host_device_t host, gpio_num_t cs, gpio_num_t clk, gpio_num_t mosi);
+  void init_spi(spi_host_device_t host, gpio_num_t clk, gpio_num_t mosi);
 
   BoardStartup _model = BoardStartup::Unprovisioned;
   gpio_num_t _watchdog_done = GPIO_NUM_NC;
@@ -53,7 +53,7 @@ private:
   std::unique_ptr<LedBar> _led_bar;
   LedService _led_service;
   i2c_master_bus_handle_t _i2c_bus = nullptr;
-  std::optional<spi_host_device_t> _display_spi;
+  bool _spi_ready = false;
   std::optional<AirgradientUART> _co2_uart;
   std::optional<AirgradientUART> _pm_uart;
   // Owns the initialized drivers. The producer borrows their HAL interfaces.
