@@ -11,7 +11,6 @@
 
 #include "ag_log.h"
 #include "board/ooa_board.h"
-#include "ooa_diagnostic_consumer.h"
 #include "ooa_events.h"
 #include "ooa_orchestrator.h"
 #include "ooa_sensor_producer.h"
@@ -34,9 +33,8 @@ extern "C" void app_main() {
   }
 
   SensorProducer sensor_producer(events, board.sensors());
-  DiagnosticConsumer consumer;
-  Orchestrator::Services services{sensor_producer, board.touch_service(), consumer,
-                                  board.led_service(), board.watchdog_timer()};
+  Orchestrator::Services services{sensor_producer, board.touch_service(), board.led_service(),
+                                  board.watchdog_timer()};
   Orchestrator orchestrator(events, services);
   if (!orchestrator.start()) {
     AG_LOGE(TAG, "Failed to start sensor producer task");

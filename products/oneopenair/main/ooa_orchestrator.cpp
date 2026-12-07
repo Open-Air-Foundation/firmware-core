@@ -20,6 +20,8 @@
 
 namespace {
 constexpr char TAG[] = "Orchestrator";
+constexpr char SENSOR_LOG_TAG[] = "OneOpenAir";
+
 const char *pad_name(TouchPad pad) {
   switch (pad) {
   case TouchPad::Left:
@@ -30,6 +32,29 @@ const char *pad_name(TouchPad pad) {
     return "Right";
   }
   return "Unknown";
+}
+
+void log_sensor_reading(const SensorData &reading) {
+  switch (reading.type) {
+  case SensorType::CO2:
+    AG_LOGI(SENSOR_LOG_TAG, "CO2: %d ppm", reading.co2.co2);
+    break;
+  case SensorType::PM:
+    AG_LOGI(SENSOR_LOG_TAG, "PM1 / PM2.5 / PM10: %.1f / %.1f / %.1f ug/m3", reading.pm.pm_01,
+            reading.pm.pm_25, reading.pm.pm_10);
+    break;
+  case SensorType::Gas:
+    AG_LOGI(SENSOR_LOG_TAG, "Gas raw VOC / NOx: %d / %d", reading.gas.tvoc_raw,
+            reading.gas.nox_raw);
+    break;
+  case SensorType::TempHum:
+    AG_LOGI(SENSOR_LOG_TAG, "Temperature: %.2f C, humidity: %.2f %%", reading.temp_hum.temperature,
+            reading.temp_hum.humidity);
+    break;
+  case SensorType::Pressure:
+    AG_LOGI(SENSOR_LOG_TAG, "Pressure: %.2f hPa", reading.pressure.pressure);
+    break;
+  }
 }
 } // namespace
 
@@ -56,7 +81,7 @@ bool Orchestrator::process_next_event() {
   if (received) {
     switch (event.type) {
     case EventType::SensorDataReady:
-      _svc.consumer.consume(event.sensor_data);
+      log_sensor_reading(event.sensor_data);
       _svc.led_service.show(LedIndication::WifiConnected);
       break;
     case EventType::TouchChanged:

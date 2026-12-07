@@ -12,7 +12,6 @@
 #ifndef OOA_ORCHESTRATOR_H
 #define OOA_ORCHESTRATOR_H
 
-#include "ooa_types.h"
 #include "rtos.h"
 
 class LedService;
@@ -20,19 +19,12 @@ class PeriodicTimer;
 class SensorProducer;
 class TouchService;
 
-class MeasurementConsumer {
-public:
-  virtual ~MeasurementConsumer() = default;
-  virtual void consume(const SensorData &reading) = 0;
-};
-
 class Orchestrator {
 public:
   // The referenced services must outlive the orchestrator.
   struct Services {
     SensorProducer &sensor_producer;
     TouchService &touch_service;
-    MeasurementConsumer &consumer;
     LedService &led_service;
     PeriodicTimer &watchdog;
   };
