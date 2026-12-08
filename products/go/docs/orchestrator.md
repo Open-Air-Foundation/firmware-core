@@ -411,7 +411,9 @@ intent and requests a silent system power reset before creating a route. See
 Otherwise it generates a unique five-digit ID and opens the route. Failure leaves
 Idle and reports a storage error. Success sets Recording, reconciles the Tracking
 interval and connectivity, starts GPS if required, and publishes BLE status.
-A route can record sensor points before GPS has a fix.
+Recording continues if session metadata initialization fails or GPS has yet to
+acquire a fix. See [Route Session Metadata](storage_service.md#route-session-metadata)
+for initialization retries and clock corrections.
 
 Recording and Paused both retain BLE availability and stop Wi-Fi, including driver
 release. The saved Wi-Fi preference remains unchanged. Stopping the session

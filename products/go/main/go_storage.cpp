@@ -58,6 +58,97 @@ bool sync_file(FILE *file) { return fflush(file) == 0 && fsync(fileno(file)) == 
 
 bool remove_if_present(const char *path) { return unlink(path) == 0 || errno == ENOENT; }
 
+// Bound the lookahead used to recognize keys. Longer keys already on disk pass through.
+constexpr size_t MAX_METADATA_KEY_LENGTH = 32;
+using MetadataFields = std::initializer_list<StorageService::MetadataField>;
+
+bool valid_metadata_fields(MetadataFields fields) {
+  using namespace std::string_view_literals;
+  constexpr auto invalid_key_chars = "=\r\n\0"sv;
+  constexpr auto invalid_value_chars = "\r\n\0"sv;
+
+  for (auto field = fields.begin(); field != fields.end(); ++field) {
+    if (field->key.empty() || field->key.size() > MAX_METADATA_KEY_LENGTH) {
+      return false;
+    }
+    if (field->key.find_first_of(invalid_key_chars) != std::string_view::npos) {
+      return false;
+    }
+    if (field->value.find_first_of(invalid_value_chars) != std::string_view::npos) {
+      return false;
+    }
+    for (auto previous = fields.begin(); previous != field; ++previous) {
+      if (previous->key == field->key) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Stream unchanged lines verbatim, even when their keys or values exceed the buffer.
+bool copy_unchanged_metadata(FILE *source, FILE *destination, MetadataFields fields) {
+  int ch = fgetc(source);
+  while (ch != EOF) {
+    char key[MAX_METADATA_KEY_LENGTH];
+    size_t length = 0;
+    while (length < sizeof(key) && ch != '=' && ch != '\n' && ch != EOF) {
+      key[length++] = static_cast<char>(ch);
+      ch = fgetc(source);
+    }
+    const std::string_view prefix(key, length);
+    const bool replaced =
+        ch == '=' && std::any_of(fields.begin(), fields.end(),
+                                 [&](const auto &field) { return field.key == prefix; });
+    if (!replaced && fwrite(key, 1, length, destination) != length) {
+      return false;
+    }
+    while (ch != EOF) {
+      if (!replaced && fputc(ch, destination) == EOF) {
+        return false;
+      }
+      if (ch == '\n') {
+        break;
+      }
+      ch = fgetc(source);
+    }
+    if (ch == EOF) {
+      return false; // Unterminated line or read failure. Keep the original file.
+    }
+    ch = fgetc(source);
+  }
+  return !ferror(source);
+}
+
+bool write_metadata_fields(FILE *file, MetadataFields fields) {
+  for (const auto &field : fields) {
+    if (fwrite(field.key.data(), 1, field.key.size(), file) != field.key.size() ||
+        fputc('=', file) == EOF ||
+        (!field.value.empty() &&
+         fwrite(field.value.data(), 1, field.value.size(), file) != field.value.size()) ||
+        fputc('\n', file) == EOF) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// FATFS cannot rename over an existing destination. Restore the committed backup
+// if publication was interrupted. An uncommitted .tmp alone is never promoted.
+bool recover_route_metadata(const char *path, const char *backup) {
+  struct stat st{};
+  if (stat(path, &st) == 0) {
+    return S_ISREG(st.st_mode);
+  }
+  if (errno != ENOENT) {
+    return false;
+  }
+  if (stat(backup, &st) != 0) {
+    return errno == ENOENT;
+  }
+  return S_ISREG(st.st_mode) && rename(backup, path) == 0;
+}
+
 // Read a line with bounded memory. Long unknown fields are ignored in full.
 bool parse_route_time_metadata(FILE *file, RouteTimeMetadata &out) {
   constexpr unsigned DELTA = 1;
@@ -214,6 +305,11 @@ void StorageService::clear_cache() { _cache.clean(); }
 // ---------------------------------------------------------------------------
 
 bool StorageService::create_route(uint32_t session_id) {
+  const auto lock = lock_route_metadata();
+  if (!lock) {
+    return false;
+  }
+
   if (session_id == 0 || _write_file != nullptr) {
     AG_LOGW(TAG, "create_route: invalid session or a writer is already active");
     return false;
@@ -346,36 +442,75 @@ bool StorageService::route_file_exists(uint32_t session_id) const {
   return stat(path, &st) == 0;
 }
 
+std::unique_lock<StorageService::MetadataMutex> StorageService::lock_route_metadata() const {
+#ifdef TEST_HOST
+  return std::unique_lock<MetadataMutex>(_metadata_mutex);
+#else
+  if (!_metadata_mutex.is_valid() || !_metadata_mutex.lock()) {
+    return {};
+  }
+  return std::unique_lock<MetadataMutex>(_metadata_mutex, std::adopt_lock);
+#endif
+}
+
+bool StorageService::ensure_route_metadata(uint32_t session_id) {
+  return update_route_metadata(session_id, {});
+}
+
 bool StorageService::write_route_time_metadata(uint32_t session_id,
                                                const RouteTimeMetadata &metadata) {
-  if (session_id == 0 || !route_file_exists(session_id)) {
+  char correction[DECIMAL64_BUFFER_SIZE];
+  char count[DECIMAL64_BUFFER_SIZE];
+  return update_route_metadata(session_id,
+                               {{"d", format_int64_decimal(metadata.correction_s, correction)},
+                                {"n", format_uint64_decimal(metadata.prefix_count, count)}});
+}
+
+bool StorageService::update_route_metadata(uint32_t session_id, MetadataFields fields) {
+  const auto lock = lock_route_metadata();
+  if (!lock || session_id == 0 || !route_file_exists(session_id) ||
+      !valid_metadata_fields(fields)) {
     return false;
   }
 
-  char path[MAX_PATH_LEN];
-  char temporary[MAX_PATH_LEN];
-  format_route_metadata_path(session_id, false, path, sizeof(path));
-  format_route_metadata_path(session_id, true, temporary, sizeof(temporary));
-  char contents[96];
-  char correction[DECIMAL64_BUFFER_SIZE];
-  const int length =
-      snprintf(contents, sizeof(contents), "d=%s\nn=%" PRIu32 "\n",
-               format_int64_decimal(metadata.correction_s, correction), metadata.prefix_count);
-  if (length < 0 || static_cast<size_t>(length) >= sizeof(contents)) {
+  char path[MAX_PATH_LEN], temporary[MAX_PATH_LEN], backup[MAX_PATH_LEN];
+  format_route_metadata_path(session_id, "", path, sizeof(path));
+  format_route_metadata_path(session_id, ".tmp", temporary, sizeof(temporary));
+  format_route_metadata_path(session_id, ".bak", backup, sizeof(backup));
+  if (!recover_route_metadata(path, backup)) {
     return false;
   }
+
+  FILE *source = fopen(path, "rb");
+  const bool exists = source != nullptr;
+  // Routes from older firmware can acquire their first fields on edit.
+  if (!exists && errno != ENOENT) {
+    return false;
+  }
+  if (exists && fields.size() == 0) {
+    return fclose(source) == 0;
+  }
+
   FILE *file = fopen(temporary, "wb");
   if (file == nullptr) {
+    if (exists) {
+      fclose(source);
+    }
     return false;
   }
-  size_t write_size = static_cast<size_t>(length);
+  bool ok = true;
+  if (exists) {
+    ok = copy_unchanged_metadata(source, file, fields);
+    ok = fclose(source) == 0 && ok;
+  }
 #ifdef TEST_HOST
   const auto failure = _test_seam ? _test_seam->metadata_failure : MetadataFailure::None;
   if (failure == MetadataFailure::Write) {
-    write_size /= 2;
+    fputc('d', file); // Leave an incomplete record in the uncommitted file.
+    ok = false;
   }
 #endif
-  bool ok = fwrite(contents, 1, write_size, file) == static_cast<size_t>(length);
+  ok = ok && write_metadata_fields(file, fields);
 #ifdef TEST_HOST
   ok = ok && failure != MetadataFailure::Flush;
 #endif
@@ -384,23 +519,15 @@ bool StorageService::write_route_time_metadata(uint32_t session_id,
   ok = ok && failure != MetadataFailure::Sync;
 #endif
   ok = ok && fsync(fileno(file)) == 0;
-  const bool closed = fclose(file) == 0;
-  ok = ok && closed;
+  ok = fclose(file) == 0 && ok;
 #ifdef TEST_HOST
-  ok = ok && failure != MetadataFailure::Close;
+  ok = ok && failure != MetadataFailure::Close && failure != MetadataFailure::Backup;
 #endif
   if (!ok) {
     return false;
   }
 
-  // FATFS f_rename returns FR_EXIST for an existing destination. Publish only
-  // after the replacement is complete. A cut here may leave no final mapping.
-#ifdef TEST_HOST
-  if (failure == MetadataFailure::Remove) {
-    return false;
-  }
-#endif
-  if (!remove_if_present(path)) {
+  if (exists && (!remove_if_present(backup) || rename(path, backup) != 0)) {
     return false;
   }
 #ifdef TEST_HOST
@@ -408,15 +535,27 @@ bool StorageService::write_route_time_metadata(uint32_t session_id,
     return false;
   }
 #endif
-  return rename(temporary, path) == 0;
+  if (rename(temporary, path) != 0) {
+    return false;
+  }
+  // Publication succeeded. A stale backup is safe to clean up on the next update.
+  if (exists && !remove_if_present(backup)) {
+    AG_LOGW(TAG, "Could not remove metadata backup for session %" PRIu32, session_id);
+  }
+  return true;
 }
 
 bool StorageService::read_route_time_metadata(uint32_t session_id, RouteTimeMetadata &out) const {
-  if (session_id == 0 || !route_file_exists(session_id)) {
+  const auto lock = lock_route_metadata();
+  if (!lock || session_id == 0 || !route_file_exists(session_id)) {
     return false;
   }
-  char path[MAX_PATH_LEN];
-  format_route_metadata_path(session_id, false, path, sizeof(path));
+  char path[MAX_PATH_LEN], backup[MAX_PATH_LEN];
+  format_route_metadata_path(session_id, "", path, sizeof(path));
+  format_route_metadata_path(session_id, ".bak", backup, sizeof(backup));
+  if (!recover_route_metadata(path, backup)) {
+    return false;
+  }
   FILE *file = fopen(path, "rb");
   if (file == nullptr) {
     return false;
@@ -532,18 +671,21 @@ void StorageService::format_route_path(uint32_t session_id, char *out, size_t ou
   snprintf(out, out_len, "%s/routes/route_%05" PRIu32 ".bin", _nand.mount_path(), session_id);
 }
 
-void StorageService::format_route_metadata_path(uint32_t session_id, bool temporary, char *out,
+void StorageService::format_route_metadata_path(uint32_t session_id, const char *suffix, char *out,
                                                 size_t out_len) const {
   snprintf(out, out_len, "%s/routes/route_%05" PRIu32 ".meta%s", _nand.mount_path(), session_id,
-           temporary ? ".tmp" : "");
+           suffix);
 }
 
 bool StorageService::remove_route_metadata(uint32_t session_id) const {
   char path[MAX_PATH_LEN];
-  format_route_metadata_path(session_id, false, path, sizeof(path));
-  const bool removed = remove_if_present(path);
-  format_route_metadata_path(session_id, true, path, sizeof(path));
-  return remove_if_present(path) && removed;
+  for (const char *suffix : {".bak", ".tmp", ""}) {
+    format_route_metadata_path(session_id, suffix, path, sizeof(path));
+    if (!remove_if_present(path)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool StorageService::ensure_route_dir() const {
@@ -739,6 +881,11 @@ time_t StorageService::get_session_start_time(uint32_t session_id) const {
 }
 
 bool StorageService::delete_route(uint32_t session_id) {
+  const auto lock = lock_route_metadata();
+  if (!lock) {
+    return false;
+  }
+
   if (!_nand.is_mounted()) {
     AG_LOGE(TAG, "delete_route: NAND not mounted");
     return false;
@@ -764,6 +911,11 @@ bool StorageService::delete_route(uint32_t session_id) {
 uint32_t StorageService::current_route_session_id() const { return _current_session_id; }
 
 bool StorageService::clear_routes() {
+  const auto lock = lock_route_metadata();
+  if (!lock) {
+    return false;
+  }
+
   if (is_route_active()) {
     end_route();
   }
