@@ -18,6 +18,7 @@ add_executable(oneopenair_orchestrator_tests
     ../main/ui/ooa_ui_manager.cpp
     ../main/display/screens/ooa_diagnostic_screen.cpp
     ../main/display/ooa_display_service.cpp
+    ../main/ooa_gas_sampler.cpp
     ../main/ooa_orchestrator.cpp
     ../main/ooa_sensor_producer.cpp
     ../main/touch/ooa_touch_service.cpp
@@ -31,6 +32,7 @@ target_include_directories(oneopenair_orchestrator_tests PRIVATE ../main
 )
 target_link_libraries(oneopenair_orchestrator_tests PRIVATE
     airgradient_common_rtos_test_support
+    sensors_test_support
     oneopenair_test_u8g2
     Catch2::Catch2WithMain
 )

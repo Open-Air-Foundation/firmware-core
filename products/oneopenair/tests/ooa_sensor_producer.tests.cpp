@@ -12,8 +12,23 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "ooa_event_queue_fixture.h"
+#include "ooa_gas_sampler.h"
 #include "ooa_sensor_producer.h"
 #include "services/sensor_manager.h"
+
+class SensorProducerTestAccess {
+public:
+  static std::optional<GasSampler> &gas_sampler(SensorProducer &producer) { return producer._gas; }
+
+  // Host tasks are stepped synchronously. Supply the queue and mutex used by those steps.
+  static GasSampler &attach_gas_worker(SensorProducer &producer) {
+    auto &sampler = producer._gas.value();
+    sampler._samples = RTOS::queue_create(3, sizeof(GasSample));
+    REQUIRE(sampler._samples);
+    sampler._ambient_mutex.emplace();
+    return sampler;
+  }
+};
 
 namespace {
 
@@ -43,15 +58,62 @@ public:
   bool start_conditioning() override { return conditioning_ok; }
   bool read(TVOCNOxData &out) override {
     ++reads;
-    out.tvoc_raw = 12345;
-    out.nox_raw = 23456;
-    return true;
+    out.tvoc_raw = tvoc_raw;
+    out.nox_raw = nox_raw;
+    return read_ok;
   }
   void set_compensation(float temp, float rh) override { compensation = {temp, rh}; }
   TempHumData compensation{};
+  int tvoc_raw = 12345;
+  int nox_raw = 23456;
   unsigned reads = 0;
+  bool read_ok = true;
   bool conditioning_ok = true;
 };
+
+TEST_CASE("Gas sampler allocates on start and releases its queue on startup failure",
+          "[oneopenair][sensor_producer]") {
+  class TrackingRtos final : public ClockedRtos {
+  public:
+    TrackingRtos() { RTOS::set_instance(this); }
+    ~TrackingRtos() override { RTOS::set_instance(nullptr); }
+
+    RtosQueueHandle queue_create_impl(uint32_t length, uint32_t item_size) override {
+      ++attempts;
+      return fail_queue ? nullptr : FreeRTOS::queue_create_impl(length, item_size);
+    }
+
+    void queue_delete_impl(RtosQueueHandle queue) override {
+      if (queue) {
+        ++releases;
+      }
+      FreeRTOS::queue_delete_impl(queue);
+    }
+
+    bool fail_queue = true;
+    unsigned attempts = 0;
+    unsigned releases = 0;
+  } rtos;
+  FakeGas gas;
+  {
+    GasSampler sampler(gas);
+    CHECK(rtos.attempts == 0);
+    CHECK_FALSE(sampler.start());
+    CHECK(rtos.attempts == 1);
+    CHECK(rtos.releases == 0);
+
+    // The host RTOS can allocate the queue but has no valid RTOS mutex.
+    rtos.fail_queue = false;
+    CHECK_FALSE(sampler.start());
+    CHECK_FALSE(sampler.start());
+    CHECK(rtos.attempts == 3);
+    CHECK(rtos.releases == 2);
+    GasSample sample{};
+    CHECK_FALSE(sampler.receive(sample, 0));
+    CHECK(gas.reads == 0);
+  }
+  CHECK(rtos.releases == 2);
+}
 
 TEST_CASE_METHOD(EventQueueFixture, "Each sensor publishes its own reading when due",
                  "[oneopenair][sensor_producer]") {
@@ -61,6 +123,7 @@ TEST_CASE_METHOD(EventQueueFixture, "Each sensor publishes its own reading when 
   sensors.co2 = &co2;
   sensors.temp_hum = &temp_hum;
   SensorProducer sensor_producer(events, sensors);
+  CHECK_FALSE(SensorProducerTestAccess::gas_sampler(sensor_producer).has_value());
   Event reading{};
 
   sensor_producer.begin_sampling();
@@ -169,49 +232,136 @@ TEST_CASE_METHOD(EventQueueFixture,
   CHECK_FALSE(RTOS::queue_receive(events, &reading, 0));
 }
 
-TEST_CASE_METHOD(EventQueueFixture, "Gas conditioning allows other sensors to publish",
+TEST_CASE_METHOD(EventQueueFixture,
+                 "Gas conditions and learns while the producer samples other sensors",
                  "[oneopenair][sensor_producer]") {
   FakeGas gas;
   FakeTempHum temp_hum;
   Sensors sensors{};
-  sensors.tvoc_nox = &gas;
   sensors.temp_hum = &temp_hum;
-  SensorProducer sensor_producer(events, sensors);
-  Event reading{};
-  sensor_producer.begin_sampling();
-  REQUIRE(sensor_producer.sample_due() == 6000);
+  sensors.tvoc_nox = &gas;
+  SensorProducer producer(events, sensors);
+  auto &sampler = SensorProducerTestAccess::attach_gas_worker(producer);
+  Event event{};
+  GasSample sample{};
+
+  REQUIRE(sampler.begin_sampling());
+  producer.begin_sampling();
   rtos.now_ms = 6000;
-  REQUIRE(sensor_producer.sample_due() == 4000);
+  CHECK(producer.sample_due() == 6000);
+  REQUIRE(RTOS::queue_receive(events, &event, 0));
+  CHECK(event.sensor_data.type == SensorType::TempHum);
+  CHECK_FALSE(gas.compensation.is_valid());
+  rtos.now_ms = 9999;
+  CHECK(sampler.sample_due() == 1);
   CHECK(gas.reads == 0);
+  CHECK_FALSE(sampler.receive(sample, 0));
+
+  // Delay NOx by one valid sample so the indices exit blackout separately.
+  for (unsigned tick = 0; tick < 46; ++tick) {
+    gas.nox_raw = tick == 0 ? MeasuresInvalid::NOX : 23456;
+    rtos.now_ms = 10000 + tick * 1000;
+    REQUIRE(sampler.sample_due() == 1000);
+    REQUIRE(gas.reads == tick + 1);
+    REQUIRE(sampler.receive(sample, 0));
+    CHECK(sample.sampled_at_ms == rtos.now_ms);
+    CHECK(sample.data.tvoc_raw == gas.tvoc_raw);
+    CHECK(sample.data.nox_raw == gas.nox_raw);
+    CHECK_FALSE(sample.data.is_tvoc_index_valid());
+    CHECK_FALSE(sample.data.is_nox_index_valid());
+  }
+  CHECK(gas.compensation.temperature == 21.5f);
   CHECK(gas.compensation.humidity == 55.0f);
-  REQUIRE(RTOS::queue_receive(events, &reading, 0));
-  REQUIRE(reading.type == EventType::SensorDataReady);
-  REQUIRE(reading.sensor_data.type == SensorType::TempHum);
-  rtos.now_ms = 10000;
-  CHECK(sensor_producer.sample_due() == 1000);
-  REQUIRE(RTOS::queue_receive(events, &reading, 0));
-  REQUIRE(reading.type == EventType::SensorDataReady);
-  REQUIRE(reading.sensor_data.type == SensorType::Gas);
-  const auto &data = reading.sensor_data.gas;
-  CHECK(data.tvoc_raw == 12345);
-  CHECK(data.nox_raw == 23456);
-  CHECK_FALSE(data.is_tvoc_index_valid());
-  rtos.now_ms = 11000;
-  sensor_producer.sample_due();
-  CHECK(gas.reads == 2);
+  rtos.now_ms = 56000;
+  sampler.sample_due();
+  REQUIRE(sampler.receive(sample, 0));
+  CHECK(sample.sampled_at_ms == 56000);
+  CHECK(sample.data.tvoc_raw == gas.tvoc_raw);
+  CHECK(sample.data.nox_raw == gas.nox_raw);
+  CHECK(sample.data.tvoc_index > 0);
+  CHECK_FALSE(sample.data.is_nox_index_valid());
+  rtos.now_ms = 57000;
+  sampler.sample_due();
+  REQUIRE(sampler.receive(sample, 0));
+  CHECK(sample.data.tvoc_index > 0);
+  CHECK(sample.data.nox_index > 0);
+  CHECK_FALSE(RTOS::queue_receive(events, &event, 0));
 }
 
 TEST_CASE_METHOD(EventQueueFixture,
-                 "Absent sensors and failed gas conditioning leave the producer idle",
+                 "Producer receives gas attempts in order across missed deadlines and failures",
+                 "[oneopenair][sensor_producer]") {
+  FakeGas gas;
+  Sensors sensors{};
+  sensors.tvoc_nox = &gas;
+  SensorProducer producer(events, sensors);
+  auto &sampler = SensorProducerTestAccess::attach_gas_worker(producer);
+  producer.begin_sampling();
+  REQUIRE(sampler.begin_sampling());
+  Event event{};
+  for (rtos.now_ms = 10000; rtos.now_ms <= 56000; rtos.now_ms += 1000) {
+    gas.read_ok = rtos.now_ms != 10000;
+    sampler.sample_due();
+    producer.process_next_sample();
+    REQUIRE(RTOS::queue_receive(events, &event, 0));
+    REQUIRE(event.sensor_data.type == SensorType::Gas);
+    const auto &data = event.sensor_data.gas;
+    CHECK(data.tvoc_raw == (gas.read_ok ? gas.tvoc_raw : MeasuresInvalid::TVOC));
+    CHECK(data.nox_raw == (gas.read_ok ? gas.nox_raw : MeasuresInvalid::NOX));
+    CHECK_FALSE(data.is_tvoc_index_valid());
+    CHECK_FALSE(data.is_nox_index_valid());
+  }
+  sampler.sample_due(); // 57 s: the first sample with valid indices stays queued.
+  const auto reads = gas.reads;
+  rtos.now_ms = 60250; // The 58 s and 59 s deadlines were missed.
+  gas.tvoc_raw = 15400;
+  gas.nox_raw = MeasuresInvalid::NOX;
+  REQUIRE(sampler.sample_due() == 750);
+  REQUIRE(sampler.sample_due() == 750);
+  CHECK(gas.reads == reads + 1);
+  rtos.now_ms = 61000;
+  gas.read_ok = false;
+  sampler.sample_due();
+
+  producer.process_next_sample();
+  REQUIRE(RTOS::queue_receive(events, &event, 0));
+  REQUIRE(event.type == EventType::SensorDataReady);
+  REQUIRE(event.sensor_data.type == SensorType::Gas);
+  CHECK(event.sensor_data.gas.tvoc_raw == 12345);
+  CHECK(event.sensor_data.gas.is_valid());
+  producer.process_next_sample();
+  REQUIRE(RTOS::queue_receive(events, &event, 0));
+  CHECK(event.sensor_data.gas.tvoc_raw == 15400);
+  CHECK(event.sensor_data.gas.tvoc_index > 0);
+  CHECK_FALSE(event.sensor_data.gas.is_nox_raw_valid());
+  CHECK_FALSE(event.sensor_data.gas.is_nox_index_valid());
+  producer.process_next_sample();
+  REQUIRE(RTOS::queue_receive(events, &event, 0));
+  CHECK_FALSE(event.sensor_data.gas.is_tvoc_raw_valid());
+  CHECK_FALSE(event.sensor_data.gas.is_tvoc_index_valid());
+  CHECK_FALSE(event.sensor_data.gas.is_nox_raw_valid());
+  CHECK_FALSE(event.sensor_data.gas.is_nox_index_valid());
+  GasSample pending{};
+  CHECK_FALSE(sampler.receive(pending, 0));
+}
+
+TEST_CASE_METHOD(EventQueueFixture, "Failed gas conditioning leaves other sensor deadlines active",
                  "[oneopenair][sensor_producer]") {
   FakeGas gas;
   gas.conditioning_ok = false;
+  FakeCO2 co2;
   Sensors sensors{};
+  sensors.co2 = &co2;
   sensors.tvoc_nox = &gas;
-  SensorProducer sensor_producer(events, sensors);
-  sensor_producer.begin_sampling();
-  rtos.now_ms = 12000;
-  CHECK(sensor_producer.sample_due() == UINT32_MAX);
+  SensorProducer producer(events, sensors);
+  auto &sampler = SensorProducerTestAccess::attach_gas_worker(producer);
+  REQUIRE_FALSE(sampler.begin_sampling());
+  producer.begin_sampling();
+  rtos.now_ms = 4000;
+  producer.process_next_sample();
+  Event event{};
+  REQUIRE(RTOS::queue_receive(events, &event, 0));
+  CHECK(event.sensor_data.type == SensorType::CO2);
   CHECK(gas.reads == 0);
 }
 

@@ -38,8 +38,9 @@ void Orchestrator::record_sensor_reading(const SensorData &reading) {
     break;
   case SensorType::Gas:
     _readings.tvoc_nox = reading.gas;
-    AG_LOGI(SENSOR_LOG_TAG, "Gas raw VOC / NOx: %d / %d", reading.gas.tvoc_raw,
-            reading.gas.nox_raw);
+    AG_LOGI(SENSOR_LOG_TAG, "Gas raw VOC / NOx: %d / %d, VOC / NOx indices: %d / %d",
+            reading.gas.tvoc_raw, reading.gas.nox_raw, reading.gas.tvoc_index,
+            reading.gas.nox_index);
     break;
   case SensorType::TempHum:
     _readings.temp_hum_a = reading.temp_hum;
