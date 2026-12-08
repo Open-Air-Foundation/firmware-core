@@ -29,9 +29,7 @@ static constexpr uint32_t SGP41_INDEX_SAMPLING_INTERVAL_MS = 1000;
 static constexpr uint32_t SGP41_INDEX_SAMPLING_INTERVAL_MS = 10000;
 #endif
 
-extern "C" {
-#include "sensirion_gas_index_algorithm.h"
-}
+#include "services/gas_index_processor.h"
 
 #include "hal/co2_sensor.h"
 #include "hal/o3_no2_sensor.h"
@@ -125,7 +123,8 @@ enum class TvocNoxLearningOffsetResult : uint8_t {
 
 class SensorManager {
 public:
-  static constexpr int GAS_INDEX_LEARNING_OFFSET_HOURS_DEFAULT = 12;
+  static constexpr int GAS_INDEX_LEARNING_OFFSET_HOURS_DEFAULT =
+      GasIndexProcessor::DEFAULT_LEARNING_OFFSET_HOURS;
 
   SensorManager(Sensors &sensors);
   ~SensorManager();
@@ -194,8 +193,7 @@ private:
   Sensors &_sensors;
 
   // Gas-index algorithm state
-  GasIndexAlgorithmParams _voc_params{};
-  GasIndexAlgorithmParams _nox_params{};
+  GasIndexProcessor _gas_index;
   bool _index_configured = false;
 
   // CO2 calibration polling parameters

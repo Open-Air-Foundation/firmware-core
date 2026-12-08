@@ -11,41 +11,7 @@
 #include "measures_types.h"
 #include "rtos.h"
 
-extern "C" {
-#include "sensirion_gas_index_algorithm.h"
-}
-
 static constexpr const char *TAG = "SensorManager";
-
-namespace {
-
-constexpr int LEARNING_OFFSET_HOURS_MIN = 1;
-constexpr int LEARNING_OFFSET_HOURS_MAX = 1000;
-
-bool is_learning_offset_valid(int value) {
-  return value >= LEARNING_OFFSET_HOURS_MIN && value <= LEARNING_OFFSET_HOURS_MAX;
-}
-
-bool set_learning_offset(GasIndexAlgorithmParams &params, int learning_offset) {
-  int32_t index_offset = 0;
-  int32_t current_learning_offset = 0;
-  int32_t learning_gain = 0;
-  int32_t gating_duration = 0;
-  int32_t initial_std = 0;
-  int32_t gain_factor = 0;
-  GasIndexAlgorithm_get_tuning_parameters(&params, &index_offset, &current_learning_offset,
-                                          &learning_gain, &gating_duration, &initial_std,
-                                          &gain_factor);
-  if (current_learning_offset == learning_offset) {
-    return false;
-  }
-
-  GasIndexAlgorithm_set_tuning_parameters(&params, index_offset, learning_offset, learning_gain,
-                                          gating_duration, initial_std, gain_factor);
-  return true;
-}
-
-} // namespace
 
 SensorManager::SensorManager(Sensors &sensor) : _sensors(sensor) {}
 
@@ -173,30 +139,9 @@ bool SensorManager::configure_tvoc_nox_index(uint32_t sampling_interval_ms,
     return false;
   }
 
-  if (sampling_interval_ms != 1000 && sampling_interval_ms != 10000) {
-    AG_LOGE(TAG, "configure_tvoc_nox_index: unsupported interval %lu ms",
-            static_cast<unsigned long>(sampling_interval_ms));
-    return false;
-  }
-  if (!is_learning_offset_valid(tvoc_learning_offset) ||
-      !is_learning_offset_valid(nox_learning_offset)) {
-    AG_LOGE(TAG, "configure_tvoc_nox_index: invalid learning offsets tvoc=%d nox=%d",
-            tvoc_learning_offset, nox_learning_offset);
-    return false;
-  }
-
-  const float sampling_interval_s = static_cast<float>(sampling_interval_ms) / 1000.0f;
-  GasIndexAlgorithm_init_with_sampling_interval(&_voc_params, GasIndexAlgorithm_ALGORITHM_TYPE_VOC,
-                                                sampling_interval_s);
-  GasIndexAlgorithm_init_with_sampling_interval(&_nox_params, GasIndexAlgorithm_ALGORITHM_TYPE_NOX,
-                                                sampling_interval_s);
-  (void)set_learning_offset(_voc_params, tvoc_learning_offset);
-  (void)set_learning_offset(_nox_params, nox_learning_offset);
-
-  _index_configured = true;
-  AG_LOGI(TAG, "gas-index algorithm configured (%.0f s interval, tvoc=%d h, nox=%d h)",
-          sampling_interval_s, tvoc_learning_offset, nox_learning_offset);
-  return true;
+  _index_configured =
+      _gas_index.configure(sampling_interval_ms, tvoc_learning_offset, nox_learning_offset);
+  return _index_configured;
 }
 
 TvocNoxLearningOffsetResult SensorManager::set_tvoc_nox_learning_offsets(int tvoc_learning_offset,
@@ -204,17 +149,9 @@ TvocNoxLearningOffsetResult SensorManager::set_tvoc_nox_learning_offsets(int tvo
   if (!_sensors.tvoc_nox || !_index_configured) {
     return TvocNoxLearningOffsetResult::Unsupported;
   }
-  if (!is_learning_offset_valid(tvoc_learning_offset) ||
-      !is_learning_offset_valid(nox_learning_offset)) {
-    return TvocNoxLearningOffsetResult::Failed;
-  }
-
-  const bool tvoc_changed = set_learning_offset(_voc_params, tvoc_learning_offset);
-  const bool nox_changed = set_learning_offset(_nox_params, nox_learning_offset);
-  AG_LOGI(TAG, "gas-index learning offsets tvoc=%d h%s, nox=%d h%s", tvoc_learning_offset,
-          tvoc_changed ? " applied" : " unchanged", nox_learning_offset,
-          nox_changed ? " applied" : " unchanged");
-  return TvocNoxLearningOffsetResult::Success;
+  return _gas_index.set_learning_offsets(tvoc_learning_offset, nox_learning_offset)
+             ? TvocNoxLearningOffsetResult::Success
+             : TvocNoxLearningOffsetResult::Failed;
 }
 
 void SensorManager::set_tvoc_nox_compensation(float temperature_c, float humidity_pct) {
@@ -477,52 +414,24 @@ void SensorManager::_accumulate_tvoc_nox(TVOCNOxData &sum, AverageMeasuresCounte
     return;
   }
 
-  const bool tvoc_raw_valid = data.is_tvoc_raw_valid();
-  const bool nox_raw_valid = data.is_nox_raw_valid();
-
-  // Raw accumulation
-  if (tvoc_raw_valid) {
+  if (_index_configured) {
+    data = _gas_index.process(data);
+  }
+  if (data.is_tvoc_raw_valid()) {
     sum.tvoc_raw += data.tvoc_raw;
     counters.tvoc_raw++;
   }
-  if (nox_raw_valid) {
+  if (data.is_nox_raw_valid()) {
     sum.nox_raw += data.nox_raw;
     counters.nox_raw++;
   }
-
-  // Algorithm step — gated by _index_configured. Fast path never
-  // configures the algorithm, so this branch is skipped there and
-  // _last_tvoc_nox only carries raw values into the cache.
-  if (_index_configured) {
-    if (tvoc_raw_valid) {
-      int32_t voc_idx = 0;
-      GasIndexAlgorithm_process(&_voc_params, data.tvoc_raw, &voc_idx);
-      // Sensirion returns 0 during the 45 s blackout. Do not average the
-      // invalid sentinel; simply skip the field until a nonzero index exists.
-      if (voc_idx != 0) {
-        sum.tvoc_index += voc_idx;
-        counters.tvoc_index++;
-      }
-    }
-    if (nox_raw_valid) {
-      int32_t nox_idx = 0;
-      GasIndexAlgorithm_process(&_nox_params, data.nox_raw, &nox_idx);
-      if (nox_idx != 0) {
-        sum.nox_index += nox_idx;
-        counters.nox_index++;
-      }
-    }
-  } else {
-    // Algorithm not configured — pass through driver-reported index
-    // fields (which are invalid sentinels from the SGP41 driver).
-    if (data.is_tvoc_index_valid()) {
-      sum.tvoc_index += data.tvoc_index;
-      counters.tvoc_index++;
-    }
-    if (data.is_nox_index_valid()) {
-      sum.nox_index += data.nox_index;
-      counters.nox_index++;
-    }
+  if (data.is_tvoc_index_valid()) {
+    sum.tvoc_index += data.tvoc_index;
+    counters.tvoc_index++;
+  }
+  if (data.is_nox_index_valid()) {
+    sum.nox_index += data.nox_index;
+    counters.nox_index++;
   }
 }
 

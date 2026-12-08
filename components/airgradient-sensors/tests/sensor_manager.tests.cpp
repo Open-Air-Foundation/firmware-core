@@ -2205,6 +2205,21 @@ TEST_CASE("Gas index algorithm", "[SensorManager]") {
     REQUIRE(result.tvoc_nox.nox_index == MeasuresInvalid::NOX);
   }
 
+  SECTION("Rejected reconfiguration restores driver-reported indices") {
+    Sensors sensors{};
+    sensors.tvoc_nox = &mock_tvoc_nox;
+    SensorManager manager(sensors);
+    REQUIRE(manager.configure_tvoc_nox_index(1000));
+    REQUIRE_FALSE(manager.configure_tvoc_nox_index(2000));
+    CHECK(manager.set_tvoc_nox_learning_offsets(12, 12) ==
+          TvocNoxLearningOffsetResult::Unsupported);
+
+    EXPECT_READ(mock_tvoc_nox, (TVOCNOxData{17, 25000, 42, 18000}), true);
+    const auto data = manager.start_measures(1, SensorGroup::TvocNox).tvoc_nox;
+    CHECK(data.tvoc_index == 17);
+    CHECK(data.nox_index == 42);
+  }
+
   SECTION("Invalid raw fields are not passed to algorithm") {
     Sensors s{};
     s.tvoc_nox = &mock_tvoc_nox;
