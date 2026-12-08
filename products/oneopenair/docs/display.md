@@ -31,9 +31,10 @@ after the same interval using the latest snapshot.
 Each snapshot names a refresh: partial (differential, no flash), fast (one
 flash) or full (clears afterimages). Sensor updates ask for full; touch
 replies ask for what the UI model returns. Snapshots merged before the
-worker draws keep the strongest refresh. The worker uses a full refresh for
-the first image, after a failed refresh, and after 20 fast or partial
-refreshes in a row. A partial refresh sends the whole frame as its region.
+worker draws keep the strongest refresh of their kind; a touch reply uses
+its own refresh even when a sensor update is pending. The worker uses a full
+refresh for the first image, after a failed refresh, and after 20 fast or
+partial refreshes in a row. A partial refresh sends the whole frame as its region.
 
 ## Touch Input
 

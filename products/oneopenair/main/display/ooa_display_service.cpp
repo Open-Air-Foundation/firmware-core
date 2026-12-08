@@ -109,7 +109,11 @@ void DisplayService::update(const DisplayValues &values) {
   _values_mutex.lock();
   _latest = values;
   const bool wake_worker = !_dirty || (values.immediate && !_pending_immediate);
-  _pending_refresh = _dirty ? std::max(_pending_refresh, values.refresh) : values.refresh;
+  if (!_dirty || (values.immediate && !_pending_immediate)) {
+    _pending_refresh = values.refresh;
+  } else if (values.immediate == _pending_immediate) {
+    _pending_refresh = std::max(_pending_refresh, values.refresh);
+  }
   _pending_immediate = (_dirty && _pending_immediate) || values.immediate;
   _dirty = true;
   _values_mutex.unlock();

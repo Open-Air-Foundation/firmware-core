@@ -24,8 +24,9 @@ public:
   bool set_frontlight_brightness(uint8_t percent);
   bool start();
   // Called by the orchestrator. The worker owns all rendering and panel transfers.
-  // Snapshots that arrive before the worker draws merge: the latest values, the
-  // strongest refresh and any immediate request.
+  // Snapshots that arrive before the worker draws merge into the latest values.
+  // An immediate request uses its own refresh, the strongest of the immediate
+  // ones; interval updates merged with it do not change it.
   void update(const DisplayValues &values);
   void stop();
   ~DisplayService() { stop(); }

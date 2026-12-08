@@ -260,13 +260,20 @@ TEST_CASE_METHOD(EventQueueFixture, "Touch replies skip the interval and use the
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   CHECK(panel.modes == std::vector<Refresh>{Refresh::Full});
 
-  // A sensor update waits for the interval; a touch reply does not.
+  // A sensor update waits for the interval; a touch reply does not, and uses
+  // its own refresh rather than the pending sensor update's.
   rtos.now_ms = 1000;
   service.update(reading);
   CHECK(DisplayServiceTestAccess::step(service) == 9000);
   service.update(partial);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
-  CHECK(panel.modes.back() == Refresh::Full); // the pending sensor update was full
+  CHECK(panel.modes.back() == Refresh::Partial);
+
+  // A sensor update after a touch reply does not change its refresh.
+  service.update(partial);
+  service.update(reading);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.modes.back() == Refresh::Partial);
 
   service.update(partial);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
