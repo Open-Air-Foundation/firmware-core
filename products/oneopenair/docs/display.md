@@ -6,8 +6,9 @@ it has a valid value, and returns to `--` if a later reading is invalid.
 
 ## From Readings to Pixels
 
-1. At startup and after each sensor event, the orchestrator passes its
-   latest readings to `UIManager::build_values()`. The UI manager selects
+1. At startup, after each sensor event, and after a touch input that changes
+   what is shown, the orchestrator passes its latest readings to
+   `UIManager::build_values()`. The UI manager selects
    `Screen::Diagnostic` and returns a `DisplayValues` snapshot by value.
    [UI manager](../main/ui/ooa_ui_manager.cpp) · [Snapshot](../main/display/ooa_display_values.h)
 2. The orchestrator submits the snapshot to `DisplayService::update()`.
@@ -26,6 +27,14 @@ finishes, the worker waits at least 10 s before issuing another. Sensor
 updates during that interval share the next frame. A failed refresh is
 logged and retried after the same interval using the latest snapshot.
 
+## Touch Input
+
+The UI manager turns pad transitions into UI inputs: **Left** and **Right**
+act when pressed, **Select** when released, as a select after a short touch
+or a hold after 1 s or longer. The UI model applies the input to the UI
+state and reports whether the screen needs a redraw.
+[UI manager](../main/ui/ooa_ui_manager.cpp) · [UI model](../main/ui/ooa_ui_model.h)
+
 ## Frontlight
 
 The board initializes the frontlight at 0% duty. The orchestrator requests
@@ -40,4 +49,7 @@ to start. [LEDC frontlight](../main/display/ooa_ledc_frontlight.cpp)
 [Display service tests](../tests/ooa_display_service.tests.cpp) cover layout,
 refresh batching, failure recovery, and independent brightness control.
 [UI manager tests](../tests/ooa_ui_manager.tests.cpp) check that each
-diagnostic snapshot preserves its own copy of the readings.
+diagnostic snapshot preserves its own copy of the readings and that pad
+transitions become the expected inputs.
+[UI model tests](../tests/ooa_ui_model.tests.cpp) cover navigation, settings
+pages, confirmation dialogs and redraw requests.

@@ -23,8 +23,11 @@ available services can continue. [Application entry point](../main/main.cpp)
   each sensor event also requests the green `WifiConnected` LED indication.
   [Display and UI](display.md) · [RGB bar](led.md)
 - **`TouchChanged`.** The orchestrator logs the named pad and whether it was
-  pressed or released. The touch service has already translated the physical
-  channel into a pad before the event reaches the queue. [Touch service](touch.md)
+  pressed or released, then passes the transition to the UI manager. When the
+  resulting input changes what is shown, it submits a new snapshot to the
+  display service. The touch service has already translated the physical
+  channel into a pad before the event reaches the queue.
+  [Touch service](touch.md) · [Touch input](display.md#touch-input)
 
 ## Watchdog Timing
 

@@ -14,8 +14,8 @@ and the orchestrator coordinates how services respond.
 | [Board](docs/board.md) | Buses, peripheral drivers, display, touch and LED service instances, watchdog timer | Identifies the model, configures its wiring, and lends initialized drivers to services. |
 | [SensorProducer](main/ooa_sensor_producer.cpp) | Sampling task and per-sensor timers | Reads the board’s sensor interfaces and publishes tagged samples. [Sensor acquisition](docs/sensor_producer.md) |
 | [TouchService](main/touch/ooa_touch_service.cpp) | Touch task, interrupt handler, wake queue, last reported pad states | Reads the CAP1133 and publishes pad transitions. [Touch](docs/touch.md) |
-| [Orchestrator](docs/orchestrator.md) | Latest readings and UI manager | Dispatches events, logs readings and touch transitions, submits display snapshots, requests LED indications, and services the watchdog. |
-| [UIManager](main/ui/ooa_ui_manager.cpp) | Active screen selection | Builds a snapshot of the selected screen and its values on the orchestrator task. [Display and UI](docs/display.md) |
+| [Orchestrator](docs/orchestrator.md) | Latest readings and UI manager | Dispatches events, logs readings and touch transitions, passes touch transitions to the UI manager, submits display snapshots, requests LED indications, and services the watchdog. |
+| [UIManager](main/ui/ooa_ui_manager.cpp) | Active screen selection, UI state and middle-pad hold timing | Turns touch transitions into UI inputs, applies them to the UI state, and builds a snapshot of the selected screen and its values on the orchestrator task. [Display and UI](docs/display.md) |
 | [DisplayService](main/display/ooa_display_service.cpp) | Display task, pending snapshot, u8g2 renderer, framebuffer and refresh timing | Calls the selected screen’s drawing function, drives the borrowed panel, and applies frontlight brightness. [Display and UI](docs/display.md) |
 | [LedService](main/led/ooa_led_service.cpp) | RGB bar task and indication handling | Translates an indication into a color and writes it through the borrowed LED bar driver. [RGB bar](docs/led.md) |
 
@@ -41,7 +41,7 @@ flowchart LR
     Touch[TouchService] -->|TouchChanged| Queue
     Queue --> Main[Orchestrator]
     Main -->|Readings and touch transitions| Log[Serial log]
-    Main -->|Latest readings| UI[UIManager]
+    Main -->|Latest readings and touch transitions| UI[UIManager]
     UI -->|DisplayValues| Main
     Main -->|Submit snapshot| Display[Display worker]
     Main -->|Show indication| LED[RGB bar worker]

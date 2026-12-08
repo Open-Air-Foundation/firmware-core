@@ -7,12 +7,8 @@ On Gen 10, the board maps channels 1, 2, and 3 to **Left**, **Select**, and
 [Board mapping](../main/board/ooa_board.cpp) ·
 [Event dispatch](../main/ooa_orchestrator.cpp)
 
-The UI manager turns transitions into UI inputs: **Left** and **Right** act
-when pressed, **Select** when released, as a select after a short touch or a
-hold after 1 s or longer. The UI model applies the input to the screen state,
-and the orchestrator submits a new display snapshot when the input changes
-what is shown. [UI manager](../main/ui/ooa_ui_manager.cpp) ·
-[UI model](../main/ui/ooa_ui_model.h)
+The UI manager turns these transitions into UI inputs.
+[Touch input](display.md#touch-input)
 
 ## Interrupt Handling
 
