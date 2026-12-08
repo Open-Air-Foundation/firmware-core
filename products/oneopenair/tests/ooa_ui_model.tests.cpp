@@ -485,7 +485,7 @@ TEST_CASE("PM unit switches between ug/m3 and US AQI", "[oneopenair][ui_model]")
   State s = in_settings(Item::PmUnit);
   REQUIRE(s.group == Group::Display);
   REQUIRE(std::strcmp(item_name(Item::PmUnit), "PM unit") == 0);
-  REQUIRE(std::strcmp(item_value(Item::PmUnit, s.settings), "Âµg/mÂ³") == 0);
+  REQUIRE(std::strcmp(item_value(Item::PmUnit, s.settings), "\xc2\xb5g/m\xc2\xb3") == 0);
   const Result r = handle(s, Input::Middle);
   REQUIRE(r.settings_changed);
   REQUIRE(s.settings.us_aqi);
