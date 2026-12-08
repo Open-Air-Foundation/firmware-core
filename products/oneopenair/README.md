@@ -18,6 +18,10 @@ The ESP32-C5 firmware supports ONE Gen 10. Its pin assignments are in the
 `one_gen10` namespace. [Pin definitions](main/board/ooa_board.cpp) ·
 [Board initialization](docs/board.md#one-gen-10)
 
+The build expects 4 MB of flash. The partition table holds NVS, OTA data,
+PHY data, a 56 KB core dump partition and two 1,984 KB OTA app slots.
+[Partition table](partitions.csv)
+
 ## Provisioning
 
 OneOpenAir stores the model identity in eFuse. From the repository root in

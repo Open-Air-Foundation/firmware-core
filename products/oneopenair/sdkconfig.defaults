@@ -3,3 +3,8 @@ CONFIG_AG_DEVICE_MODEL_ONE_OPEN_AIR=y
 
 # Match the other ESP32-C5 products to avoid the early GPIO reset stall.
 CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND=n
+
+# 4 MB flash with two OTA slots; see partitions.csv.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
