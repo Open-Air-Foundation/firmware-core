@@ -51,14 +51,6 @@ user-data block that already contains data.
 From the repository root, follow the [ESP-IDF setup](../../README.md#build-firmware)
 and run the product build in that shell. The product defaults select ESP32-C5.
 
-For a new local configuration, open `idf.py -C products/oneopenair menuconfig`
-and select **Component config → ESP System Settings → Channel for console
-output → USB Serial/JTAG Controller** before building.
-
-| Symbol | Required Setting | Purpose |
-|---|---|---|
-| `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG` | `y` | Sends application logs over native USB and frees UART0 for the PM connector. |
-
 ```sh
 idf.py -C products/oneopenair build
 ```
