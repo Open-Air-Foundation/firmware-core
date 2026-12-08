@@ -122,6 +122,7 @@ RoutePoint last_route_point{};
 RouteTimeMetadata route_metadata{};
 uint32_t metadata_session_id = 0;
 unsigned metadata_attempts = 0;
+unsigned metadata_init_attempts = 0;
 bool metadata_write_ok = true;
 bool route_ended = false;
 // Models the real is_route_active() state.  Survives reset() so that
@@ -386,6 +387,7 @@ void reset() {
   route_metadata = {};
   metadata_session_id = 0;
   metadata_attempts = 0;
+  metadata_init_attempts = 0;
   metadata_write_ok = true;
   route_ended = false;
   cache_backed_up = false;
@@ -756,6 +758,12 @@ bool StorageService::try_get_session_point_count(uint32_t session_id, uint32_t &
   }
   count = it->second;
   return true;
+}
+
+bool StorageService::ensure_route_metadata(uint32_t session_id) {
+  ++test_spy::metadata_init_attempts;
+  test_spy::metadata_session_id = session_id;
+  return test_spy::route_point_counts.count(session_id) != 0 && test_spy::metadata_write_ok;
 }
 
 bool StorageService::write_route_time_metadata(uint32_t session_id,

@@ -53,7 +53,8 @@ private:
   StorageService &_storage;
   uint64_t _start_ms = 0;
   int64_t _origin_s = 0; ///< Wall estimate at Start, then corrected session start UTC.
-  RouteTimeMetadata _metadata{};
+  bool _metadata_ready = false;
+  RouteTimeMetadata _time_metadata{};
   enum class CorrectionState { AwaitingSync, PendingWrite, Saved };
   CorrectionState _correction_state = CorrectionState::AwaitingSync;
   TrackingState _state = TrackingState::Idle;

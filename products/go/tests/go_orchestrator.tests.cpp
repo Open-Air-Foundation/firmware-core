@@ -141,6 +141,7 @@ extern RoutePoint last_route_point;
 extern RouteTimeMetadata route_metadata;
 extern uint32_t metadata_session_id;
 extern unsigned metadata_attempts;
+extern unsigned metadata_init_attempts;
 extern bool metadata_write_ok;
 extern bool route_ended;
 extern bool route_file_open;
@@ -3151,6 +3152,22 @@ TEST_CASE("tracking timing: only accepted scheduled route points advance last-re
   }
   CHECK(A::tracking_state(orch) == TrackingState::Recording);
   CHECK(test_spy::route_file_open);
+}
+
+TEST_CASE("Tracking initializes metadata even when stopped before the first clock sync",
+          "[Orchestrator][tracking][metadata]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  const bool fail_initialization = GENERATE(false, true);
+  test_spy::metadata_write_ok = !fail_initialization;
+  REQUIRE(A::start_tracking(orch));
+  CHECK(A::tracking_state(orch) == TrackingState::Recording);
+  CHECK(test_spy::metadata_init_attempts == 1);
+  CHECK(test_spy::metadata_session_id == A::tracking_session_id(orch));
+  test_spy::metadata_write_ok = true;
+  A::stop_tracking(orch);
+  CHECK(test_spy::metadata_init_attempts == (fail_initialization ? 2 : 1));
+  CHECK(test_spy::metadata_attempts == 0);
 }
 
 TEST_CASE("Tracking adopts a delayed GPS sample at the complete-record boundary",

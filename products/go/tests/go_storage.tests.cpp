@@ -28,6 +28,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <string>
 #include <sys/stat.h>
@@ -1941,6 +1942,119 @@ struct RouteMetadataFixture {
   }
 };
 
+TEST_CASE_METHOD(RouteMetadataFixture, "Session metadata initialization is idempotent",
+                 "[Storage][metadata]") {
+  SECTION("fails without a route") { REQUIRE_FALSE(storage.ensure_route_metadata(54321)); }
+  SECTION("retry after failed creation") {
+    seam.metadata_failure = MetadataFailure::Rename;
+    REQUIRE_FALSE(storage.ensure_route_metadata(12345));
+    REQUIRE_FALSE(std::filesystem::exists(dir / meta));
+    seam.metadata_failure = MetadataFailure::None;
+  }
+  REQUIRE(storage.ensure_route_metadata(12345));
+  CHECK(read(meta).empty());
+  RouteTimeMetadata loaded{};
+  CHECK_FALSE(storage.read_route_time_metadata(12345, loaded));
+
+  write(meta, "name=Morning walk\nd=0\nn=0\n");
+  REQUIRE(storage.ensure_route_metadata(12345));
+  CHECK(read(meta) == "name=Morning walk\nd=0\nn=0\n");
+  CHECK(storage.read_route_time_metadata(12345, loaded));
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Metadata edits merge with the latest committed fields",
+                 "[Storage][metadata]") {
+  const std::string unrelated =
+      std::string(100, 'k') + "=" + std::string(512, 'x') + "\ndescription=keep=this too\n";
+  write(meta, unrelated);
+  auto rename_route = [&] { return storage.update_route_metadata(12345, {{"name", "Walk"}}); };
+  auto correct_time = [&] { return storage.write_route_time_metadata(12345, mapping); };
+
+  SECTION("name before clock sync") {
+    REQUIRE(rename_route());
+    REQUIRE(correct_time());
+  }
+  SECTION("name after clock sync") {
+    REQUIRE(correct_time());
+    REQUIRE(rename_route());
+  }
+  SECTION("rename between failed publish and retry") {
+    seam.metadata_failure = MetadataFailure::Rename;
+    REQUIRE_FALSE(correct_time());
+    seam.metadata_failure = MetadataFailure::None;
+    REQUIRE(rename_route());
+    REQUIRE(correct_time());
+  }
+  SECTION("concurrent callers") {
+    std::promise<void> start;
+    auto ready = start.get_future().share();
+    auto rename = std::async(std::launch::async, [&] {
+      ready.wait();
+      return rename_route();
+    });
+    auto sync = std::async(std::launch::async, [&] {
+      ready.wait();
+      return correct_time();
+    });
+    start.set_value();
+    REQUIRE(rename.get());
+    REQUIRE(sync.get());
+  }
+  const auto contents = read(meta);
+  CHECK((contents == unrelated + "name=Walk\nd=1799999900\nn=5\n" ||
+         contents == unrelated + "d=1799999900\nn=5\nname=Walk\n"));
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Deleting a route serializes with metadata edits",
+                 "[Storage][metadata]") {
+  REQUIRE(storage.ensure_route_metadata(12345));
+  std::promise<void> start;
+  auto ready = start.get_future().share();
+  auto edit = std::async(std::launch::async, [&] {
+    ready.wait();
+    return storage.update_route_metadata(12345, {{"name", "Walk"}});
+  });
+  start.set_value();
+  REQUIRE(storage.delete_route(12345));
+  // The edit can finish before deletion, or find the session already gone.
+  (void)edit.get();
+  CHECK(std::filesystem::is_empty(dir / "routes"));
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Committed metadata takes precedence over a stale backup",
+                 "[Storage][metadata]") {
+  write(meta, "name=Walk\nd=1\nn=3\n");
+  write("routes/route_12345.meta.bak", "name=Old\nd=-4\nn=1\n");
+  RouteTimeMetadata loaded{};
+  REQUIRE(storage.read_route_time_metadata(12345, loaded));
+  CHECK(loaded.correction_s == 1);
+  REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  CHECK(read(meta) == "name=Walk\nd=1799999900\nn=5\n");
+  CHECK_FALSE(std::filesystem::exists(dir / "routes/route_12345.meta.bak"));
+}
+
+TEST_CASE_METHOD(RouteMetadataFixture, "Metadata update failures preserve the original fields",
+                 "[Storage][metadata]") {
+  SECTION("unterminated source") {
+    write(meta, "name=truncated");
+    CHECK_FALSE(storage.write_route_time_metadata(12345, mapping));
+    CHECK(read(meta) == "name=truncated");
+  }
+  SECTION("unreadable source") {
+    REQUIRE(std::filesystem::create_directory(dir / meta));
+    CHECK_FALSE(storage.write_route_time_metadata(12345, mapping));
+    CHECK(std::filesystem::is_directory(dir / meta));
+  }
+  SECTION("invalid field or ambiguous edits") {
+    write(meta, "name=original\n");
+    CHECK_FALSE(storage.update_route_metadata(12345, {{"", "x"}}));
+    CHECK_FALSE(storage.update_route_metadata(12345, {{"name", "walk\nd=1"}}));
+    CHECK_FALSE(storage.update_route_metadata(12345, {{"bad=key", "x"}}));
+    CHECK_FALSE(storage.update_route_metadata(12345, {{"name", "a"}, {"name", "b"}}));
+    CHECK(read(meta) == "name=original\n");
+  }
+}
+
 TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata round trips without changing route records",
                  "[Storage][metadata]") {
   REQUIRE(storage.resume_route(12345));
@@ -2102,22 +2216,18 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Metadata replacement failures never publ
   SECTION("flush") { seam.metadata_failure = MetadataFailure::Flush; }
   SECTION("sync") { seam.metadata_failure = MetadataFailure::Sync; }
   SECTION("close") { seam.metadata_failure = MetadataFailure::Close; }
-  SECTION("remove") { seam.metadata_failure = MetadataFailure::Remove; }
-  SECTION("rename after removal") { seam.metadata_failure = MetadataFailure::Rename; }
+  SECTION("backup") { seam.metadata_failure = MetadataFailure::Backup; }
+  SECTION("rename after backup") { seam.metadata_failure = MetadataFailure::Rename; }
   SECTION("cannot open temporary") { REQUIRE(std::filesystem::create_directory(dir / temporary)); }
 
   CHECK_FALSE(storage.write_route_time_metadata(12345, mapping));
   RouteTimeMetadata loaded{};
-  if (seam.metadata_failure == MetadataFailure::Rename) {
-    CHECK_FALSE(std::filesystem::exists(dir / meta));
-    CHECK_FALSE(storage.read_route_time_metadata(12345, loaded));
-    CHECK(read(temporary) == "d=1799999900\nn=5\n");
-  } else {
-    CHECK(read(meta) == "d=-4\nn=1\n");
-    REQUIRE(storage.read_route_time_metadata(12345, loaded));
-    CHECK(loaded.correction_s == -4);
-    CHECK(loaded.prefix_count == 1);
-  }
+  // A fresh service must recover the last committed mapping after a failed publish.
+  StorageService reloaded(cache, nand);
+  REQUIRE(reloaded.read_route_time_metadata(12345, loaded));
+  CHECK(loaded.correction_s == -4);
+  CHECK(loaded.prefix_count == 1);
+  CHECK(read(meta) == "d=-4\nn=1\n");
   CHECK(read(route) == records);
 
   seam.metadata_failure = MetadataFailure::None;
@@ -2133,6 +2243,7 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata follows deletion clearing
                  "[Storage][metadata]") {
   REQUIRE(storage.write_route_time_metadata(12345, mapping));
   write(temporary, "d=100\nn=");
+  write("routes/route_12345.meta.bak", "name=old\n");
   SECTION("delete empty route") { REQUIRE(storage.delete_route(12345)); }
   SECTION("delete populated route") {
     REQUIRE(storage.resume_route(12345));
@@ -2154,6 +2265,7 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Route metadata follows deletion clearing
   }
   CHECK_FALSE(std::filesystem::exists(dir / meta));
   CHECK_FALSE(std::filesystem::exists(dir / temporary));
+  CHECK_FALSE(std::filesystem::exists(dir / "routes/route_12345.meta.bak"));
 }
 
 TEST_CASE_METHOD(RouteMetadataFixture, "Companions do not appear in route listings",

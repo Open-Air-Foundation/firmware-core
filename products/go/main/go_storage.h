@@ -27,6 +27,7 @@
 
 #include "measures_types.h"
 #include "nand_storage.h"
+#include "rtos.h"
 #include "services/payload_cache.h"
 #include "gps/gps_types.h"
 #include "tracking/go_tracking_type.h"
@@ -34,6 +35,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <initializer_list>
+#include <mutex>
+#include <string_view>
 
 // ---------------------------------------------------------------------------
 // RoutePoint
@@ -85,7 +89,7 @@ enum class CacheField : uint8_t {
 // ---------------------------------------------------------------------------
 
 #ifdef TEST_HOST
-enum class MetadataFailure { None, Write, Flush, Sync, Close, Remove, Rename };
+enum class MetadataFailure { None, Write, Flush, Sync, Close, Backup, Rename };
 
 /// Host-test overrides for filesystem capacity, writes, and sync failures.
 struct StorageTestSeam {
@@ -188,15 +192,19 @@ public:
   /// is not mounted.
   bool route_file_exists(uint32_t session_id) const;
 
-  /// Write a resolved d/n mapping for an existing route.
-  /// Flushes, syncs, and closes a temporary
-  /// file before removing the old companion and renaming (FATFS cannot replace).
-  /// Failure can leave the old companion or no companion; readers ignore .tmp.
-  /// Does not alter route records or the active writer. Caller serializes access.
+  /// Ensure the session has a metadata file. Safe to retry with populated metadata.
+  bool ensure_route_metadata(uint32_t session_id);
+
+  struct MetadataField {
+    std::string_view key;
+    std::string_view value;
+  };
+  /// Apply distinct key/value edits to an existing route. Keys are 1–32 bytes.
+  /// Preserve other lines verbatim. A missing legacy companion starts empty.
+  bool update_route_metadata(uint32_t session_id, std::initializer_list<MetadataField> fields);
   bool write_route_time_metadata(uint32_t session_id, const RouteTimeMetadata &metadata);
 
-  /// Read only the final companion. Returns false for missing/unreadable or
-  /// invalid metadata, leaving out unchanged. Both d and n are required.
+  /// A missing or invalid d/n pair leaves out unchanged.
   bool read_route_time_metadata(uint32_t session_id, RouteTimeMetadata &out) const;
 
   /// Append one data point to the current route file.
@@ -359,6 +367,14 @@ public:
 private:
   PayloadCache &_cache;
   NandStorage &_nand;
+#ifdef TEST_HOST
+  // The host RtosMutex is a no-op. Use a native mutex for concurrent storage calls.
+  using MetadataMutex = std::mutex;
+#else
+  using MetadataMutex = RtosMutex;
+#endif
+  mutable MetadataMutex _metadata_mutex;
+  std::unique_lock<MetadataMutex> lock_route_metadata() const;
 
   // One active writer. A nonzero session ID identifies a route; zero identifies a log.
   FILE *_write_file = nullptr;
@@ -395,7 +411,7 @@ private:
 
   /// Format `<mount_path>/routes/route_NNNNN.bin` into @p out.
   void format_route_path(uint32_t session_id, char *out, size_t out_len) const;
-  void format_route_metadata_path(uint32_t session_id, bool temporary, char *out,
+  void format_route_metadata_path(uint32_t session_id, const char *suffix, char *out,
                                   size_t out_len) const;
   bool remove_route_metadata(uint32_t session_id) const;
 };

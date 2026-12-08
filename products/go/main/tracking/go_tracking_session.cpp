@@ -51,6 +51,7 @@ bool TrackingSession::start(uint16_t duration_minutes) {
   _id = id;
   _state = TrackingState::Recording;
   (void)set_duration(duration_minutes);
+  persist_pending_metadata();
   if (!tracking_timing_start(_timing, tracking_seconds_from_ms(_start_ms))) {
     _timing = {};
   }
@@ -79,7 +80,7 @@ bool TrackingSession::resume() {
     return false;
   }
   if (_correction_state == CorrectionState::AwaitingSync) {
-    _metadata.prefix_count = _storage.current_route_point_count();
+    _time_metadata.prefix_count = _storage.current_route_point_count();
   }
   AG_LOGI(TAG, "resume_tracking: session %" PRIu32, _id);
   if (!tracking_timing_resume(_timing, now_s())) {
@@ -105,7 +106,8 @@ void TrackingSession::reset() {
   _stop_ms = 0;
   _start_ms = 0;
   _origin_s = 0;
-  _metadata = {};
+  _metadata_ready = false;
+  _time_metadata = {};
   _correction_state = CorrectionState::AwaitingSync;
 }
 
@@ -153,16 +155,23 @@ void TrackingSession::apply_clock_sync(const ClockSyncSample &sample) {
 
   // A delayed notification resolves every point written on the original timeline.
   _origin_s += correction_s;
-  _metadata.correction_s = correction_s;
+  _time_metadata.correction_s = correction_s;
   _correction_state = CorrectionState::PendingWrite;
   persist_pending_metadata();
 }
 
 void TrackingSession::persist_pending_metadata() {
+  if (!_metadata_ready) {
+    _metadata_ready = _storage.ensure_route_metadata(_id);
+    if (!_metadata_ready) {
+      AG_LOGW(TAG, "Could not initialize metadata for session %" PRIu32, _id);
+      return;
+    }
+  }
   if (_correction_state != CorrectionState::PendingWrite) {
     return;
   }
-  if (_storage.write_route_time_metadata(_id, _metadata)) {
+  if (_storage.write_route_time_metadata(_id, _time_metadata)) {
     _correction_state = CorrectionState::Saved;
   } else {
     AG_LOGW(TAG, "Could not save route timing for session %" PRIu32, _id);
@@ -189,7 +198,7 @@ void TrackingSession::record(const MeasuresAGo &sensors, const GpsData &gps,
   // A complete write advances the count even when the subsequent sync fails.
   const uint32_t count_after = _storage.current_route_point_count();
   if (_correction_state == CorrectionState::AwaitingSync) {
-    _metadata.prefix_count = count_after;
+    _time_metadata.prefix_count = count_after;
   }
   persist_pending_metadata();
   if (count_after > count_before && !tracking_timing_record_accepted(_timing, _state, record_s)) {
