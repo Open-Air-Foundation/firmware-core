@@ -21,7 +21,11 @@ public:
   // The middle pad held at least this long is a Hold.
   static constexpr uint64_t HOLD_MS = 1000;
 
-  DisplayValues build_values(const Measures &readings) const;
+  // A snapshot of the selected screen. redraw None: a sensor update, shown at
+  // the display's refresh interval. Otherwise the reply to an input, shown at
+  // once with the matching refresh.
+  DisplayValues build_values(const Measures &readings,
+                             ui_model::Redraw redraw = ui_model::Redraw::None) const;
 
   // Turns a pad transition into a UI input and applies it to the UI state.
   // Left and right act when pressed. The middle pad acts when released:

@@ -18,21 +18,29 @@ it has a valid value, and returns to `--` if a later reading is invalid.
 3. The worker clears its framebuffer and calls `draw_diagnostic_screen()`.
    This function borrows the u8g2 renderer and draws the labels, units and
    values. The service configures the 250 × 122 landscape orientation and
-   passes the complete frame to the SSD1680 for a full refresh.
+   passes the complete frame to the SSD1680 with the snapshot's refresh.
    [Diagnostic layout](../main/display/screens/ooa_diagnostic_screen.cpp) ·
    [Panel interface and driver](../../../components/airgradient-display/README.md)
 
 The first snapshot is eligible for immediate refresh. After a refresh
 finishes, the worker waits at least 10 s before issuing another. Sensor
-updates during that interval share the next frame. A failed refresh is
-logged and retried after the same interval using the latest snapshot.
+updates during that interval share the next frame. A reply to a touch is
+marked immediate and skips the wait. A failed refresh is logged and retried
+after the same interval using the latest snapshot.
+
+Each snapshot names a refresh: partial (differential, no flash), fast (one
+flash) or full (clears afterimages). Sensor updates ask for full; touch
+replies ask for what the UI model returns. Snapshots merged before the
+worker draws keep the strongest refresh. The worker uses a full refresh for
+the first image, after a failed refresh, and after 20 fast or partial
+refreshes in a row. A partial refresh sends the whole frame as its region.
 
 ## Touch Input
 
 The UI manager turns pad transitions into UI inputs: **Left** and **Right**
 act when pressed, **Select** when released, as a select after a short touch
 or a hold after 1 s or longer. The UI model applies the input to the UI
-state and reports whether the screen needs a redraw.
+state and reports which refresh the screen needs, if any.
 [UI manager](../main/ui/ooa_ui_manager.cpp) · [UI model](../main/ui/ooa_ui_model.h)
 
 ## Frontlight
@@ -47,7 +55,7 @@ returns `false`. A frontlight initialization failure still allows the panel
 to start. [LEDC frontlight](../main/display/ooa_ledc_frontlight.cpp)
 
 [Display service tests](../tests/ooa_display_service.tests.cpp) cover layout,
-refresh batching, failure recovery, and independent brightness control.
+refresh batching, refresh modes, failure recovery, and independent brightness control.
 [UI manager tests](../tests/ooa_ui_manager.tests.cpp) check that each
 diagnostic snapshot preserves its own copy of the readings and that pad
 transitions become the expected inputs.

@@ -24,6 +24,8 @@ public:
   bool set_frontlight_brightness(uint8_t percent);
   bool start();
   // Called by the orchestrator. The worker owns all rendering and panel transfers.
+  // Snapshots that arrive before the worker draws merge: the latest values, the
+  // strongest refresh and any immediate request.
   void update(const DisplayValues &values);
   void stop();
   ~DisplayService() { stop(); }
@@ -41,7 +43,7 @@ private:
   static uint8_t setup_geometry(u8x8_t *display, uint8_t message, uint8_t, void *);
   static void task_entry(void *arg);
   uint32_t refresh_if_due();
-  bool show_frame(const DisplayValues &values);
+  bool show_frame(const DisplayValues &values, Refresh refresh);
 
   EpaperPanel *_panel = nullptr;
   Frontlight *_frontlight = nullptr;
@@ -50,7 +52,13 @@ private:
   RtosMutex _values_mutex;
   DisplayValues _latest{};
   bool _dirty = false;
+  Refresh _pending_refresh = Refresh::Partial;
+  bool _pending_immediate = false;
   uint64_t _next_refresh_ms = 0;
+  // Worker-only: whether an image is on the glass, and fast or partial
+  // refreshes since the last full one.
+  bool _has_image = false;
+  unsigned _quick_refreshes = 0;
   RtosTaskHandle _task = nullptr;
   RtosBinarySemaphore _finished;
 };

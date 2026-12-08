@@ -53,8 +53,8 @@ void Orchestrator::record_sensor_reading(const SensorData &reading) {
   }
 }
 
-void Orchestrator::update_display() {
-  _svc.display_service.update(_ui_manager.build_values(_readings));
+void Orchestrator::update_display(ui_model::Redraw redraw) {
+  _svc.display_service.update(_ui_manager.build_values(_readings, redraw));
 }
 
 bool Orchestrator::start() {
@@ -94,9 +94,10 @@ bool Orchestrator::process_next_event() {
     case EventType::TouchChanged:
       AG_LOGI(TAG, "Touch %s %s", touch_pad_name(event.touch.pad),
               event.touch.pressed ? "pressed" : "released");
-      if (_ui_manager.handle_touch(event.touch, RTOS::get_time_ms()).redraw !=
-          ui_model::Redraw::None) {
-        update_display();
+      if (const ui_model::Redraw redraw =
+              _ui_manager.handle_touch(event.touch, RTOS::get_time_ms()).redraw;
+          redraw != ui_model::Redraw::None) {
+        update_display(redraw);
       }
       break;
     }

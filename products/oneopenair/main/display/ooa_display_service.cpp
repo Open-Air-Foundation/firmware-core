@@ -22,6 +22,8 @@ constexpr char TAG[] = "DisplayService";
 constexpr uint32_t TASK_STACK_BYTES = 4096;
 constexpr uint32_t TASK_PRIORITY = 3;
 constexpr uint32_t REFRESH_INTERVAL_MS = 10000;
+// Fast or partial refreshes in a row before a full one clears afterimages.
+constexpr unsigned MAX_QUICK_REFRESHES = 20;
 constexpr uint32_t MIN_WAIT_MS = 10; // One tick at the product's 100 Hz scheduler rate.
 enum class Signal : uint32_t { Update, Stop };
 
@@ -80,6 +82,8 @@ bool DisplayService::start() {
     return false;
   }
   _dirty = false;
+  _pending_refresh = Refresh::Partial;
+  _pending_immediate = false;
   _next_refresh_ms = 0;
   if (!RTOS::task_create(task_entry, "display_service", TASK_STACK_BYTES, this, TASK_PRIORITY,
                          &_task)) {
@@ -104,7 +108,9 @@ void DisplayService::update(const DisplayValues &values) {
   }
   _values_mutex.lock();
   _latest = values;
-  const bool wake_worker = !_dirty;
+  const bool wake_worker = !_dirty || (values.immediate && !_pending_immediate);
+  _pending_refresh = _dirty ? std::max(_pending_refresh, values.refresh) : values.refresh;
+  _pending_immediate = (_dirty && _pending_immediate) || values.immediate;
   _dirty = true;
   _values_mutex.unlock();
   if (wake_worker) {
@@ -132,27 +138,36 @@ uint32_t DisplayService::refresh_if_due() {
     return UINT32_MAX;
   }
   const uint64_t now = RTOS::get_time_ms();
-  if (now < _next_refresh_ms) {
+  if (!_pending_immediate && now < _next_refresh_ms) {
     _values_mutex.unlock();
     return std::max(MIN_WAIT_MS, static_cast<uint32_t>(_next_refresh_ms - now));
   }
   // Copy before rendering so an update during a transfer belongs to the next frame.
   const DisplayValues values = _latest;
+  Refresh refresh = _pending_refresh;
   _dirty = false;
+  _pending_immediate = false;
   _values_mutex.unlock();
-  const bool ok = show_frame(values);
+  if (!_has_image || _quick_refreshes >= MAX_QUICK_REFRESHES) {
+    refresh = Refresh::Full;
+  }
+  const bool ok = show_frame(values, refresh);
   _next_refresh_ms = RTOS::get_time_ms() + REFRESH_INTERVAL_MS;
   if (!ok) {
     AG_LOGW(TAG, "Display refresh failed");
+    // The glass may hold a mix of two images: the retry is a full refresh.
+    _has_image = false;
     _values_mutex.lock();
     _dirty = true;
     _values_mutex.unlock();
     return REFRESH_INTERVAL_MS;
   }
+  _has_image = true;
+  _quick_refreshes = refresh == Refresh::Full ? 0 : _quick_refreshes + 1;
   return UINT32_MAX;
 }
 
-bool DisplayService::show_frame(const DisplayValues &values) {
+bool DisplayService::show_frame(const DisplayValues &values, Refresh refresh) {
   std::memset(_frame, 0xff, sizeof(_frame));
   switch (values.screen) {
   case Screen::Diagnostic:
@@ -160,5 +175,16 @@ bool DisplayService::show_frame(const DisplayValues &values) {
     break;
   }
   // Only the 250 visible rows of the tile-aligned framebuffer go to the panel.
-  return _panel->refresh_full(_frame, PANEL_HEIGHT * TILE_COLUMNS);
+  constexpr size_t frame_bytes = PANEL_HEIGHT * TILE_COLUMNS;
+  switch (refresh) {
+  case Refresh::Partial:
+    return _panel->refresh_partial(
+        {0, 0, static_cast<uint16_t>(TILE_COLUMNS * 8), static_cast<uint16_t>(PANEL_HEIGHT)},
+        _frame, frame_bytes);
+  case Refresh::Fast:
+    return _panel->refresh_fast(_frame, frame_bytes);
+  case Refresh::Full:
+    break;
+  }
+  return _panel->refresh_full(_frame, frame_bytes);
 }

@@ -9,7 +9,17 @@
 
 #include "ooa_ui_manager.h"
 
-DisplayValues UIManager::build_values(const Measures &readings) const {
+DisplayValues UIManager::build_values(const Measures &readings, ui_model::Redraw redraw) const {
+  switch (redraw) {
+  case ui_model::Redraw::None:
+    break;
+  case ui_model::Redraw::Partial:
+    return {_screen, readings, Refresh::Partial, true};
+  case ui_model::Redraw::Fast:
+    return {_screen, readings, Refresh::Fast, true};
+  case ui_model::Redraw::Full:
+    return {_screen, readings, Refresh::Full, true};
+  }
   return {_screen, readings};
 }
 
