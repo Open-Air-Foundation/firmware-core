@@ -1,32 +1,62 @@
 # Sensor Producer
 
-`SensorProducer` samples each initialized sensor on its own schedule. It
-borrows the board’s sensor interfaces and publishes one `SensorDataReady`
-event per read attempt. The sensor tag identifies the active payload.
-[Board and sensor selection](board.md#one-gen-10) · [Producer](../main/sensor/ooa_sensor_producer.cpp) · [Reading types](../main/ooa_types.h)
+`SensorProducer` publishes the rolling averages for one sensor in each
+`SensorDataReady` event. It borrows the board’s initialized sensor interfaces
+and owns the averaging windows and the optional SGP41 gas sampler.
+[Board and sensor selection](board.md#one-gen-10) · [Producer](../main/sensor/ooa_sensor_producer.cpp) · [Event payload](../main/ooa_types.h)
 
-## Sampling
+## Sampling and Publication
 
-| Sensor | Sampling Interval | Diagnostic Fields |
-|---|---|---|
-| Senseair S8/S88 | 4 s | CO₂ in ppm |
-| SPS30 or PMS5003 | 2 s | PM1, PM2.5 and PM10 in µg/m³ |
-| SGP41 | 1 s after 10 s of conditioning | Raw VOC and NOx signals |
-| SHT40 | 6 s | Temperature in °C and relative humidity in percent |
-| SPL07-003 | 6 s | Pressure in hPa |
+| Sensor | Sampling and Publication Interval | Valid Samples per Field | Published Measurements |
+|---|---|---|---|
+| SGP41 | 1 s after conditioning | 12 | VOC and NOx raw signals and indices |
+| SPS30 or PMS5003 | 2 s | 6 | PM mass concentrations and particle counts supported by the driver |
+| Senseair S8/S88 | 4 s | 3 | CO₂ in ppm |
+| SHT40 | 6 s | 2 | Temperature in °C and relative humidity in percent |
+| SPL07-003 | 6 s | 2 | Pressure in hPa and altitude in metres |
 
-The task sleeps until the next sensor deadline. Missing sensors have no
-active timers. SGP41 conditioning allows other sensors to continue sampling.
-If conditioning fails to start, the gas timer stays inactive. When both SHT40
-fields are valid, the producer supplies temperature and humidity to the gas
-driver for compensation. [Periodic timer](../../../components/airgradient-common/include/periodic_timer.h)
+Each sensor publishes on its own interval. A missed deadline produces at
+most one event when the producer next runs. Missing sensors have no active
+timer. [Sampling schedule](../main/sensor/ooa_sensor_producer.h) · [Periodic timer](../../../components/airgradient-common/include/periodic_timer.h)
 
-## Failed Reads and Queue Pressure
+## Rolling Averages and Missing Readings
 
-A failed read publishes the default invalid values for that sensor. The
-producer tries again at the next scheduled interval. Consumers validate
-each field independently, so an unavailable PM field can appear alongside
-a valid one. If the event queue is full, the producer logs and drops the
-new sample. The orchestrator keeps the last delivered reading until another
-sample arrives. [Measurement validity](../../../components/airgradient-common/README.md#measurement-validity) ·
-[Sensor producer tests](../tests/ooa_sensor_producer.tests.cpp)
+Each field keeps its most recent valid samples, up to the count in the table.
+At publication, the producer averages only samples **younger than 60 seconds**
+from acquisition. Each field uses its own count and can publish from its
+first valid sample. A failed read adds nothing. An out-of-range or nonfinite
+field leaves its own window intact, and valid fields from the same read still
+contribute. Integer averages truncate the fractional part.
+[Measurement window](../main/sensor/ooa_measurement_window.h) · [Field validity](../../../components/airgradient-common/README.md#measurement-validity)
+
+For example, if the only valid PM2.5 readings are 10 and 30 µg/m³ taken
+40 seconds apart, the producer publishes 20 µg/m³. On the first scheduled
+poll where the older reading is at least 60 seconds old, it publishes
+30 µg/m³ if there have been no further valid readings. Once both expire,
+the next poll publishes the field’s unavailable value. Expiry is evaluated
+on the regular publication interval. [Producer tests](../tests/ooa_sensor_producer.tests.cpp)
+
+## Gas Startup and Acquisition
+
+When an SGP41 is present, a dedicated task starts conditioning, waits 10 s,
+then reads the sensor at 1 Hz. It uses the latest SHT40 reading with both
+temperature and humidity valid for compensation. Each valid raw gas signal
+advances its own index algorithm. Raw values can reach consumers during
+the initial roughly 45 s algorithm blackout. Each index stays unavailable
+until its algorithm produces a nonzero value. Missed or invalid samples
+can delay one index independently of the other.
+[Gas sampler](../main/sensor/ooa_gas_sampler.cpp) · [Shared gas-index processor](../../../components/airgradient-sensors/README.md#gas-index-algorithm)
+
+The sampler queues each timestamped read attempt. On its 1 s publication
+interval, the producer drains the queue and emits one gas event with the
+averages. Gas publication begins when the first attempt arrives. Subsequent
+polls continue to evaluate sample age even if the gas task falls silent.
+If the sampler fails to start or conditioning fails, the other sensors
+continue on their own schedules. [Producer](../main/sensor/ooa_sensor_producer.cpp)
+
+## Queue Pressure
+
+The gas queue holds six unread attempts. If it fills, the sampler logs and
+drops the incoming attempt. If the application event queue fills, the producer
+logs and drops that publication. The averaging windows retain the accepted
+samples for the next scheduled publication. [Gas sampler](../main/sensor/ooa_gas_sampler.cpp) · [Producer tests](../tests/ooa_sensor_producer.tests.cpp)

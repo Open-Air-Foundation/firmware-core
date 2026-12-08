@@ -15,13 +15,14 @@ available services can continue. [Application entry point](../main/main.cpp)
 
 ## Event Handling
 
-- **`SensorDataReady`.** The sensor tag selects which fields in the latest
-  readings to replace and log. For example, a CO₂ event updates CO₂ while
-  preserving the last PM reading. An invalid CO₂ reading also replaces the
-  previous value. The orchestrator asks the UI manager to build a snapshot
+- **`SensorDataReady`.** The orchestrator stores the producer’s averaged
+  fields for the tagged sensor. A CO₂ event replaces the previous CO₂
+  value, including when the producer publishes it as unavailable. A gas
+  event logs both averaged raw signals and both averaged indices.
+  The orchestrator asks the UI manager to build a snapshot
   from those readings and submits it to the display service. During bring-up,
   each sensor event also requests the green `WifiConnected` LED indication.
-  [Display and UI](display.md) · [RGB bar](led.md)
+  [Sensor producer](sensor_producer.md) · [Display and UI](display.md) · [RGB bar](led.md)
 - **`TouchChanged`.** The orchestrator logs the named pad and whether it was
   pressed or released. The touch service has already translated the physical
   channel into a pad before the event reaches the queue. [Touch service](touch.md)

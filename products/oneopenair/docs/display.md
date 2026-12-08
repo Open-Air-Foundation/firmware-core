@@ -1,8 +1,9 @@
 # Display and UI
 
-The Gen 10 diagnostic screen shows the latest CO₂, PM, raw VOC and NOx,
-temperature, humidity, and pressure readings. Each field shows `--` until
-it has a valid value, and returns to `--` if a later reading is invalid.
+The Gen 10 diagnostic screen shows the latest published averages for CO₂,
+PM1, PM2.5, PM10, raw VOC and NOx, temperature, humidity, and pressure.
+Each field shows `--` until its first valid average and returns to `--`
+when the producer reports it as unavailable. [Sensor producer](sensor_producer.md)
 
 ## From Readings to Pixels
 
