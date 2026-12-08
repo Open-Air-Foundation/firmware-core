@@ -37,5 +37,5 @@ touch, the display, the CO₂ UART, and the fitted sensors. [Board implementatio
   [Sensor producer](sensor_producer.md)
 - **PM selection.** The board first tries the SPS30 on I²C. If it succeeds,
   the board returns that driver immediately. Otherwise it tries the PMS5003
-  on UART0 when USB Serial/JTAG is the primary console. If neither driver
-  initializes, the other sensors continue. [Console configuration](../README.md#build-and-test)
+  on UART0 when USB Serial/JTAG is the primary console (the product default).
+  If neither driver initializes, the other sensors continue. [Product defaults](../sdkconfig.defaults)
