@@ -49,12 +49,12 @@ TEST_CASE("The UI manager turns pad transitions into UI inputs", "[oneopenair][u
   r = ui.handle_touch({TouchPad::Select, true}, 100);
   CHECK(r.redraw == ui_model::Redraw::None);
   CHECK(ui.state().screen == Screen::Home);
-  ui.handle_touch({TouchPad::Select, false}, 100 + UIManager::kHoldMs - 1);
+  ui.handle_touch({TouchPad::Select, false}, 100 + UIManager::HOLD_MS - 1);
   CHECK(ui.state().screen == Screen::Settings);
 
   // A hold goes back to Home.
   ui.handle_touch({TouchPad::Select, true}, 5000);
-  ui.handle_touch({TouchPad::Select, false}, 5000 + UIManager::kHoldMs);
+  ui.handle_touch({TouchPad::Select, false}, 5000 + UIManager::HOLD_MS);
   CHECK(ui.state().screen == Screen::Home);
 
   // A release without a press is ignored.

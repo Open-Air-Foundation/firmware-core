@@ -38,7 +38,7 @@ State in_settings(Item item) {
 
 TEST_CASE("Home: left and right step through the views and wrap around", "[oneopenair][ui_model]") {
   State s;
-  s.settings.led_mode = kLedModeGoIaqs;
+  s.settings.led_mode = LED_MODE_GO_IAQS;
   REQUIRE(handle(s, Input::Right).redraw == Redraw::Fast);
   REQUIRE(s.view == View::Score);
   handle(s, Input::Right);
@@ -69,15 +69,15 @@ TEST_CASE("Home: Score is only there while the LED bar shows GO IAQS", "[oneopen
   handle(s, Input::Left);
   REQUIRE(s.view == View::Summary);
   REQUIRE_FALSE(view_shown(View::Score, s.settings));
-  s.settings.led_mode = kLedModeGoIaqs;
+  s.settings.led_mode = LED_MODE_GO_IAQS;
   REQUIRE(view_shown(View::Score, s.settings));
 
   // Switching the LED bar away from GO IAQS while Score is current goes back to Summary.
   s = in_settings(Item::LedBar);
   s.view = View::Score;
-  s.settings.led_mode = kLedModeGoIaqs;
+  s.settings.led_mode = LED_MODE_GO_IAQS;
   handle(s, Input::Middle);
-  REQUIRE(s.settings.led_mode == kLedModeOff);
+  REQUIRE(s.settings.led_mode == LED_MODE_OFF);
   REQUIRE(s.view == View::Summary);
 }
 
@@ -99,15 +99,15 @@ TEST_CASE("Home: middle opens Settings at Exit; Exit returns to the same view",
 TEST_CASE("Settings carousel wraps around in both directions", "[oneopenair][ui_model]") {
   State s = in_settings(Item::Exit);
   REQUIRE(handle(s, Input::Left).redraw == Redraw::Partial);
-  REQUIRE(s.item == kMainCount - 1);
+  REQUIRE(s.item == MAIN_COUNT - 1);
   REQUIRE(handle(s, Input::Right).redraw == Redraw::Partial);
   REQUIRE(s.item == 0);
-  for (int i = 0; i < kMainCount; ++i) {
+  for (int i = 0; i < MAIN_COUNT; ++i) {
     handle(s, Input::Right);
   }
   REQUIRE(s.item == 0);
-  REQUIRE(wrap(0, -1, kMainCount) == kMainCount - 1);
-  REQUIRE(wrap(kMainCount - 1, 1, kMainCount) == 0);
+  REQUIRE(wrap(0, -1, MAIN_COUNT) == MAIN_COUNT - 1);
+  REQUIRE(wrap(MAIN_COUNT - 1, 1, MAIN_COUNT) == 0);
 }
 
 TEST_CASE("Display, Network and Maintenance open their own carousels; Back returns",
@@ -117,7 +117,7 @@ TEST_CASE("Display, Network and Maintenance open their own carousels; Back retur
   handle(l, Input::Middle);
   REQUIRE(l.group == Group::Display);
   REQUIRE(std::strcmp(group_title(l), "Display") == 0);
-  REQUIRE(item_count(l) == kDisplayCount);
+  REQUIRE(item_count(l) == DISPLAY_COUNT);
   REQUIRE(item_at(l, 1) == Item::Theme);
   REQUIRE(std::strlen(item_value(Item::Display, l.settings)) == 0); // name only
   handle(l, Input::Middle);                                         // Back
@@ -134,7 +134,7 @@ TEST_CASE("Display, Network and Maintenance open their own carousels; Back retur
   REQUIRE(std::strcmp(item_name(Item::Back), "Settings") == 0); // drawn after a left chevron
   REQUIRE(std::strlen(item_value(Item::Back, s.settings)) == 0);
   handle(s, Input::Left);
-  REQUIRE(s.item == kNetworkCount - 1);
+  REQUIRE(s.item == NETWORK_COUNT - 1);
   REQUIRE(item_at(s, s.item) == Item::Cloud);
   handle(s, Input::Right);
   handle(s, Input::Middle); // Back
@@ -193,7 +193,7 @@ TEST_CASE("Middle cycles the centre value and reports a change", "[oneopenair][u
   s = in_settings(Item::Refresh);
   const uint8_t before = s.settings.refresh_idx;
   handle(s, Input::Middle);
-  REQUIRE(s.settings.refresh_idx == (before + 1) % kRefreshCount);
+  REQUIRE(s.settings.refresh_idx == (before + 1) % REFRESH_COUNT);
 }
 
 TEST_CASE("Changing the theme asks for a full refresh", "[oneopenair][ui_model]") {
@@ -478,7 +478,7 @@ TEST_CASE("CO2 ABC cycles 1, 8, 30, 90, 180 days and Off; 8 days by default",
     REQUIRE(r.settings_changed);
     REQUIRE(std::strcmp(item_value(Item::Co2Abc, s.settings), expected) == 0);
   }
-  REQUIRE(kAbcDays[kAbcCount - 1] == 0);
+  REQUIRE(ABC_DAYS[ABC_COUNT - 1] == 0);
 }
 
 TEST_CASE("PM unit switches between ug/m3 and US AQI", "[oneopenair][ui_model]") {

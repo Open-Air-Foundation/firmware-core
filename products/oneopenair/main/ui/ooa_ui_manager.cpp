@@ -29,7 +29,7 @@ ui_model::Result UIManager::handle_touch(const TouchEvent &touch, uint64_t now_m
       return {};
     }
     _select_down = false;
-    return ui_model::handle(_state, now_ms - _select_down_ms >= kHoldMs ? ui_model::Input::Hold
+    return ui_model::handle(_state, now_ms - _select_down_ms >= HOLD_MS ? ui_model::Input::Hold
                                                                         : ui_model::Input::Middle);
   }
   return {};

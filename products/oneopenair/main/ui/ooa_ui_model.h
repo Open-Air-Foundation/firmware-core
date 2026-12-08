@@ -18,10 +18,10 @@
 namespace ui_model {
 
 enum class Screen : uint8_t { Home, Settings, SetupChoice, WifiSetup, Confirm, Status, TouchTest };
-// Hold: the middle pad kept touched for UIManager::kHoldMs.
+// Hold: the middle pad kept touched for UIManager::HOLD_MS.
 enum class Input : uint8_t { Left, Middle, Right, Hold };
 
-// Settings items. The carousel shows kMainItems, or the items of the group
+// Settings items. The carousel shows MAIN_ITEMS, or the items of the group
 // opened from it (Display, Network, Maintenance).
 enum class Item : uint8_t {
   Exit,
@@ -50,21 +50,21 @@ enum class Item : uint8_t {
   PmUnit,         // PM2.5 in ug/m3 or US AQI
   Count
 };
-inline constexpr int kItemCount = static_cast<int>(Item::Count);
+inline constexpr int ITEM_COUNT = static_cast<int>(Item::Count);
 
 // Carousel order of the main Settings items and of each group.
-inline constexpr Item kMainItems[] = {Item::Exit, Item::Display, Item::Network, Item::Maintenance};
-inline constexpr Item kDisplayItems[] = {
+inline constexpr Item MAIN_ITEMS[] = {Item::Exit, Item::Display, Item::Network, Item::Maintenance};
+inline constexpr Item DISPLAY_ITEMS[] = {
     Item::Back,    Item::Theme, Item::Layout,   Item::Frontlight, Item::LedBar,  Item::LedLevel,
     Item::PadLeds, Item::Alert, Item::TempUnit, Item::PmUnit,     Item::Refresh, Item::PlotSpan};
-inline constexpr Item kNetworkItems[] = {Item::Back, Item::WifiSetup, Item::Wifi, Item::Cloud};
-inline constexpr Item kMaintenanceItems[] = {Item::Back,           Item::FirmwareUpdate,
+inline constexpr Item NETWORK_ITEMS[] = {Item::Back, Item::WifiSetup, Item::Wifi, Item::Cloud};
+inline constexpr Item MAINTENANCE_ITEMS[] = {Item::Back,           Item::FirmwareUpdate,
                                              Item::Co2Calibration, Item::Co2Abc,
                                              Item::TouchTest,      Item::FactoryReset};
-inline constexpr int kMainCount = sizeof(kMainItems) / sizeof(kMainItems[0]);
-inline constexpr int kDisplayCount = sizeof(kDisplayItems) / sizeof(kDisplayItems[0]);
-inline constexpr int kNetworkCount = sizeof(kNetworkItems) / sizeof(kNetworkItems[0]);
-inline constexpr int kMaintenanceCount = sizeof(kMaintenanceItems) / sizeof(kMaintenanceItems[0]);
+inline constexpr int MAIN_COUNT = sizeof(MAIN_ITEMS) / sizeof(MAIN_ITEMS[0]);
+inline constexpr int DISPLAY_COUNT = sizeof(DISPLAY_ITEMS) / sizeof(DISPLAY_ITEMS[0]);
+inline constexpr int NETWORK_COUNT = sizeof(NETWORK_ITEMS) / sizeof(NETWORK_ITEMS[0]);
+inline constexpr int MAINTENANCE_COUNT = sizeof(MAINTENANCE_ITEMS) / sizeof(MAINTENANCE_ITEMS[0]);
 
 // The carousel shown on the Settings screen.
 enum class Group : uint8_t { Main, Display, Network, Maintenance };
@@ -82,7 +82,7 @@ enum class View : uint8_t {
   System,
   Count
 };
-inline constexpr int kViewCount = static_cast<int>(View::Count);
+inline constexpr int VIEW_COUNT = static_cast<int>(View::Count);
 
 // How the panel should be updated after an input.
 enum class Redraw : uint8_t { None, Partial, Fast, Full };

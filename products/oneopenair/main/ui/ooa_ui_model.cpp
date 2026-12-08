@@ -12,25 +12,25 @@
 namespace ui_model {
 namespace {
 
-constexpr const char *kFrontlightNames[kFrontlightLevels] = {"Off", "Low", "Med", "High"};
-constexpr const char *kRefreshNames[kRefreshCount] = {"5 s", "15 s", "30 s", "1 min"};
-constexpr const char *kSpanNames[kSpanCount] = {"1 h", "24 h", "7 d"};
-constexpr const char *kLedModeNames[kLedModeCount] = {"Off", "CO2", "PM2.5", "GO IAQS"};
-constexpr const char *kLedLevelNames[kLedLevelCount] = {"Low", "Med", "High", "Max"};
-constexpr const char *kPadLedNames[kPadLedCount] = {"Always on", "10 s", "30 s", "60 s"};
-constexpr const char *kAbcNames[kAbcCount] = {"1 day",   "8 days",   "30 days",
+constexpr const char *FRONTLIGHT_NAMES[FRONTLIGHT_LEVELS] = {"Off", "Low", "Med", "High"};
+constexpr const char *REFRESH_NAMES[REFRESH_COUNT] = {"5 s", "15 s", "30 s", "1 min"};
+constexpr const char *SPAN_NAMES[SPAN_COUNT] = {"1 h", "24 h", "7 d"};
+constexpr const char *LED_MODE_NAMES[LED_MODE_COUNT] = {"Off", "CO2", "PM2.5", "GO IAQS"};
+constexpr const char *LED_LEVEL_NAMES[LED_LEVEL_COUNT] = {"Low", "Med", "High", "Max"};
+constexpr const char *PAD_LED_NAMES[PAD_LED_COUNT] = {"Always on", "10 s", "30 s", "60 s"};
+constexpr const char *ABC_NAMES[ABC_COUNT] = {"1 day",   "8 days",   "30 days",
                                               "90 days", "180 days", "Off"};
 
 Redraw change(Item item, Settings &s) {
   switch (item) {
   case Item::Frontlight:
-    s.frontlight = static_cast<uint8_t>((s.frontlight + 1) % kFrontlightLevels);
+    s.frontlight = static_cast<uint8_t>((s.frontlight + 1) % FRONTLIGHT_LEVELS);
     return Redraw::Partial;
   case Item::LedBar:
-    s.led_mode = static_cast<uint8_t>((s.led_mode + 1) % kLedModeCount);
+    s.led_mode = static_cast<uint8_t>((s.led_mode + 1) % LED_MODE_COUNT);
     return Redraw::Partial;
   case Item::LedLevel:
-    s.led_level = static_cast<uint8_t>((s.led_level + 1) % kLedLevelCount);
+    s.led_level = static_cast<uint8_t>((s.led_level + 1) % LED_LEVEL_COUNT);
     return Redraw::Partial;
   case Item::Alert:
     s.alert = !s.alert;
@@ -39,10 +39,10 @@ Redraw change(Item item, Settings &s) {
     s.fahrenheit = !s.fahrenheit;
     return Redraw::Partial;
   case Item::Refresh:
-    s.refresh_idx = static_cast<uint8_t>((s.refresh_idx + 1) % kRefreshCount);
+    s.refresh_idx = static_cast<uint8_t>((s.refresh_idx + 1) % REFRESH_COUNT);
     return Redraw::Partial;
   case Item::PlotSpan:
-    s.span_idx = static_cast<uint8_t>((s.span_idx + 1) % kSpanCount);
+    s.span_idx = static_cast<uint8_t>((s.span_idx + 1) % SPAN_COUNT);
     return Redraw::Partial;
   case Item::Theme:
     s.dark = !s.dark;
@@ -57,10 +57,10 @@ Redraw change(Item item, Settings &s) {
     s.cloud = !s.cloud;
     return Redraw::Partial;
   case Item::PadLeds:
-    s.pad_led_idx = static_cast<uint8_t>((s.pad_led_idx + 1) % kPadLedCount);
+    s.pad_led_idx = static_cast<uint8_t>((s.pad_led_idx + 1) % PAD_LED_COUNT);
     return Redraw::Partial;
   case Item::Co2Abc:
-    s.abc_idx = static_cast<uint8_t>((s.abc_idx + 1) % kAbcCount);
+    s.abc_idx = static_cast<uint8_t>((s.abc_idx + 1) % ABC_COUNT);
     return Redraw::Partial;
   case Item::PmUnit:
     s.us_aqi = !s.us_aqi;
@@ -75,13 +75,13 @@ Redraw change(Item item, Settings &s) {
 int item_count(const State &state) {
   switch (state.group) {
   case Group::Display:
-    return kDisplayCount;
+    return DISPLAY_COUNT;
   case Group::Network:
-    return kNetworkCount;
+    return NETWORK_COUNT;
   case Group::Maintenance:
-    return kMaintenanceCount;
+    return MAINTENANCE_COUNT;
   default:
-    return kMainCount;
+    return MAIN_COUNT;
   }
 }
 
@@ -89,13 +89,13 @@ Item item_at(const State &state, int index) {
   const int i = wrap(index, 0, item_count(state));
   switch (state.group) {
   case Group::Display:
-    return kDisplayItems[i];
+    return DISPLAY_ITEMS[i];
   case Group::Network:
-    return kNetworkItems[i];
+    return NETWORK_ITEMS[i];
   case Group::Maintenance:
-    return kMaintenanceItems[i];
+    return MAINTENANCE_ITEMS[i];
   default:
-    return kMainItems[i];
+    return MAIN_ITEMS[i];
   }
 }
 
@@ -115,11 +115,11 @@ const char *group_title(const State &state) {
 int wrap(int item, int offset, int count) { return ((item + offset) % count + count) % count; }
 
 bool view_shown(View view, const Settings &s) {
-  return view != View::Score || s.led_mode == kLedModeGoIaqs;
+  return view != View::Score || s.led_mode == LED_MODE_GO_IAQS;
 }
 
 View wrap_view(View view, int offset, const Settings &s) {
-  const int n = kViewCount;
+  const int n = VIEW_COUNT;
   const int dir = offset < 0 ? -1 : 1;
   int v = static_cast<int>(view);
   for (int left = offset < 0 ? -offset : offset; left > 0; --left) {
@@ -270,8 +270,8 @@ Result handle(State &state, Input input) {
                                                         : Item::Maintenance;
     state.group = Group::Main;
     state.item = 0;
-    for (int i = 0; i < kMainCount; ++i) {
-      if (kMainItems[i] == opener) {
+    for (int i = 0; i < MAIN_COUNT; ++i) {
+      if (MAIN_ITEMS[i] == opener) {
         state.item = i;
       }
     }
@@ -396,11 +396,11 @@ const char *item_value(Item item, const Settings &s) {
   case Item::Exit:
     return "";
   case Item::Frontlight:
-    return kFrontlightNames[s.frontlight % kFrontlightLevels];
+    return FRONTLIGHT_NAMES[s.frontlight % FRONTLIGHT_LEVELS];
   case Item::LedBar:
-    return kLedModeNames[s.led_mode % kLedModeCount];
+    return LED_MODE_NAMES[s.led_mode % LED_MODE_COUNT];
   case Item::LedLevel:
-    return kLedLevelNames[s.led_level % kLedLevelCount];
+    return LED_LEVEL_NAMES[s.led_level % LED_LEVEL_COUNT];
   case Item::Alert:
     return s.alert ? "On" : "Off";
   case Item::TempUnit:
@@ -409,9 +409,9 @@ const char *item_value(Item item, const Settings &s) {
                         : "\xc2\xb0"
                           "C";
   case Item::Refresh:
-    return kRefreshNames[s.refresh_idx % kRefreshCount];
+    return REFRESH_NAMES[s.refresh_idx % REFRESH_COUNT];
   case Item::PlotSpan:
-    return kSpanNames[s.span_idx % kSpanCount];
+    return SPAN_NAMES[s.span_idx % SPAN_COUNT];
   case Item::Theme:
     return s.dark ? "Dark" : "Light";
   case Item::Layout:
@@ -424,9 +424,9 @@ const char *item_value(Item item, const Settings &s) {
   case Item::TouchTest:
     return "Open";
   case Item::PadLeds:
-    return kPadLedNames[s.pad_led_idx % kPadLedCount];
+    return PAD_LED_NAMES[s.pad_led_idx % PAD_LED_COUNT];
   case Item::Co2Abc:
-    return kAbcNames[s.abc_idx % kAbcCount];
+    return ABC_NAMES[s.abc_idx % ABC_COUNT];
   case Item::PmUnit:
     return s.us_aqi ? "US AQI" : "\xc2\xb5g/m\xc2\xb3";
   case Item::Co2Calibration:

@@ -19,13 +19,13 @@
 class UIManager {
 public:
   // The middle pad held at least this long is a Hold.
-  static constexpr uint64_t kHoldMs = 1000;
+  static constexpr uint64_t HOLD_MS = 1000;
 
   DisplayValues build_values(const Measures &readings) const;
 
   // Turns a pad transition into a UI input and applies it to the UI state.
   // Left and right act when pressed. The middle pad acts when released:
-  // Middle after a short touch, Hold after kHoldMs or longer.
+  // Middle after a short touch, Hold after HOLD_MS or longer.
   ui_model::Result handle_touch(const TouchEvent &touch, uint64_t now_ms);
 
   const ui_model::State &state() const { return _state; }
