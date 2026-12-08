@@ -1,0 +1,20 @@
+# AirGradient OneOpenAir — Partition Table
+#
+# Target: ESP32-C5, 4 MB SPI flash, 2 OTA slots.
+#
+# Bootloader:        0x2000 – 0x8000   (32 KB, set by CONFIG_BOOTLOADER_OFFSET_IN_FLASH)
+# Partition table:   0x8000 – 0x9000   (4 KB,  set by CONFIG_PARTITION_TABLE_OFFSET)
+# Data partitions:   0x9000 – 0x20000  (NVS, otadata, phy_init and coredump)
+# OTA slot 0:        0x20000 – 0x210000 (1.9375 MB)
+# OTA slot 1:        0x210000 – 0x400000 (1.9375 MB)
+#
+# App slot offsets are 64 KB-aligned as required for OTA. The coredump
+# partition fills the space between phy_init and ota_0.
+#
+# Name,     Type, SubType,  Offset,    Size,       Flags
+nvs,        data, nvs,      0x9000,    0x6000
+otadata,    data, ota,      0xF000,    0x2000
+phy_init,   data, phy,      0x11000,   0x1000
+coredump,   data, coredump, 0x12000,   0xE000
+ota_0,      app,  ota_0,    0x20000,   0x1F0000
+ota_1,      app,  ota_1,    0x210000,  0x1F0000
