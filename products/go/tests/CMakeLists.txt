@@ -631,6 +631,7 @@ catch_discover_tests(go_app_tests)
 
 add_library(go_sensor_producer_test_support
     "${AIRGRADIENT_REPO_ROOT}/products/go/main/go_sensor_producer.cpp"
+    "${AIRGRADIENT_REPO_ROOT}/components/airgradient-sensors/services/gas_index_processor.cpp"
     "${AIRGRADIENT_REPO_ROOT}/components/airgradient-sensors/services/sensor_manager.cpp"
     "${AIRGRADIENT_REPO_ROOT}/components/airgradient-common/rtos.cpp"
     "${AIRGRADIENT_REPO_ROOT}/components/sensirion-gas-index-algorithm/sensirion_gas_index_algorithm.c"
