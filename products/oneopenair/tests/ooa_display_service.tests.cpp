@@ -134,7 +134,18 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
   DisplayService display;
   REQUIRE(display.init(panel));
   DisplayServiceTestAccess::attach_worker(display);
+  class FakeCO2 final : public CO2Sensor {
+  public:
+    bool init() override { return true; }
+    TempHumData temp_hum_data() override { return {}; }
+    bool read(CO2Data &out) override {
+      out.co2 = ppm;
+      return true;
+    }
+    int ppm = 450;
+  } co2;
   Sensors sensors{};
+  sensors.co2 = &co2;
   SensorProducer producer(events, sensors);
   PeriodicTimer watchdog([] {});
   LedService leds;
@@ -151,8 +162,14 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
     REQUIRE(RTOS::queue_send(events, &event));
     REQUIRE(orchestrator.process_next_event());
   };
-  publish({.type = SensorType::CO2, .co2 = {450}});
-  publish({.type = SensorType::CO2, .co2 = {640}});
+  producer.begin_sampling();
+  rtos.now_ms = 4000;
+  producer.sample_due();
+  REQUIRE(orchestrator.process_next_event());
+  co2.ppm = 640;
+  rtos.now_ms = 8000;
+  producer.sample_due();
+  REQUIRE(orchestrator.process_next_event());
   publish({.type = SensorType::PM, .pm = {.pm_01 = 0, .pm_10 = 42}});
   publish({.type = SensorType::Gas, .gas = {.tvoc_raw = 12345}});
   publish({.type = SensorType::TempHum, .temp_hum = {.humidity = 40}});
@@ -178,7 +195,7 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
   CHECK(panel.value_pixels(180, 93) != placeholder);  // raw VOC, no index
   CHECK(panel.value_pixels(180, 112) == placeholder); // raw NOx
   const auto pm10 = panel.value_pixels(52, 93);
-  const auto co2 = panel.value_pixels(52, 36);
+  const auto averaged_co2_pixels = panel.value_pixels(52, 36);
 
   panel.during_refresh = {};
   rtos.now_ms = 20000;
@@ -189,9 +206,9 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
   rtos.now_ms = 30000;
   CHECK(DisplayServiceTestAccess::step(display) == UINT32_MAX);
   CHECK(panel.refreshes == 3);
-  publish({.type = SensorType::CO2, .co2 = {640}});
+  publish({.type = SensorType::CO2, .co2 = {545}});
   DisplayServiceTestAccess::step(display);
-  CHECK(panel.value_pixels(52, 36) == co2); // The earlier burst displayed 640, its newest value.
+  CHECK(panel.value_pixels(52, 36) == averaged_co2_pixels); // (450 + 640) / 2.
 }
 
 TEST_CASE_METHOD(EventQueueFixture,

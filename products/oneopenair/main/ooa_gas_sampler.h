@@ -18,6 +18,7 @@ struct GasSample {
 // Application-lifetime worker. Only the gas task accesses the SGP41 and its algorithms.
 class GasSampler {
 public:
+  static constexpr uint32_t SAMPLE_INTERVAL_MS = 1000;
   explicit GasSampler(TVOCNOxSensor &sensor);
   ~GasSampler();
   bool start();

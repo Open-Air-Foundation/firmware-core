@@ -11,7 +11,6 @@
 namespace {
 constexpr char TAG[] = "GasSampler";
 constexpr uint32_t CONDITIONING_MS = 10000;
-constexpr uint32_t SAMPLE_INTERVAL_MS = 1000;
 constexpr uint32_t QUEUE_DEPTH = 6; // Buffer up to six unread gas samples.
 constexpr uint32_t TASK_STACK_BYTES = 4096;
 constexpr uint32_t TASK_PRIORITY = 6; // Above the general sensor producer.
