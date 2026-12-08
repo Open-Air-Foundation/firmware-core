@@ -94,6 +94,10 @@ bool Orchestrator::process_next_event() {
     case EventType::TouchChanged:
       AG_LOGI(TAG, "Touch %s %s", touch_pad_name(event.touch.pad),
               event.touch.pressed ? "pressed" : "released");
+      if (_ui_manager.handle_touch(event.touch, RTOS::get_time_ms()).redraw !=
+          ui_model::Redraw::None) {
+        update_display();
+      }
       break;
     }
   }

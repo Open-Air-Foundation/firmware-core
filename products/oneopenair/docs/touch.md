@@ -3,8 +3,16 @@
 `TouchService` converts CAP1133 channel changes into `TouchChanged` events.
 On Gen 10, the board maps channels 1, 2, and 3 to **Left**, **Select**, and
 **Right**, respectively. The orchestrator logs each pad name with
-`pressed` or `released`. [Board mapping](../main/board/ooa_board.cpp) ·
+`pressed` or `released` and passes the transition to the UI manager.
+[Board mapping](../main/board/ooa_board.cpp) ·
 [Event dispatch](../main/ooa_orchestrator.cpp)
+
+The UI manager turns transitions into UI inputs: **Left** and **Right** act
+when pressed, **Select** when released, as a select after a short touch or a
+hold after 1 s or longer. The UI model applies the input to the screen state,
+and the orchestrator submits a new display snapshot when the input changes
+what is shown. [UI manager](../main/ui/ooa_ui_manager.cpp) ·
+[UI model](../main/ui/ooa_ui_model.h)
 
 ## Interrupt Handling
 
