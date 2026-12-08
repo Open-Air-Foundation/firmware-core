@@ -14,8 +14,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "ooa_event_queue_fixture.h"
-#include "ooa_gas_sampler.h"
-#include "ooa_sensor_producer.h"
+#include "sensor/ooa_gas_sampler.h"
+#include "sensor/ooa_sensor_producer.h"
 #include "services/sensor_manager.h"
 
 class SensorProducerTestAccess {

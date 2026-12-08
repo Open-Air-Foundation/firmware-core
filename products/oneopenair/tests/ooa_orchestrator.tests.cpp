@@ -16,7 +16,7 @@
 #include "led/ooa_led_service.h"
 #include "ooa_orchestrator.h"
 #include "periodic_timer.h"
-#include "ooa_sensor_producer.h"
+#include "sensor/ooa_sensor_producer.h"
 #include "services/sensor_manager.h"
 #include "touch/ooa_touch_service.h"
 

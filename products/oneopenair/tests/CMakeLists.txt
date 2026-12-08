@@ -18,9 +18,9 @@ add_executable(oneopenair_orchestrator_tests
     ../main/ui/ooa_ui_manager.cpp
     ../main/display/screens/ooa_diagnostic_screen.cpp
     ../main/display/ooa_display_service.cpp
-    ../main/ooa_gas_sampler.cpp
+    ../main/sensor/ooa_gas_sampler.cpp
     ../main/ooa_orchestrator.cpp
-    ../main/ooa_sensor_producer.cpp
+    ../main/sensor/ooa_sensor_producer.cpp
     ../main/touch/ooa_touch_service.cpp
 )
 target_include_directories(oneopenair_orchestrator_tests PRIVATE ../main

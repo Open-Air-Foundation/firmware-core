@@ -3,7 +3,7 @@
 `SensorProducer` samples each initialized sensor on its own schedule. It
 borrows the board’s sensor interfaces and publishes one `SensorDataReady`
 event per read attempt. The sensor tag identifies the active payload.
-[Board and sensor selection](board.md#one-gen-10) · [Producer](../main/ooa_sensor_producer.cpp) · [Reading types](../main/ooa_types.h)
+[Board and sensor selection](board.md#one-gen-10) · [Producer](../main/sensor/ooa_sensor_producer.cpp) · [Reading types](../main/ooa_types.h)
 
 ## Sampling
 

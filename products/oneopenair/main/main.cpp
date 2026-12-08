@@ -13,7 +13,7 @@
 #include "board/ooa_board.h"
 #include "ooa_events.h"
 #include "ooa_orchestrator.h"
-#include "ooa_sensor_producer.h"
+#include "sensor/ooa_sensor_producer.h"
 
 namespace {
 

@@ -16,7 +16,7 @@
 #include "ooa_events.h"
 #include "led/ooa_led_service.h"
 #include "periodic_timer.h"
-#include "ooa_sensor_producer.h"
+#include "sensor/ooa_sensor_producer.h"
 #include "touch/ooa_touch_service.h"
 
 namespace {
