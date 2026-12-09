@@ -12,7 +12,7 @@ and the orchestrator coordinates how services respond.
 |---|---|---|
 | [Application entry point](main/main.cpp) | Board, application event queue, sensor producer, orchestrator | Composes the application and runs the event loop. |
 | [Board](docs/board.md) | Buses, peripheral drivers, display, touch and LED service instances, watchdog timer | Identifies the model, configures its wiring, and lends initialized drivers to services. |
-| [SensorProducer](main/ooa_sensor_producer.cpp) | Sampling task and per-sensor timers | Reads the board’s sensor interfaces and publishes tagged samples. [Sensor acquisition](docs/sensor_producer.md) |
+| [SensorProducer](main/sensor/ooa_sensor_producer.cpp) | Sampling task, per-sensor timers, averaging windows, and optional gas sampler | Reads the sensors, collects queued gas samples, and publishes each sensor’s averaged measurements. [Sensor acquisition](docs/sensor_producer.md) |
 | [TouchService](main/touch/ooa_touch_service.cpp) | Touch task, interrupt handler, wake queue, last reported pad states | Reads the CAP1133 and publishes pad transitions. [Touch](docs/touch.md) |
 | [Orchestrator](docs/orchestrator.md) | Latest readings and UI manager | Dispatches events, logs readings and touch transitions, submits display snapshots, requests LED indications, and services the watchdog. |
 | [UIManager](main/ui/ooa_ui_manager.cpp) | Active screen selection | Builds a snapshot of the selected screen and its values on the orchestrator task. [Display and UI](docs/display.md) |
@@ -37,7 +37,8 @@ and the orchestrator coordinates how services respond.
 
 ```mermaid
 flowchart LR
-    Sensor[SensorProducer] -->|SensorDataReady| Queue[Event queue]
+    Gas[SGP41 gas sampler] -->|Timestamped raw signals and indices| Sensor[SensorProducer]
+    Sensor -->|SensorDataReady| Queue[Event queue]
     Touch[TouchService] -->|TouchChanged| Queue
     Queue --> Main[Orchestrator]
     Main -->|Readings and touch transitions| Log[Serial log]
@@ -47,8 +48,8 @@ flowchart LR
     Main -->|Show indication| LED[RGB bar worker]
 ```
 
-Each sensor has its own sampling interval. A sensor event carries one
-reading by value. The orchestrator merges it into the latest readings so the
+Each sensor event carries one sensor’s averaged fields by value.
+The orchestrator merges them into the latest readings so the
 UI can build a screen from sensors sampled at different times. The display
 worker refreshes the panel asynchronously, leaving the orchestrator free to
 handle touch events and feed the watchdog. [Sensor producer](docs/sensor_producer.md)

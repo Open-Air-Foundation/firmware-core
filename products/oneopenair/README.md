@@ -8,7 +8,7 @@ Generation 9 indoor and Open Air outdoor monitors will share that binary.
 
 - **CO₂** — Senseair S8/S88
 - **Particulate matter** — SPS30 on I²C, with PMS5003 on UART as the fallback
-- **VOC / NOx** — SGP41 raw signals
+- **VOC / NOx** — SGP41 raw signals and calculated gas indices
 - **Temperature and humidity** — SHT40
 - **Pressure** — SPL07-003
 
@@ -68,7 +68,7 @@ ctest --test-dir tests/build/products_oneopenair_tests --output-on-failure
 - [Architecture](ARCHITECTURE.md) — service ownership, startup, and runtime data flow
 - [Board](docs/board.md) — model detection, hardware initialization, and peripheral selection
 - [Orchestrator](docs/orchestrator.md) — event dispatch, latest readings, and watchdog timing
-- [Sensor Producer](docs/sensor_producer.md) — sampling intervals and failed reads
+- [Sensor Producer](docs/sensor_producer.md) — sampling intervals, rolling averages, sample expiry, and gas startup
 - [Display and UI](docs/display.md) — diagnostic screen, e-paper refresh timing, and frontlight brightness
 - [Touch](docs/touch.md) — pad mapping, press and release events, and pad LEDs
 - [RGB Bar](docs/led.md) — status indications and the green bar during bring-up

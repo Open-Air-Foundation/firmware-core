@@ -13,7 +13,7 @@
 #include "board/ooa_board.h"
 #include "ooa_events.h"
 #include "ooa_orchestrator.h"
-#include "ooa_sensor_producer.h"
+#include "sensor/ooa_sensor_producer.h"
 
 namespace {
 
@@ -32,7 +32,7 @@ extern "C" void app_main() {
     return;
   }
 
-  SensorProducer sensor_producer(events, board.sensors());
+  static SensorProducer sensor_producer(events, board.sensors());
   Orchestrator::Services services{sensor_producer, board.touch_service(), board.led_service(),
                                   board.display_service(), board.watchdog_timer()};
   Orchestrator orchestrator(events, services);

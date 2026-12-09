@@ -40,7 +40,7 @@ components/airgradient-sensors/
 
 - `hal/` — public sensor interfaces (one header per sensor type)
 - `drivers/` — concrete sensor implementations grouped by device family
-- `services/` — `SensorManager` orchestrator
+- `services/` — `SensorManager` orchestrator and `GasIndexProcessor` for SGP41 signals
 - `tests/` — host-side tests owned by this component
 
 ## Public Includes
@@ -167,10 +167,12 @@ Combine with `operator|`; test with `has_group()`.
 
 ### Gas-Index Algorithm
 
-`SensorManager` hosts the Sensirion gas-index algorithm for converting raw
-SGP41 VOC/NOx ticks into calibrated 1..500 index values. The algorithm is
-a shared-component concern (sensor-level signal processing), not a
-product-layer concern.
+`GasIndexProcessor` converts SGP41 raw VOC and NOx signals to indices
+from 1 to 500. Configure it for the acquisition interval (1 s or 10 s),
+then pass each fresh reading to `process()`. Each valid raw field advances
+its own algorithm and remains available during its index’s initial blackout.
+Both `SensorManager` and callers with a dedicated acquisition task can use
+the processor. [Gas-index processor](services/gas_index_processor.h)
 
 - `configure_tvoc_nox_index(sampling_interval_ms)` — initialises the VOC
   and NOx algorithm instances. Accepts `1000` or `10000` ms only.
@@ -245,7 +247,7 @@ behavior without `sdkconfig.h`.
 - `components/embedded-i2c-scd4x/` — Sensirion SCD4x driver wrapped by the
   `scd4x` adapter
 - `components/sensirion-gas-index-algorithm/` — vendored Sensirion
-  gas-index algorithm (float variant) consumed by `SensorManager` for
+  gas-index algorithm (float variant) used by `GasIndexProcessor` for
   SGP41 raw-to-index conversion
 - `esp_driver_gpio`, `esp_driver_i2c` — ESP-IDF drivers used by various
   sensor implementations
