@@ -4,27 +4,29 @@
  */
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 
-template <typename Value, size_t Capacity> class SampleWindow {
+class SampleWindow {
 public:
-  explicit SampleWindow(Value unavailable) : _unavailable(unavailable) {}
+  SampleWindow(size_t capacity, float unavailable)
+      : _capacity(std::clamp<size_t>(capacity, 1, MAX_CAPACITY)), _unavailable(unavailable) {}
 
-  void add(uint64_t sampled_at_ms, Value value, bool valid) {
+  void add(uint64_t sampled_at_ms, float value, bool valid) {
     if (!valid || !std::isfinite(value)) {
       return;
     }
     _samples[_next] = {sampled_at_ms, value};
-    _next = (_next + 1) % Capacity;
-    if (_count < Capacity) {
+    _next = (_next + 1) % _capacity;
+    if (_count < _capacity) {
       ++_count;
     }
   }
 
-  Value average(uint64_t now_ms) const {
+  float average(uint64_t now_ms) const {
     double sum = 0;
     size_t valid_count = 0;
     for (size_t i = 0; i < _count; ++i) {
@@ -33,18 +35,20 @@ public:
         ++valid_count;
       }
     }
-    return valid_count ? static_cast<Value>(sum / valid_count) : _unavailable;
+    return valid_count ? static_cast<float>(sum / valid_count) : _unavailable;
   }
 
 private:
+  static constexpr size_t MAX_CAPACITY = 12;
   static constexpr uint32_t MAX_AGE_MS = 60000;
   struct Sample {
     uint64_t sampled_at_ms;
-    Value value;
+    float value;
   };
 
-  const Value _unavailable;
-  std::array<Sample, Capacity> _samples{};
+  const size_t _capacity;
+  const float _unavailable;
+  std::array<Sample, MAX_CAPACITY> _samples{};
   size_t _next = 0;
   size_t _count = 0;
 };

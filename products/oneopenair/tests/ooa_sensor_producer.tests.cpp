@@ -403,7 +403,7 @@ TEST_CASE_METHOD(EventQueueFixture,
   REQUIRE(event.type == EventType::SensorDataReady);
   REQUIRE(event.sensor_data.type == SensorType::Gas);
   // Three queued attempts contribute to a single publication on the 61 s poll.
-  CHECK(event.sensor_data.gas.tvoc_raw == (11 * 12345 + 15400) / 12);
+  CHECK(event.sensor_data.gas.tvoc_raw == 12600); // Mean of eleven 12345s and one 15400.
   CHECK(event.sensor_data.gas.tvoc_index > 0);
   CHECK(event.sensor_data.gas.nox_raw == 23456);
   CHECK(event.sensor_data.gas.nox_index > 0);
@@ -439,7 +439,7 @@ TEST_CASE_METHOD(
   producer.sample_due();
   auto data = receive_gas();
   CHECK(data.tvoc_raw == 200);
-  CHECK(data.tvoc_index == 10);
+  CHECK(data.tvoc_index == 11); // Mean of 8 and 13.
   CHECK(data.nox_raw == 50);
   CHECK(data.nox_index == 1);
 
@@ -487,6 +487,11 @@ TEST_CASE_METHOD(EventQueueFixture,
     REQUIRE(event.sensor_data.type == SensorType::CO2);
     return event.sensor_data.co2.co2;
   };
+  SECTION("CO2 publishes the nearest integer ppm") {
+    CHECK(read(4000, 500, true) == 500);
+    CHECK(read(8000, 501, true) == 501);  // 500.5 ppm
+    CHECK(read(12000, 500, true) == 500); // 500 + 1/3 ppm
+  }
   SECTION("Failures and out-of-range values leave valid samples intact") {
     CHECK(read(4000, 600, true) == 600);
     CHECK(read(8000, 800, true) == 700);

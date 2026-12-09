@@ -26,7 +26,9 @@ At publication, the producer averages only samples **younger than 60 seconds**
 from acquisition. Each field uses its own count and can publish from its
 first valid sample. A failed read adds nothing. An out-of-range or nonfinite
 field leaves its own window intact, and valid fields from the same read still
-contribute. Integer averages truncate the fractional part.
+contribute. The producer rounds CO₂, raw gas signals, and gas indices to the
+nearest integer at publication. Half units round up. Other fields retain
+their fractional averages.
 [Measurement window](../main/sensor/ooa_measurement_window.h) · [Field validity](../../../components/airgradient-common/README.md#measurement-validity)
 
 For example, if the only valid PM2.5 readings are 10 and 30 µg/m³ taken

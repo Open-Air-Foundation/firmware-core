@@ -12,6 +12,7 @@
 #include "ooa_sensor_producer.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "ag_log.h"
 #include "ooa_events.h"
@@ -95,7 +96,7 @@ void SensorProducer::sample_co2() {
   }
   _co2.add(sampled_at_ms, data.co2, data.is_valid());
   const auto now = RTOS::get_time_ms();
-  const CO2Data averaged_co2{.co2 = _co2.average(now)};
+  const CO2Data averaged_co2{.co2 = static_cast<int>(std::round(_co2.average(now)))};
   publish({.type = SensorType::CO2, .co2 = averaged_co2});
 }
 
@@ -184,10 +185,10 @@ void SensorProducer::sample_gas() {
   }
   const auto now = RTOS::get_time_ms();
   const TVOCNOxData averaged_gas{
-      .tvoc_index = _tvoc_index.average(now),
-      .tvoc_raw = _tvoc_raw.average(now),
-      .nox_index = _nox_index.average(now),
-      .nox_raw = _nox_raw.average(now),
+      .tvoc_index = static_cast<int>(std::round(_tvoc_index.average(now))),
+      .tvoc_raw = static_cast<int>(std::round(_tvoc_raw.average(now))),
+      .nox_index = static_cast<int>(std::round(_nox_index.average(now))),
+      .nox_raw = static_cast<int>(std::round(_nox_raw.average(now))),
   };
   publish({.type = SensorType::Gas, .gas = averaged_gas});
 }

@@ -51,39 +51,41 @@ private:
   static constexpr uint32_t TEMP_HUM_INTERVAL_MS = 6000;
   static constexpr uint32_t PRESSURE_INTERVAL_MS = 6000;
 
+  static constexpr size_t CO2_SAMPLES = 3;
+  static constexpr size_t PM_SAMPLES = 6;
+  static constexpr size_t TEMP_HUM_SAMPLES = 2;
+  static constexpr size_t PRESSURE_SAMPLES = 2;
+  static constexpr size_t GAS_SAMPLES = 12;
+
   RtosQueueHandle _events;
   const Sensors &_sensors;
   std::optional<GasSampler> _gas;
-  using CO2Window = SampleWindow<int, 3>;
-  CO2Window _co2{MeasuresInvalid::CO2};
 
-  using PMWindow = SampleWindow<float, 6>;
-  PMWindow _pm_01{MeasuresInvalid::PM};
-  PMWindow _pm_25{MeasuresInvalid::PM};
-  PMWindow _pm_10{MeasuresInvalid::PM};
-  PMWindow _pm_01_sp{MeasuresInvalid::PM};
-  PMWindow _pm_25_sp{MeasuresInvalid::PM};
-  PMWindow _pm_10_sp{MeasuresInvalid::PM};
-  PMWindow _pm_03_pc{MeasuresInvalid::PM};
-  PMWindow _pm_05_pc{MeasuresInvalid::PM};
-  PMWindow _pm_01_pc{MeasuresInvalid::PM};
-  PMWindow _pm_25_pc{MeasuresInvalid::PM};
-  PMWindow _pm_5_pc{MeasuresInvalid::PM};
-  PMWindow _pm_10_pc{MeasuresInvalid::PM};
+  SampleWindow _co2{CO2_SAMPLES, MeasuresInvalid::CO2};
 
-  using TempHumWindow = SampleWindow<float, 2>;
-  TempHumWindow _temperature{MeasuresInvalid::TEMPERATURE};
-  TempHumWindow _humidity{MeasuresInvalid::HUMIDITY};
+  SampleWindow _pm_01{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_25{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_10{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_01_sp{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_25_sp{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_10_sp{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_03_pc{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_05_pc{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_01_pc{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_25_pc{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_5_pc{PM_SAMPLES, MeasuresInvalid::PM};
+  SampleWindow _pm_10_pc{PM_SAMPLES, MeasuresInvalid::PM};
 
-  using PressureWindow = SampleWindow<float, 2>;
-  PressureWindow _pressure{MeasuresInvalid::PRESSURE};
-  PressureWindow _altitude{MeasuresInvalid::ALTITUDE};
+  SampleWindow _temperature{TEMP_HUM_SAMPLES, MeasuresInvalid::TEMPERATURE};
+  SampleWindow _humidity{TEMP_HUM_SAMPLES, MeasuresInvalid::HUMIDITY};
 
-  using GasWindow = SampleWindow<int, 12>;
-  GasWindow _tvoc_index{MeasuresInvalid::TVOC};
-  GasWindow _tvoc_raw{MeasuresInvalid::TVOC};
-  GasWindow _nox_index{MeasuresInvalid::NOX};
-  GasWindow _nox_raw{MeasuresInvalid::NOX};
+  SampleWindow _pressure{PRESSURE_SAMPLES, MeasuresInvalid::PRESSURE};
+  SampleWindow _altitude{PRESSURE_SAMPLES, MeasuresInvalid::ALTITUDE};
+
+  SampleWindow _tvoc_index{GAS_SAMPLES, MeasuresInvalid::TVOC};
+  SampleWindow _tvoc_raw{GAS_SAMPLES, MeasuresInvalid::TVOC};
+  SampleWindow _nox_index{GAS_SAMPLES, MeasuresInvalid::NOX};
+  SampleWindow _nox_raw{GAS_SAMPLES, MeasuresInvalid::NOX};
 
   bool _gas_started_sampling = false;
   PeriodicTimer _gas_timer;
