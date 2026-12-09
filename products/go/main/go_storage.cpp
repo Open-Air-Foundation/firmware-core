@@ -61,6 +61,8 @@ bool remove_if_present(const char *path) { return unlink(path) == 0 || errno == 
 // Bound the lookahead used to recognize keys. Longer keys already on disk pass through.
 constexpr size_t MAX_METADATA_KEY_LENGTH = 32;
 constexpr std::string_view ROUTE_NAME_KEY = "name";
+constexpr std::string_view ROUTE_TIME_CORRECTION_KEY = "d";
+constexpr std::string_view ROUTE_PREFIX_COUNT_KEY = "n";
 using MetadataFields = std::initializer_list<StorageService::MetadataField>;
 
 bool valid_metadata_fields(MetadataFields fields) {
@@ -172,7 +174,10 @@ bool parse_route_time_metadata(FILE *file, RouteTimeMetadata &out) {
       continue;
     }
 
-    const unsigned field = length == 0 ? 0 : line[0] == 'd' ? DELTA : line[0] == 'n' ? COUNT : 0;
+    const auto key = std::string_view(line, length).substr(0, 1);
+    const unsigned field = key == ROUTE_TIME_CORRECTION_KEY ? DELTA
+                           : key == ROUTE_PREFIX_COUNT_KEY  ? COUNT
+                                                            : 0;
     if (field != 0 && (length == 1 || line[1] == '=')) {
       if ((seen & field) != 0 || length < 3 || length == sizeof(line)) {
         return false;
@@ -471,9 +476,10 @@ bool StorageService::write_route_time_metadata(uint32_t session_id,
                                                const RouteTimeMetadata &metadata) {
   char correction[DECIMAL64_BUFFER_SIZE];
   char count[DECIMAL64_BUFFER_SIZE];
-  return update_route_metadata(session_id,
-                               {{"d", format_int64_decimal(metadata.correction_s, correction)},
-                                {"n", format_uint64_decimal(metadata.prefix_count, count)}});
+  return update_route_metadata(
+      session_id,
+      {{ROUTE_TIME_CORRECTION_KEY, format_int64_decimal(metadata.correction_s, correction)},
+       {ROUTE_PREFIX_COUNT_KEY, format_uint64_decimal(metadata.prefix_count, count)}});
 }
 
 bool StorageService::update_route_metadata(uint32_t session_id, MetadataFields fields) {
@@ -516,7 +522,8 @@ bool StorageService::update_route_metadata(uint32_t session_id, MetadataFields f
 #ifdef TEST_HOST
   const auto failure = _test_seam ? _test_seam->metadata_failure : MetadataFailure::None;
   if (failure == MetadataFailure::Write) {
-    fputc('d', file); // Leave an incomplete record in the uncommitted file.
+    // Leave an incomplete record in the uncommitted file.
+    fputc(ROUTE_TIME_CORRECTION_KEY.front(), file);
     ok = false;
   }
 #endif
