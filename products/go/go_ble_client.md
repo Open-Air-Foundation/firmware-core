@@ -116,10 +116,12 @@ connection and GATT sections below describe connecting to Go over BLE.
 
 ### Idle Connection Timeout
 
-When Go is Locked and tracking is Idle (neither Recording nor Paused), expect
-BLE to disconnect after **60 seconds of inactivity**. The app receives no
-command result or Status `disc` notice before this disconnect. Ask the user to
-unlock Go before reconnecting.
+When Go is Locked and tracking is Idle (neither Recording nor Paused), an
+existing BLE connection times out after **60 seconds of inactivity**. Subscribe
+to Status for the best-effort `{"disc":"idle_timeout"}` notice. Go allows
+200 ms for delivery before closing the link. If the notice arrives, treat the
+ensuing disconnect as expected and ask the user to unlock Go before reconnecting.
+Go may resume Wi-Fi or sleep (to save power) afterward.
 
 For app integration:
 
@@ -468,26 +470,27 @@ sending the relevant state fields. The **Read** value remains the full 12-key sn
 | Duration expires in Recording or Paused | Yes | `tracking: false`, `session: 0`, `trk: 0`, `stop: 2` |
 | Charging transition (plug in / unplug / charge complete) | Yes | `charging`, `bat_pct`, `bat_v` |
 | Device about to shut down | Yes | `disc` |
+| Connected client reaches the idle timeout | Yes | `disc: "idle_timeout"` |
 | Silent tracking-start restart | No guaranteed pre-reset result | Reconnect and Read Status to learn whether the new session started |
 | Periodic BMS / GPS refresh (no charging change) | No | — |
 
 #### Disconnect Notice (`disc`)
 
-Before shutdown, Go pushes a single-key `{"disc": <text>}` notice so the client
-can treat the imminent disconnect as expected. This is not a notification for
-every disconnect: idle timeout, accepted `release_ble`, setup transport changes,
-firmware updates and a silent tracking-start restart can drop the connection
-without a Status `disc` notice. Use the relevant command result and re-read state after reconnecting.
+Before shutdown or a connected-client idle timeout, Go sends a single-key
+`{"disc": <text>}` notice on Status. The reason is **NOTIFY-only** and delivery
+is best-effort. Use the BLE disconnect event to mark the link closed even if
+the notice was missed.
 
-`disc` is **NOTIFY-only** — it never appears in the Status Read snapshot.
-Delivery is best-effort; if the device disconnects without a `disc` (lost
-notification), treat the disconnect itself as the signal.
+An accepted `release_ble`, setup transport changes, firmware updates, and a
+silent tracking-start restart can also disconnect the app without a Status
+notice. Use the relevant command result and re-read state after reconnecting.
 
 | `"disc"` value | Meaning |
 |---|---|
 | `"overheat"` | Safety shutdown — battery temperature outside the discharge range, hot or cold |
 | `"low_batt"` | Safety shutdown — battery over-discharge (critically low) |
 | `"user"` | User-initiated shutdown (long-press power) |
+| `"idle_timeout"` | Go is closing an inactive connection. See [Idle Connection Timeout](#idle-connection-timeout). |
 
 #### Read Is Authoritative
 

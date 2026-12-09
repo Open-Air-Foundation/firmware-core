@@ -155,11 +155,10 @@ sequenceDiagram
 
 The orchestrator owns the three-second handoff debounce and the 60-second
 post-auto-lock connection window. `set_connectable(false)` suppresses advertising
-during return handoff. An explicit `release_ble` result is allowed 200 ms to drain
-before teardown. Shutdown uses its post-paint dwell for its disconnect notice.
-These waits do not guarantee notification delivery. The orchestrator also owns
-[idle connection release](orchestrator.md#idle-ble-release), which tears down BLE
-without a pre-disconnect notification or drain delay.
+during return handoff. Before teardown, the orchestrator allows 200 ms for the
+Config result on explicit `release_ble` or the Status disconnect notice on
+[idle connection release](orchestrator.md#idle-ble-release). Shutdown uses
+its post-paint dwell for its disconnect notice. Delivery is best-effort.
 
 ### Advertising
 
