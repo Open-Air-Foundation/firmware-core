@@ -47,14 +47,24 @@ public:
   bool init() override { return init_ok; }
   bool refresh_full(const uint8_t *pixels, size_t size) override {
     ++refreshes;
+    modes.push_back(Refresh::Full);
     frame.assign(pixels, pixels + size);
     if (during_refresh) {
       during_refresh();
     }
     return refresh_ok;
   }
-  bool refresh_fast(const uint8_t *, size_t) override { return false; }
-  bool refresh_partial(Region, const uint8_t *, size_t) override { return false; }
+  bool refresh_fast(const uint8_t *pixels, size_t size) override {
+    modes.push_back(Refresh::Fast);
+    frame.assign(pixels, pixels + size);
+    return refresh_ok;
+  }
+  bool refresh_partial(Region region, const uint8_t *pixels, size_t size) override {
+    modes.push_back(Refresh::Partial);
+    partial_region = region;
+    frame.assign(pixels, pixels + size);
+    return refresh_ok;
+  }
   bool deep_sleep() override { return false; }
 
   // On the mounted Gen 10 panel, each RAM row is a landscape column.
@@ -70,7 +80,9 @@ public:
     return result;
   }
 
-  unsigned refreshes = 0;
+  unsigned refreshes = 0; // full refreshes
+  std::vector<Refresh> modes;
+  Region partial_region{};
   std::function<void()> during_refresh;
   bool init_ok = true;
   bool refresh_ok = true;
@@ -249,3 +261,78 @@ TEST_CASE_METHOD(EventQueueFixture,
   }
 }
 } // namespace
+
+TEST_CASE_METHOD(EventQueueFixture, "Immediate snapshots skip the interval and use their refresh",
+                 "[oneopenair][display_service]") {
+  RecordingPanel panel;
+  DisplayService service;
+  REQUIRE(service.init(panel));
+  DisplayServiceTestAccess::attach_worker(service);
+  const DisplayValues reading{Screen::Diagnostic, {}};
+  const DisplayValues fast{Screen::Diagnostic, {}, Refresh::Fast, true};
+  const DisplayValues partial{Screen::Diagnostic, {}, Refresh::Partial, true};
+
+  // The first image is always a full refresh, whatever was asked.
+  service.update(partial);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.modes == std::vector<Refresh>{Refresh::Full});
+
+  // A sensor update waits for the interval; an immediate snapshot does not,
+  // and uses its own refresh rather than the pending sensor update's.
+  rtos.now_ms = 1000;
+  service.update(reading);
+  CHECK(DisplayServiceTestAccess::step(service) == 9000);
+  service.update(partial);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.modes.back() == Refresh::Partial);
+
+  // A sensor update after an immediate snapshot does not change its refresh.
+  service.update(partial);
+  service.update(reading);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.modes.back() == Refresh::Partial);
+
+  service.update(partial);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.modes.back() == Refresh::Partial);
+  CHECK(panel.partial_region.x == 0);
+  CHECK(panel.partial_region.y == 0);
+  CHECK(panel.partial_region.width == 128);
+  CHECK(panel.partial_region.height == 250);
+  CHECK(panel.frame.size() == 250 * 16);
+
+  // Merged updates take the strongest refresh.
+  service.update(fast);
+  service.update(partial);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.modes.back() == Refresh::Fast);
+}
+
+TEST_CASE_METHOD(EventQueueFixture, "A full refresh follows 20 quick ones and a failure",
+                 "[oneopenair][display_service]") {
+  RecordingPanel panel;
+  DisplayService service;
+  REQUIRE(service.init(panel));
+  DisplayServiceTestAccess::attach_worker(service);
+  const DisplayValues partial{Screen::Diagnostic, {}, Refresh::Partial, true};
+
+  service.update(partial);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  for (int i = 0; i < 20; ++i) {
+    service.update(partial);
+    REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+    CHECK(panel.modes.back() == Refresh::Partial);
+  }
+  service.update(partial);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.modes.back() == Refresh::Full);
+
+  panel.refresh_ok = false;
+  service.update(partial);
+  CHECK(DisplayServiceTestAccess::step(service) == 10000);
+  CHECK(panel.modes.back() == Refresh::Partial);
+  panel.refresh_ok = true;
+  rtos.now_ms = 10000;
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.modes.back() == Refresh::Full);
+}

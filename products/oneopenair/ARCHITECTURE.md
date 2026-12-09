@@ -16,7 +16,7 @@ and the orchestrator coordinates how services respond.
 | [TouchService](main/touch/ooa_touch_service.cpp) | Touch task, interrupt handler, wake queue, last reported pad states | Reads the CAP1133 and publishes pad transitions. [Touch](docs/touch.md) |
 | [Orchestrator](docs/orchestrator.md) | Latest readings and UI manager | Dispatches events, logs readings and touch transitions, submits display snapshots, requests LED indications, and services the watchdog. |
 | [UIManager](main/ui/ooa_ui_manager.cpp) | Active screen selection | Builds a snapshot of the selected screen and its values on the orchestrator task. [Display and UI](docs/display.md) |
-| [DisplayService](main/display/ooa_display_service.cpp) | Display task, pending snapshot, u8g2 renderer, framebuffer and refresh timing | Calls the selected screen’s drawing function, drives the borrowed panel, and applies frontlight brightness. [Display and UI](docs/display.md) |
+| [DisplayService](main/display/ooa_display_service.cpp) | Display task, pending snapshot, u8g2 renderer, framebuffer, refresh timing and refresh mode | Calls the selected screen’s drawing function, drives the borrowed panel, and applies frontlight brightness. [Display and UI](docs/display.md) |
 | [LedService](main/led/ooa_led_service.cpp) | RGB bar task and indication handling | Translates an indication into a color and writes it through the borrowed LED bar driver. [RGB bar](docs/led.md) |
 
 ## Boot and Lifecycle

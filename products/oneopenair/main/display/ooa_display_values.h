@@ -15,10 +15,20 @@
 
 enum class Screen : uint8_t { Diagnostic };
 
+// How the panel shows a frame, weakest first.
+enum class Refresh : uint8_t {
+  Partial, // differential against the image on the glass, no flash
+  Fast,    // whole panel once, one flash
+  Full,    // full waveform, flickers, clears afterimages
+};
+
 // Copied by value between the orchestrator and the display worker.
 struct DisplayValues {
   Screen screen;
   Measures readings;
+  Refresh refresh = Refresh::Full;
+  // Shown without waiting for the refresh interval.
+  bool immediate = false;
 };
 
 #endif // OOA_DISPLAY_VALUES_H

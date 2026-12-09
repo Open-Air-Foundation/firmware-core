@@ -18,14 +18,26 @@ when the producer reports it as unavailable. [Sensor producer](sensor_producer.m
 3. The worker clears its framebuffer and calls `draw_diagnostic_screen()`.
    This function borrows the u8g2 renderer and draws the labels, units and
    values. The service configures the 250 × 122 landscape orientation and
-   passes the complete frame to the SSD1680 for a full refresh.
+   passes the complete frame to the SSD1680 with the snapshot's refresh.
    [Diagnostic layout](../main/display/screens/ooa_diagnostic_screen.cpp) ·
    [Panel interface and driver](../../../components/airgradient-display/README.md)
 
 The first snapshot is eligible for immediate refresh. After a refresh
 finishes, the worker waits at least 10 s before issuing another. Sensor
-updates during that interval share the next frame. A failed refresh is
-logged and retried after the same interval using the latest snapshot.
+updates during that interval share the next frame. A snapshot marked
+immediate skips the wait. A failed refresh is logged and retried after the
+same interval using the latest snapshot.
+
+## Refresh Modes
+
+Each snapshot names a refresh: partial (differential, no flash), fast (one
+flash) or full (clears afterimages). Sensor updates ask for full.
+Snapshots merged before the worker draws keep the strongest refresh of
+their kind, and an immediate snapshot keeps its own refresh even when an
+interval update is pending. The worker uses a full refresh for the first
+image, after a failed refresh, and after 20 fast or partial refreshes in a
+row. A partial refresh sends the whole frame as its region.
+[Snapshot](../main/display/ooa_display_values.h)
 
 ## Frontlight
 
@@ -39,6 +51,6 @@ returns `false`. A frontlight initialization failure still allows the panel
 to start. [LEDC frontlight](../main/display/ooa_ledc_frontlight.cpp)
 
 [Display service tests](../tests/ooa_display_service.tests.cpp) cover layout,
-refresh batching, failure recovery, and independent brightness control.
+refresh batching, refresh modes, failure recovery, and independent brightness control.
 [UI manager tests](../tests/ooa_ui_manager.tests.cpp) check that each
 diagnostic snapshot preserves its own copy of the readings.
