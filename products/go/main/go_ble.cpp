@@ -2046,6 +2046,8 @@ const char *BleService::charging_state_to_str(BmsChargingState state) {
 
 const char *BleService::disc_reason_to_str(BleDiscReason reason) {
   switch (reason) {
+  case BleDiscReason::IdleTimeout:
+    return BLE_VAL_DISC_IDLE_TIMEOUT;
   case BleDiscReason::Overheat:
     return BLE_VAL_DISC_OVERHEAT;
   case BleDiscReason::LowBatt:

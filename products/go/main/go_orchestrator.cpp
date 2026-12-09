@@ -610,7 +610,11 @@ void Orchestrator::check_ble_idle_timeout() {
   if (static_cast<int32_t>(now - _ble_idle_since_ms) >= static_cast<int32_t>(BLE_IDLE_TIMEOUT_MS)) {
     AG_LOGI(TAG, "BLE idle timeout: releasing connection");
     _ble_window = BleWindow::Closed;
+    _svc.ble_service.set_connectable(false);
+    _svc.ble_service.notify_disconnect(BleDiscReason::IdleTimeout);
+    RTOS::delay_ms(BLE_RELEASE_DRAIN_MS);
     stop_ble();
+    _svc.ota.discard_ble_start(); // Clear any START latched while the notice was sending.
     _connectivity = ConnectivityState::Off;
     // Teardown suppresses disconnect callbacks; submit the new icon state here.
     request_background_display_update(/*wait=*/true);
