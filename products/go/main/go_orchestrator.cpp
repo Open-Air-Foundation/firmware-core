@@ -2905,6 +2905,13 @@ void Orchestrator::on_ble_history_write() {
     AG_LOGI(TAG, "BLE history: end");
     _svc.ble_service.handle_history_end();
     break;
+  case BleHistoryOp::SetName:
+    accepted = true;
+    _svc.ble_service.handle_history_set_name(result.session_id, result.name);
+    break;
+  case BleHistoryOp::InvalidName:
+    _svc.ble_service.notify_history_error(BLE_VAL_ERR_INVALID_NAME);
+    break;
   case BleHistoryOp::Delete:
     AG_LOGI(TAG, "BLE history: delete session %" PRIu32, result.session_id);
     if (result.measurement_log) {

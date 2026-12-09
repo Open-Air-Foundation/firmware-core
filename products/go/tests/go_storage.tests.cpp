@@ -1967,7 +1967,7 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Metadata edits merge with the latest com
   const std::string unrelated =
       std::string(100, 'k') + "=" + std::string(512, 'x') + "\ndescription=keep=this too\n";
   write(meta, unrelated);
-  auto rename_route = [&] { return storage.update_route_metadata(12345, {{"name", "Walk"}}); };
+  auto rename_route = [&] { return storage.set_route_name(12345, "Walk"); };
   auto correct_time = [&] { return storage.write_route_time_metadata(12345, mapping); };
 
   SECTION("name before clock sync") {
@@ -2005,6 +2005,27 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Metadata edits merge with the latest com
          contents == unrelated + "d=1799999900\nn=5\nname=Walk\n"));
 }
 
+TEST_CASE_METHOD(RouteMetadataFixture, "Reading a route name after edits and timing updates",
+                 "[Storage][metadata]") {
+  char out[33]{};
+  CHECK_FALSE(storage.read_route_name(12345, out, sizeof(out)));
+  write(meta, std::string(100, 'x') + "=old\nfuture=" + std::string(100, 'y') + "\n");
+  const std::string name = std::string(26, 'x') + u8"= 🌳";
+  REQUIRE(storage.set_route_name(12345, name));
+  REQUIRE(storage.write_route_time_metadata(12345, mapping));
+  StorageService reloaded(cache, nand);
+  CHECK_FALSE(reloaded.read_route_name(12345, out, name.size()));
+  REQUIRE(reloaded.read_route_name(12345, out, sizeof(out)));
+  CHECK(out == name);
+  REQUIRE(reloaded.set_route_name(12345, ""));
+  REQUIRE(reloaded.read_route_name(12345, out, sizeof(out)));
+  CHECK(out[0] == '\0');
+  RouteTimeMetadata timing{};
+  REQUIRE(reloaded.read_route_time_metadata(12345, timing));
+  CHECK(timing.correction_s == mapping.correction_s);
+  CHECK(timing.prefix_count == mapping.prefix_count);
+}
+
 TEST_CASE_METHOD(RouteMetadataFixture, "Deleting a route serializes with metadata edits",
                  "[Storage][metadata]") {
   REQUIRE(storage.ensure_route_metadata(12345));
@@ -2012,7 +2033,7 @@ TEST_CASE_METHOD(RouteMetadataFixture, "Deleting a route serializes with metadat
   auto ready = start.get_future().share();
   auto edit = std::async(std::launch::async, [&] {
     ready.wait();
-    return storage.update_route_metadata(12345, {{"name", "Walk"}});
+    return storage.set_route_name(12345, "Walk");
   });
   start.set_value();
   REQUIRE(storage.delete_route(12345));
