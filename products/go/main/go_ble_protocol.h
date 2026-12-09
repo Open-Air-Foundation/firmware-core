@@ -142,6 +142,7 @@ inline constexpr const char *BLE_VAL_TYPE_ERROR = "error";
 // Disconnect-notice values (value of BLE_KEY_DISC)
 // ---------------------------------------------------------------------------
 
+inline constexpr const char *BLE_VAL_DISC_IDLE_TIMEOUT = "idle_timeout";
 inline constexpr const char *BLE_VAL_DISC_OVERHEAT = "overheat";           // OT shutdown
 inline constexpr const char *BLE_VAL_DISC_LOW_BATT = "low_batt";           // EDV shutdown
 inline constexpr const char *BLE_VAL_DISC_USER = "user";                   // user long-press

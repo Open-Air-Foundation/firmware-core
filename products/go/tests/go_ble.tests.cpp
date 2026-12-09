@@ -2679,7 +2679,7 @@ TEST_CASE("BLE: notify_disconnect sends a 1-key {disc} delta without touching th
   BleServiceTestAccess::set_status_char(svc, &status_char);
   BleServiceTestAccess::set_connected(svc, true);
 
-  svc.notify_disconnect(BleDiscReason::OpStationary);
+  svc.notify_disconnect(BleDiscReason::IdleTimeout);
 
   // NOTIFY-only: the stored READ value is never written.
   CHECK(status_char.set_value_count == 0);
@@ -2688,7 +2688,7 @@ TEST_CASE("BLE: notify_disconnect sends a 1-key {disc} delta without touching th
   auto entries = decode_cbor_map(status_char.last_notified_value.data(),
                                  status_char.last_notified_value.size());
   CHECK(entries.size() == 1);
-  CHECK(find_entry(entries, "disc")->text_val == "op_stationary");
+  CHECK(find_entry(entries, "disc")->text_val == "idle_timeout");
 }
 
 TEST_CASE("BLE: notify_disconnect skips notify when not connected") {
@@ -2714,8 +2714,9 @@ TEST_CASE("BLE: disc delta is within budget for every reason") {
   StorageService storage(*null_cache_ptr, *null_nand_ptr);
   BleService svc(nullptr, storage, default_ble_server);
 
-  for (auto reason : {BleDiscReason::Overheat, BleDiscReason::LowBatt, BleDiscReason::User,
-                      BleDiscReason::OpStationary, BleDiscReason::OpOffline}) {
+  for (auto reason :
+       {BleDiscReason::Overheat, BleDiscReason::LowBatt, BleDiscReason::User,
+        BleDiscReason::OpStationary, BleDiscReason::OpOffline, BleDiscReason::IdleTimeout}) {
     uint8_t buf[256];
     size_t len = BleServiceTestAccess::encode_status_disc(svc, buf, sizeof(buf), reason);
     REQUIRE(len > 0);

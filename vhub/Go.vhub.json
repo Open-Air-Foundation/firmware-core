@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "80c0a41",
+  "rev": "dd991c9",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -2800,14 +2800,14 @@
           ]
         },
         {
-          "action": "Unlock with Power and leave Home untouched for 35 seconds until it automatically locks again. After the locked icon appears, wait 10 seconds, then reconnect in nRF Connect. Note when the connection opens and read the serial again within 30 seconds.",
+          "action": "Unlock with Power and leave Home untouched for 35 seconds until it automatically locks again. After the locked icon appears, wait 10 seconds, then reconnect in nRF Connect. Read the serial again within 30 seconds of connecting.",
           "expected_result": "The connection succeeds during the post-lock window and the serial matches. Home shows readable locked, Wi-Fi and connected BLE icons without overlap."
         },
         {
-          "action": "Keep Home locked and nRF Connect open. Send no further requests and do not reconnect. Observe the phone and Home until 70 seconds after the connection opened.",
-          "expected_result": "The phone disconnects automatically at about 60 seconds. Home updates cleanly: the connected BLE icon clears, and the locked and Wi-Fi icons remain readable without overlapping or leftover graphics.",
+          "action": "Keep Home locked. In nRF Connect, enable notifications on Status (UUID starts with d1c0c0a2). Leave the connection idle and allow up to 70 seconds from connection for Go to disconnect.",
+          "expected_result": "nRF Connect shows a Status notification, then Go disconnects at about one minute. On Home, the connected BLE icon clears and the lock and Wi-Fi icons remain readable.",
           "evidence": [
-            "Record the observed time to disconnect and save a photo of Home afterward. Record any failure before retrying."
+            "Save a photo of Home after the disconnect."
           ]
         },
         {

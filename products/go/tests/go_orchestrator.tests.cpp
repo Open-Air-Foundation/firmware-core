@@ -16838,8 +16838,17 @@ TEST_CASE("BLE idle: Locked Idle releases after 60 seconds across clock wrap",
     f.ble_service.update_config(A::settings(orch));
     check_ble_idle(orch);
     CHECK(test_spy::ble_connected);
+    CHECK_FALSE(test_spy::ble_notify_disconnect_called);
+    REQUIRE_CALL(f.mock_rtos, delay_ms_impl(200)).LR_SIDE_EFFECT({
+      CHECK(test_spy::ble_connected);
+      CHECK_FALSE(test_spy::ble_connectable);
+      CHECK(test_spy::ble_notify_disconnect_count == 1);
+      CHECK(test_spy::ble_last_disc_reason == BleDiscReason::IdleTimeout);
+      test_spy::ota_is_ble_active = true; // Simulate a START arriving during the delay.
+    });
     ++now;
     check_ble_idle(orch);
+    CHECK_FALSE(test_spy::ota_is_ble_active);
     CHECK_FALSE(test_spy::ble_connected);
     CHECK_FALSE(test_spy::ble_connectable);
     CHECK_FALSE(test_spy::ble_notify_command_result_called);

@@ -100,6 +100,7 @@ enum class BleDiscReason : uint8_t {
   User,         ///< User-initiated (long-press) shutdown
   OpStationary, ///< Operating mode changing to Stationary
   OpOffline,    ///< Operating mode changing to Offline
+  IdleTimeout,  ///< Connected client reached the idle timeout
 };
 
 /// Result of decoding a Config characteristic write.
@@ -211,7 +212,7 @@ public:
                               TrackingState tracking_state, uint32_t remaining_minutes);
 
   /// Push a NOTIFY-only `{disc}` Status delta announcing that the device is
-  /// about to drop the BLE link, and why (shutdown or operating-mode change).
+  /// about to drop the BLE link, and why.
   /// Best-effort and fire-and-forget — the caller must leave a brief settle
   /// window before tearing down the link / cutting power. The key is never part
   /// of the Status READ snapshot.

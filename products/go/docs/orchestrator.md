@@ -653,15 +653,15 @@ provisioning and OTA completion also restart the interval. Ineligible periods
 clear the baseline. Pending Config, History, or attached-provisioning writes
 defer expiry until their events are dispatched; timer checks never consume them.
 
-At expiry the orchestrator closes the connection window, calls `stop_ble()`,
-and sets ownership to Off. It requests a background display update with
-`wait=true` because teardown suppresses the normal disconnect callback. Normal
-connectivity reconciliation then selects the next owner. There is no release
-acknowledgement, Status disconnect notice, or
-notification-drain delay. Sleep eligibility remains governed by
-[Sleep Cycle](#sleep-cycle). The
-[client reference](../go_ble_client.md#idle-connection-timeout) owns client-visible
-activity and download rules.
+At expiry the orchestrator closes the connection window and disables advertising
+so an early peer disconnect cannot reopen it. It sends the Status disconnect
+notice and waits 200 ms before calling `stop_ble()`. Once BLE is down, it
+discards any OTA START received during the wait and sets ownership to Off.
+It requests a background display update with `wait=true` because teardown
+suppresses the normal disconnect callback. Connectivity reconciliation then
+selects the next owner, and the [sleep policy](#sleep-cycle) determines when
+Go can sleep. See the [BLE client reference](../go_ble_client.md#idle-connection-timeout)
+for timeout activity and reconnect behavior.
 
 ### apply_settings_change()
 
