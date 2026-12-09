@@ -3523,6 +3523,27 @@ TEST_CASE("BLE: set_name acknowledges only authenticated, persisted route edits"
   }
 }
 
+TEST_CASE("BLE: History compares the full CBOR key and operation") {
+  using namespace std::string_view_literals;
+  std::string_view key = "op";
+  std::string_view op = "list";
+  SECTION("embedded NUL in key") { key = "op\0suffix"sv; }
+  SECTION("embedded NUL in operation") { op = "list\0suffix"sv; }
+  SECTION("key fills the 32-byte buffer") { key = "0123456789abcdef0123456789abcdef"; }
+  SECTION("operation fills the 16-byte buffer") { op = "0123456789abcdef"; }
+
+  uint8_t buf[64];
+  CborEncoder encoder, map;
+  cbor_encoder_init(&encoder, buf, sizeof(buf), 0);
+  cbor_encoder_create_map(&encoder, &map, 1);
+  cbor_encode_text_string(&map, key.data(), key.size());
+  cbor_encode_text_string(&map, op.data(), op.size());
+  REQUIRE(cbor_encoder_close_container(&encoder, &map) == CborNoError);
+  const auto result =
+      BleService::decode_history_write(buf, cbor_encoder_get_buffer_size(&encoder, buf));
+  CHECK(result.op == BleHistoryOp::Invalid);
+}
+
 TEST_CASE("BLE: decode_history_write decodes delete operation") {
   // Encode: {"op": "delete", "session": 10042}
   uint8_t buf[64];

@@ -31,6 +31,7 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstring>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -2609,41 +2610,44 @@ BleHistoryDecodeResult BleService::decode_history_write(const uint8_t *buf, size
     return {};
   }
   bool valid_name = false;
-  char op[16]{};
+  char op_text[16];
+  std::string_view op;
   while (!cbor_value_at_end(&it)) {
-    char key[32]{};
-    size_t size = sizeof(key);
+    char key_text[32];
+    size_t size = sizeof(key_text);
     if (!cbor_value_is_text_string(&it) ||
-        cbor_value_copy_text_string(&it, key, &size, &it) != CborNoError) {
+        cbor_value_copy_text_string(&it, key_text, &size, &it) != CborNoError) {
       return {};
     }
-    if (strcmp(key, BLE_KEY_OP) == 0) {
-      size = sizeof(op);
+    const std::string_view key(key_text, size);
+    if (key == BLE_KEY_OP) {
+      size = sizeof(op_text);
       if (!cbor_value_is_text_string(&it) ||
-          cbor_value_copy_text_string(&it, op, &size, nullptr) != CborNoError) {
+          cbor_value_copy_text_string(&it, op_text, &size, nullptr) != CborNoError) {
         return {};
       }
-    } else if (strcmp(key, BLE_KEY_NAME) == 0) {
+      op = {op_text, size};
+    } else if (key == BLE_KEY_NAME) {
       valid_name = decode_route_name(it, result.name);
-    } else if (strcmp(key, "kind") == 0) {
+    } else if (key == "kind") {
       bool matches = false;
       if (!cbor_value_is_text_string(&it) ||
           cbor_value_text_string_equals(&it, "measurements", &matches) != CborNoError || !matches) {
         return {};
       }
       result.measurement_log = true;
-    } else if (strcmp(key, "after") == 0 || strcmp(key, BLE_KEY_SESSION) == 0) {
+    } else if (key == "after" || key == BLE_KEY_SESSION) {
       uint64_t value = 0;
       if (!cbor_value_is_unsigned_integer(&it) ||
           cbor_value_get_uint64(&it, &value) != CborNoError || value > UINT32_MAX) {
         return {};
       }
-      if (strcmp(key, "after") == 0) {
+      if (key == "after") {
         result.after = static_cast<uint32_t>(value);
       } else {
         result.session_id = static_cast<uint32_t>(value);
       }
-    } else if (strcmp(key, BLE_KEY_PTS) == 0) {
+    } else if (key == BLE_KEY_PTS) {
       CborValue arr;
       if (!cbor_value_is_array(&it) || cbor_value_enter_container(&it, &arr) != CborNoError) {
         return {};
@@ -2673,17 +2677,17 @@ BleHistoryDecodeResult BleService::decode_history_write(const uint8_t *buf, size
   if (cbor_value_leave_container(&root, &it) != CborNoError) {
     return {};
   }
-  if (strcmp(op, BLE_VAL_OP_LIST) == 0) {
+  if (op == BLE_VAL_OP_LIST) {
     result.op = BleHistoryOp::List;
-  } else if (strcmp(op, BLE_VAL_OP_START) == 0) {
+  } else if (op == BLE_VAL_OP_START) {
     result.op = BleHistoryOp::Start;
-  } else if (strcmp(op, BLE_VAL_OP_FILL) == 0) {
+  } else if (op == BLE_VAL_OP_FILL) {
     result.op = BleHistoryOp::Fill;
-  } else if (strcmp(op, BLE_VAL_OP_END) == 0) {
+  } else if (op == BLE_VAL_OP_END) {
     result.op = BleHistoryOp::End;
-  } else if (strcmp(op, BLE_VAL_OP_DELETE) == 0) {
+  } else if (op == BLE_VAL_OP_DELETE) {
     result.op = BleHistoryOp::Delete;
-  } else if (strcmp(op, BLE_VAL_OP_SET_NAME) == 0) {
+  } else if (op == BLE_VAL_OP_SET_NAME) {
     result.op = valid_name && result.session_id != 0 && !result.measurement_log
                     ? BleHistoryOp::SetName
                     : BleHistoryOp::InvalidName;
