@@ -46,24 +46,14 @@ class RecordingPanel final : public EpaperPanel {
 public:
   bool init() override { return init_ok; }
   bool refresh_full(const uint8_t *pixels, size_t size) override {
-    ++refreshes;
-    modes.push_back(Refresh::Full);
-    frame.assign(pixels, pixels + size);
-    if (during_refresh) {
-      during_refresh();
-    }
-    return refresh_ok;
+    return record(Refresh::Full, pixels, size);
   }
   bool refresh_fast(const uint8_t *pixels, size_t size) override {
-    modes.push_back(Refresh::Fast);
-    frame.assign(pixels, pixels + size);
-    return refresh_ok;
+    return record(Refresh::Fast, pixels, size);
   }
   bool refresh_partial(Region region, const uint8_t *pixels, size_t size) override {
-    modes.push_back(Refresh::Partial);
     partial_region = region;
-    frame.assign(pixels, pixels + size);
-    return refresh_ok;
+    return record(Refresh::Partial, pixels, size);
   }
   bool deep_sleep() override { return false; }
 
@@ -80,13 +70,24 @@ public:
     return result;
   }
 
-  unsigned refreshes = 0; // full refreshes
+  unsigned refreshes = 0; // every mode
   std::vector<Refresh> modes;
   Region partial_region{};
   std::function<void()> during_refresh;
   bool init_ok = true;
   bool refresh_ok = true;
   std::vector<uint8_t> frame;
+
+private:
+  bool record(Refresh mode, const uint8_t *pixels, size_t size) {
+    ++refreshes;
+    modes.push_back(mode);
+    frame.assign(pixels, pixels + size);
+    if (during_refresh) {
+      during_refresh();
+    }
+    return refresh_ok;
+  }
 };
 
 TEST_CASE_METHOD(EventQueueFixture, "Frontlight brightness is independent of display refresh",
@@ -187,12 +188,12 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
   publish({.type = SensorType::TempHum, .temp_hum = {.humidity = 40}});
   publish({.type = SensorType::Pressure, .pressure = {1000}});
   CHECK(rtos.task_notifications == 2);
-  rtos.now_ms = 9999;
+  rtos.now_ms = RefreshPolicy::INTERVAL_MS - 1;
   REQUIRE(DisplayServiceTestAccess::step(display) == 10);
   REQUIRE(panel.refreshes == 1);
 
   panel.during_refresh = [&] { publish({.type = SensorType::CO2, .co2 = {}}); };
-  rtos.now_ms = 10000;
+  rtos.now_ms = RefreshPolicy::INTERVAL_MS;
   DisplayServiceTestAccess::step(display);
   REQUIRE(panel.refreshes == 2);
   CHECK(rtos.task_notifications ==
@@ -209,13 +210,14 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
   const auto pm10 = panel.value_pixels(52, 93);
   const auto averaged_co2_pixels = panel.value_pixels(52, 36);
 
+  CHECK(panel.modes.back() == Refresh::Partial); // sensor updates after the first image
   panel.during_refresh = {};
-  rtos.now_ms = 20000;
+  rtos.now_ms = 2 * RefreshPolicy::INTERVAL_MS;
   DisplayServiceTestAccess::step(display);
   CHECK(panel.refreshes == 3);
   CHECK(panel.value_pixels(52, 36) == placeholder); // Failed CO2 sample arrived during refresh.
   CHECK(panel.value_pixels(52, 93) == pm10);
-  rtos.now_ms = 30000;
+  rtos.now_ms = 3 * RefreshPolicy::INTERVAL_MS;
   CHECK(DisplayServiceTestAccess::step(display) == UINT32_MAX);
   CHECK(panel.refreshes == 3);
   publish({.type = SensorType::CO2, .co2 = {545}});
@@ -250,12 +252,12 @@ TEST_CASE_METHOD(EventQueueFixture,
     DisplayServiceTestAccess::attach_worker(service);
     service.update(UIManager{}.build_values({}));
     panel.refresh_ok = false;
-    CHECK(DisplayServiceTestAccess::step(service) == 10000);
+    CHECK(DisplayServiceTestAccess::step(service) == RefreshPolicy::INTERVAL_MS);
     panel.refresh_ok = true;
-    rtos.now_ms = 5000;
-    CHECK(DisplayServiceTestAccess::step(service) == 5000);
+    rtos.now_ms = RefreshPolicy::INTERVAL_MS / 2;
+    CHECK(DisplayServiceTestAccess::step(service) == RefreshPolicy::INTERVAL_MS / 2);
     CHECK(panel.refreshes == 1);
-    rtos.now_ms = 10000;
+    rtos.now_ms = RefreshPolicy::INTERVAL_MS;
     CHECK(DisplayServiceTestAccess::step(service) == UINT32_MAX);
     CHECK(panel.refreshes == 2);
   }
@@ -281,7 +283,7 @@ TEST_CASE_METHOD(EventQueueFixture, "Immediate snapshots skip the interval and u
   // and uses its own refresh rather than the pending sensor update's.
   rtos.now_ms = 1000;
   service.update(reading);
-  CHECK(DisplayServiceTestAccess::step(service) == 9000);
+  CHECK(DisplayServiceTestAccess::step(service) == RefreshPolicy::INTERVAL_MS - 1000);
   service.update(partial);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   CHECK(panel.modes.back() == Refresh::Partial);
@@ -308,7 +310,7 @@ TEST_CASE_METHOD(EventQueueFixture, "Immediate snapshots skip the interval and u
   CHECK(panel.modes.back() == Refresh::Fast);
 }
 
-TEST_CASE_METHOD(EventQueueFixture, "A full refresh follows 20 quick ones and a failure",
+TEST_CASE_METHOD(EventQueueFixture, "A full refresh follows the full interval and a failure",
                  "[oneopenair][display_service]") {
   RecordingPanel panel;
   DisplayService service;
@@ -318,21 +320,22 @@ TEST_CASE_METHOD(EventQueueFixture, "A full refresh follows 20 quick ones and a 
 
   service.update(partial);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
-  for (int i = 0; i < 20; ++i) {
-    service.update(partial);
-    REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
-    CHECK(panel.modes.back() == Refresh::Partial);
-  }
+  CHECK(panel.modes.back() == Refresh::Full);
+  rtos.now_ms = RefreshPolicy::FULL_INTERVAL_MS - 1;
+  service.update(partial);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(panel.modes.back() == Refresh::Partial);
+  rtos.now_ms = RefreshPolicy::FULL_INTERVAL_MS;
   service.update(partial);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   CHECK(panel.modes.back() == Refresh::Full);
 
   panel.refresh_ok = false;
   service.update(partial);
-  CHECK(DisplayServiceTestAccess::step(service) == 10000);
+  CHECK(DisplayServiceTestAccess::step(service) == RefreshPolicy::INTERVAL_MS);
   CHECK(panel.modes.back() == Refresh::Partial);
   panel.refresh_ok = true;
-  rtos.now_ms = 10000;
+  rtos.now_ms += RefreshPolicy::INTERVAL_MS;
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   CHECK(panel.modes.back() == Refresh::Full);
 }

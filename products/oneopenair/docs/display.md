@@ -22,22 +22,24 @@ when the producer reports it as unavailable. [Sensor producer](sensor_producer.m
    [Diagnostic layout](../main/display/screens/ooa_diagnostic_screen.cpp) ·
    [Panel interface and driver](../../../components/airgradient-display/README.md)
 
-The first snapshot is eligible for immediate refresh. After a refresh
-finishes, the worker waits at least 10 s before issuing another. Sensor
-updates during that interval share the next frame. A snapshot marked
-immediate skips the wait. A failed refresh is logged and retried after the
-same interval using the latest snapshot.
+## Refresh Policy
 
-## Refresh Modes
+`RefreshPolicy` decides when the worker draws and which refresh it uses.
+It has no hardware or RTOS calls; the display service calls it under its
+mutex. [Refresh policy](../main/display/ooa_refresh_policy.h)
 
 Each snapshot names a refresh: partial (differential, no flash), fast (one
-flash) or full (clears afterimages). Sensor updates ask for full.
-Snapshots merged before the worker draws keep the strongest refresh of
-their kind, and an immediate snapshot keeps its own refresh even when an
-interval update is pending. The worker uses a full refresh for the first
-image, after a failed refresh, and after 20 fast or partial refreshes in a
-row. A partial refresh sends the whole frame as its region.
-[Snapshot](../main/display/ooa_display_values.h)
+flash) or full (clears afterimages). Sensor updates ask for partial and are
+drawn at most every 5 s; updates during that interval share the next
+frame. A snapshot marked immediate skips the wait. Snapshots merged before
+the worker draws keep the strongest refresh of their kind, and an immediate
+snapshot keeps its own refresh even when an interval update is pending.
+
+The policy makes a refresh full for the first image, after a failed
+refresh, and when 3 minutes have passed since the last full one, which
+clears afterimages. A failed
+refresh is logged and retried after the interval using the latest snapshot.
+A partial refresh sends the whole frame as its region.
 
 ## Frontlight
 
@@ -52,5 +54,7 @@ to start. [LEDC frontlight](../main/display/ooa_ledc_frontlight.cpp)
 
 [Display service tests](../tests/ooa_display_service.tests.cpp) cover layout,
 refresh batching, refresh modes, failure recovery, and independent brightness control.
+[Refresh policy tests](../tests/ooa_refresh_policy.tests.cpp) cover the interval,
+merging, immediate requests, and when a refresh becomes full.
 [UI manager tests](../tests/ooa_ui_manager.tests.cpp) check that each
 diagnostic snapshot preserves its own copy of the readings.

@@ -13,6 +13,7 @@
 #include "epaper_panel.h"
 #include "ooa_display_values.h"
 #include "ooa_frontlight.h"
+#include "ooa_refresh_policy.h"
 #include "rtos.h"
 #include "u8g2.h"
 
@@ -24,9 +25,8 @@ public:
   bool set_frontlight_brightness(uint8_t percent);
   bool start();
   // Called by the orchestrator. The worker owns all rendering and panel transfers.
-  // Snapshots that arrive before the worker draws merge into the latest values.
-  // An immediate request uses its own refresh, the strongest of the immediate
-  // ones; interval updates merged with it do not change it.
+  // Snapshots that arrive before the worker draws merge into the latest values;
+  // RefreshPolicy decides when the worker draws and with which refresh.
   void update(const DisplayValues &values);
   void stop();
   ~DisplayService() { stop(); }
@@ -52,14 +52,7 @@ private:
   uint8_t _frame[TILE_ROWS * 8 * TILE_COLUMNS]{};
   RtosMutex _values_mutex;
   DisplayValues _latest{};
-  bool _dirty = false;
-  Refresh _pending_refresh = Refresh::Partial;
-  bool _pending_immediate = false;
-  uint64_t _next_refresh_ms = 0;
-  // Worker-only: whether an image is on the glass, and fast or partial
-  // refreshes since the last full one.
-  bool _has_image = false;
-  unsigned _quick_refreshes = 0;
+  RefreshPolicy _policy; // guarded by _values_mutex
   RtosTaskHandle _task = nullptr;
   RtosBinarySemaphore _finished;
 };

@@ -26,7 +26,8 @@ enum class Refresh : uint8_t {
 struct DisplayValues {
   Screen screen;
   Measures readings;
-  Refresh refresh = Refresh::Full;
+  // Interval updates ask for partial; RefreshPolicy makes it full when needed.
+  Refresh refresh = Refresh::Partial;
   // Shown without waiting for the refresh interval.
   bool immediate = false;
 };

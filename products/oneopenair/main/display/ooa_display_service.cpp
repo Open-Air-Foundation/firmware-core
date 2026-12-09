@@ -21,9 +21,6 @@ namespace {
 constexpr char TAG[] = "DisplayService";
 constexpr uint32_t TASK_STACK_BYTES = 4096;
 constexpr uint32_t TASK_PRIORITY = 3;
-constexpr uint32_t REFRESH_INTERVAL_MS = 10000;
-// Fast or partial refreshes in a row before a full one clears afterimages.
-constexpr unsigned MAX_QUICK_REFRESHES = 20;
 constexpr uint32_t MIN_WAIT_MS = 10; // One tick at the product's 100 Hz scheduler rate.
 enum class Signal : uint32_t { Update, Stop };
 
@@ -81,10 +78,7 @@ bool DisplayService::start() {
   if (!_values_mutex.is_valid() || !_finished.create()) {
     return false;
   }
-  _dirty = false;
-  _pending_refresh = Refresh::Partial;
-  _pending_immediate = false;
-  _next_refresh_ms = 0;
+  _policy.reset_pending();
   if (!RTOS::task_create(task_entry, "display_service", TASK_STACK_BYTES, this, TASK_PRIORITY,
                          &_task)) {
     _finished.destroy();
@@ -108,14 +102,7 @@ void DisplayService::update(const DisplayValues &values) {
   }
   _values_mutex.lock();
   _latest = values;
-  const bool wake_worker = !_dirty || (values.immediate && !_pending_immediate);
-  if (!_dirty || (values.immediate && !_pending_immediate)) {
-    _pending_refresh = values.refresh;
-  } else if (values.immediate == _pending_immediate) {
-    _pending_refresh = std::max(_pending_refresh, values.refresh);
-  }
-  _pending_immediate = (_dirty && _pending_immediate) || values.immediate;
-  _dirty = true;
+  const bool wake_worker = _policy.request(values.refresh, values.immediate);
   _values_mutex.unlock();
   if (wake_worker) {
     RTOS::task_notify_send(_task, static_cast<uint32_t>(Signal::Update));
@@ -137,37 +124,28 @@ void DisplayService::task_entry(void *arg) {
 
 uint32_t DisplayService::refresh_if_due() {
   _values_mutex.lock();
-  if (!_dirty) {
+  const uint64_t now_ms = RTOS::get_time_ms();
+  const uint32_t wait_ms = _policy.wait_ms(now_ms);
+  if (wait_ms == RefreshPolicy::NOTHING_PENDING) {
     _values_mutex.unlock();
     return UINT32_MAX;
   }
-  const uint64_t now = RTOS::get_time_ms();
-  if (!_pending_immediate && now < _next_refresh_ms) {
+  if (wait_ms > 0) {
     _values_mutex.unlock();
-    return std::max(MIN_WAIT_MS, static_cast<uint32_t>(_next_refresh_ms - now));
+    return std::max(MIN_WAIT_MS, wait_ms);
   }
   // Copy before rendering so an update during a transfer belongs to the next frame.
   const DisplayValues values = _latest;
-  Refresh refresh = _pending_refresh;
-  _dirty = false;
-  _pending_immediate = false;
+  const Refresh refresh = _policy.take(now_ms);
   _values_mutex.unlock();
-  if (!_has_image || _quick_refreshes >= MAX_QUICK_REFRESHES) {
-    refresh = Refresh::Full;
-  }
   const bool ok = show_frame(values, refresh);
-  _next_refresh_ms = RTOS::get_time_ms() + REFRESH_INTERVAL_MS;
+  _values_mutex.lock();
+  _policy.finished(refresh, ok, RTOS::get_time_ms());
+  _values_mutex.unlock();
   if (!ok) {
     AG_LOGW(TAG, "Display refresh failed");
-    // The glass may hold a mix of two images: the retry is a full refresh.
-    _has_image = false;
-    _values_mutex.lock();
-    _dirty = true;
-    _values_mutex.unlock();
-    return REFRESH_INTERVAL_MS;
+    return RefreshPolicy::INTERVAL_MS;
   }
-  _has_image = true;
-  _quick_refreshes = refresh == Refresh::Full ? 0 : _quick_refreshes + 1;
   return UINT32_MAX;
 }
 
