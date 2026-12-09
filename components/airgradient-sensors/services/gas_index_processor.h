@@ -18,11 +18,11 @@ class GasIndexProcessor {
 public:
   static constexpr int DEFAULT_LEARNING_OFFSET_HOURS = 12;
   bool configure(uint32_t sampling_interval_ms,
-                 int voc_learning_offset = DEFAULT_LEARNING_OFFSET_HOURS,
+                 int tvoc_learning_offset = DEFAULT_LEARNING_OFFSET_HOURS,
                  int nox_learning_offset = DEFAULT_LEARNING_OFFSET_HOURS);
   // Call after successful configuration. Each valid raw field advances its own algorithm.
   TVOCNOxData process(const TVOCNOxData &raw);
-  bool set_learning_offsets(int voc_learning_offset, int nox_learning_offset);
+  bool set_learning_offsets(int tvoc_learning_offset, int nox_learning_offset);
 
 private:
   GasIndexAlgorithmParams _voc_params{};
