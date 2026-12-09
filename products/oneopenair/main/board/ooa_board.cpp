@@ -15,6 +15,7 @@
 #include "airgradient_watchdog.h"
 #include "board/ooa_board_identity.h"
 #include "cap1133.h"
+#include "common.h"
 #include "drivers/pms5003/pms5003.h"
 #include "drivers/s8/s8.h"
 #include "drivers/sgp41/sgp41.h"
@@ -22,13 +23,16 @@
 #include "drivers/spl07_003/spl07_003.h"
 #include "drivers/sps30/sps30.h"
 #include "esp_efuse.h"
+#include "esp_system.h"
 #include "led/ooa_rmt_led_bar.h"
 #include "native_gpio.h"
 #include "nvs_flash.h"
 #include "rtos.h"
 #include "ssd1680.h"
 
+#include <cstdio>
 #include <new>
+#include <string>
 #include <utility>
 
 namespace {
@@ -55,9 +59,40 @@ constexpr TouchService::PadMap TOUCH_PADS{TouchPad::Left, TouchPad::Select, Touc
 constexpr gpio_num_t LED_DATA = GPIO_NUM_27;
 constexpr unsigned LED_PIXEL_COUNT = 11;
 constexpr gpio_num_t WATCHDOG_DONE = GPIO_NUM_15;
+constexpr const char MODEL[] = "I-10PSL-DE";
 } // namespace one_gen10
 
 constexpr char TAG[] = "OneOpenAirBoard";
+
+const char *reset_reason_name(esp_reset_reason_t reason) {
+  switch (reason) {
+  case ESP_RST_POWERON:
+    return "Power on";
+  case ESP_RST_EXT:
+    return "Reset pin";
+  case ESP_RST_SW:
+    return "Restart";
+  case ESP_RST_PANIC:
+    return "Crash";
+  case ESP_RST_INT_WDT:
+  case ESP_RST_TASK_WDT:
+  case ESP_RST_WDT:
+    return "Watchdog";
+  case ESP_RST_BROWNOUT:
+    return "Brownout";
+  case ESP_RST_DEEPSLEEP:
+    return "Deep sleep";
+  case ESP_RST_USB:
+    return "USB";
+  default:
+    break;
+  }
+  return "Other";
+}
+
+void copy_text(char *out, size_t size, const std::string &text) {
+  std::snprintf(out, size, "%s", text.c_str());
+}
 constexpr unsigned IDENTITY_OFFSET_BITS = 0;
 constexpr unsigned IDENTITY_SIZE_BITS = 8;
 constexpr uint32_t WATCHDOG_FEED_INTERVAL_MS = 60000;
@@ -314,4 +349,13 @@ Board::~Board() {
   if (_i2c_bus != nullptr) {
     i2c_del_master_bus(_i2c_bus);
   }
+}
+
+DeviceInfo Board::device_info() const {
+  DeviceInfo info;
+  copy_text(info.serial, sizeof(info.serial), build_serial_number());
+  copy_text(info.firmware, sizeof(info.firmware), build_firmware_version());
+  info.model = _model == BoardStartup::Gen10 ? one_gen10::MODEL : "";
+  info.last_reset = reset_reason_name(esp_reset_reason());
+  return info;
 }

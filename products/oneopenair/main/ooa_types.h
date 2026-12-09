@@ -48,4 +48,12 @@ struct SensorData {
   };
 };
 
+// Facts about the device that do not change while it runs.
+struct DeviceInfo {
+  char serial[16] = "";
+  char firmware[32] = "";
+  const char *model = "";      // a string literal
+  const char *last_reset = ""; // a string literal
+};
+
 #endif // OOA_TYPES_H

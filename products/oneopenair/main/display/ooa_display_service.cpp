@@ -12,7 +12,7 @@
 #include "ooa_display_service.h"
 
 #include "ag_log.h"
-#include "screens/ooa_diagnostic_screen.h"
+#include "screens/ooa_home_screen.h"
 
 #include <algorithm>
 #include <cstring>
@@ -153,8 +153,21 @@ uint32_t DisplayService::refresh_if_due() {
 bool DisplayService::show_frame(const DisplayValues &values, Refresh refresh) {
   std::memset(_frame, 0xff, sizeof(_frame));
   switch (values.screen) {
-  case Screen::Diagnostic:
-    draw_diagnostic_screen(_renderer, values.readings);
+  case Screen::Summary:
+    draw_summary_screen(_renderer, values);
+    break;
+  case Screen::Co2Glance:
+  case Screen::Pm25Glance:
+    draw_glance_screen(_renderer, values);
+    break;
+  case Screen::Co2Trend:
+  case Screen::Pm25Trend:
+  case Screen::TempTrend:
+  case Screen::RhTrend:
+    draw_trend_screen(_renderer, values);
+    break;
+  case Screen::System:
+    draw_system_screen(_renderer, values);
     break;
   }
   // Only the 250 visible rows of the tile-aligned framebuffer go to the panel.

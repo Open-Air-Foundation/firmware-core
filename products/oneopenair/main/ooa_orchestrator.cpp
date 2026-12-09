@@ -58,8 +58,8 @@ void Orchestrator::record_sensor_reading(const SensorData &reading) {
   }
 }
 
-void Orchestrator::update_display() {
-  _svc.display_service.update(_ui_manager.build_update(_readings));
+void Orchestrator::update_display(ui_model::Redraw redraw) {
+  _svc.display_service.update(_ui_manager.build_update(_readings, RTOS::get_time_ms(), redraw));
 }
 
 bool Orchestrator::start() {
@@ -93,12 +93,18 @@ bool Orchestrator::process_next_event() {
     switch (event.type) {
     case EventType::SensorDataReady:
       record_sensor_reading(event.sensor_data);
+      _ui_manager.add_sample(event.sensor_data, RTOS::get_time_ms());
       update_display();
       _svc.led_service.show(LedIndication::WifiConnected);
       break;
     case EventType::TouchChanged:
       AG_LOGI(TAG, "Touch %s %s", touch_pad_name(event.touch.pad),
               event.touch.pressed ? "pressed" : "released");
+      if (const ui_model::Redraw redraw =
+              _ui_manager.handle_touch(event.touch, RTOS::get_time_ms()).redraw;
+          redraw != ui_model::Redraw::None) {
+        update_display(redraw);
+      }
       break;
     }
   }

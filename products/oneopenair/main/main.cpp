@@ -33,7 +33,7 @@ extern "C" void app_main() {
     return;
   }
 
-  Settings settings(board.settings_store());
+  static Settings settings(board.settings_store());
   if (settings.load() == ConfigStoreResult::ERROR) {
     AG_LOGW(TAG, "Using defaults for unreadable settings");
   }
@@ -41,7 +41,8 @@ extern "C" void app_main() {
   static SensorProducer sensor_producer(events, board.sensors());
   Orchestrator::Services services{sensor_producer, board.touch_service(), board.led_service(),
                                   board.display_service(), board.watchdog_timer()};
-  Orchestrator orchestrator(events, services, settings);
+  static Orchestrator orchestrator(events, services, settings);
+  orchestrator.set_device_info(board.device_info());
   if (!orchestrator.start()) {
     AG_LOGE(TAG, "Failed to start sensor producer task");
   }

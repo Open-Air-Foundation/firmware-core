@@ -62,11 +62,11 @@ public:
   // On the mounted Gen 10 panel, each RAM row is a landscape column.
   bool is_black(int x, int y) const { return (frame[x * 16 + y / 8] & (0x80 >> (y % 8))) == 0; }
 
-  std::vector<bool> value_pixels(int x, int baseline) const {
+  std::vector<bool> region_pixels(int x, int y, int width, int height) const {
     std::vector<bool> result;
-    for (int y = baseline - 9; y <= baseline; ++y) {
-      for (int column = x; column < x + 68; ++column) {
-        result.push_back(is_black(column, y));
+    for (int row = y; row < y + height; ++row) {
+      for (int column = x; column < x + width; ++column) {
+        result.push_back(is_black(column, row));
       }
     }
     return result;
@@ -113,7 +113,7 @@ TEST_CASE_METHOD(EventQueueFixture, "Frontlight brightness is independent of dis
 }
 
 TEST_CASE_METHOD(EventQueueFixture,
-                 "The Gen 10 diagnostic frame is upright and leaves RAM padding white",
+                 "The Gen 10 Summary frame is upright and leaves RAM padding white",
                  "[oneopenair][display_service]") {
   RecordingPanel panel;
   DisplayService service;
@@ -122,28 +122,29 @@ TEST_CASE_METHOD(EventQueueFixture,
   DisplayServiceTestAccess::attach_worker(service);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   REQUIRE(panel.frame.empty());
-  service.update(UIManager{}.build_update({}));
+  service.update(UIManager{}.build_update({}, 0));
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   constexpr unsigned stride = 16;
   constexpr unsigned rows = 250;
   REQUIRE(panel.frame.size() == rows * stride);
   for (unsigned row = 0; row < rows; ++row) {
     const auto *pixels = &panel.frame[row * stride];
-    REQUIRE((pixels[0] & 0x80) == 0);     // Black border at native x=0.
-    REQUIRE((pixels[15] & 0x7f) == 0x3f); // Black at x=121, white at x=122..127.
-    if (row == 0 || row == rows - 1) {
-      for (unsigned column = 0; column < stride - 1; ++column) {
-        REQUIRE(pixels[column] == 0);
-      }
-    }
+    REQUIRE((pixels[15] & 0x3f) == 0x3f); // White RAM padding at native x=122..127.
   }
-  // The T in "Temp" has its crossbar at the top, on the right of the landscape frame.
-  CHECK(panel.is_black(132, 29));
-  CHECK_FALSE(panel.is_black(132, 35));
-  CHECK(panel.is_black(134, 35));
+  // The rule under the view marks spans the top of the landscape frame.
+  for (int x = 0; x < 250; ++x) {
+    REQUIRE(panel.is_black(x, 13));
+    REQUIRE(panel.is_black(x, 14));
+  }
+  // Summary is the first of eight views: a filled bar, then outlined squares.
+  CHECK(panel.is_black(76, 5));
+  CHECK(panel.is_black(90, 5));
+  CHECK_FALSE(panel.is_black(92, 5));
+  CHECK(panel.is_black(95, 5));
+  CHECK_FALSE(panel.is_black(98, 5));
 }
 
-TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic display",
+TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the Summary display",
                  "[oneopenair][display_service][orchestrator]") {
   RecordingPanel panel;
   RecordingFrontlight frontlight;
@@ -177,7 +178,16 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
   REQUIRE(rtos.task_notifications == 1);
   REQUIRE(DisplayServiceTestAccess::step(display) == UINT32_MAX);
   REQUIRE(panel.refreshes == 1);
-  const auto placeholder = panel.value_pixels(52, 36);
+  // Summary value areas: the CO2 and PM2.5 figures, then the five strip cells.
+  const auto co2_area = [&] { return panel.region_pixels(0, 36, 124, 42); };
+  const auto pm25_area = [&] { return panel.region_pixels(126, 36, 124, 42); };
+  const auto cell = [&](int i) { return panel.region_pixels(i * 50, 98, 48, 21); };
+  const auto co2_placeholder = co2_area();
+  const auto pm25_placeholder = pm25_area();
+  std::vector<std::vector<bool>> cell_placeholders;
+  for (int i = 0; i < 5; ++i) {
+    cell_placeholders.push_back(cell(i));
+  }
   auto publish = [&](const SensorData &sample) {
     const Event event{.type = EventType::SensorDataReady, .sensor_data = sample};
     REQUIRE(RTOS::queue_send(events, &event));
@@ -206,31 +216,29 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
   REQUIRE(panel.refreshes == 2);
   CHECK(rtos.task_notifications ==
         3); // The sample delivered during refresh wakes the worker again.
-  CHECK(panel.value_pixels(52, 36) != placeholder);   // CO2
-  CHECK(panel.value_pixels(52, 55) != placeholder);   // PM1, zero is valid
-  CHECK(panel.value_pixels(52, 74) == placeholder);   // PM2.5
-  CHECK(panel.value_pixels(52, 93) != placeholder);   // PM10
-  CHECK(panel.value_pixels(180, 36) == placeholder);  // temperature
-  CHECK(panel.value_pixels(180, 55) != placeholder);  // humidity
-  CHECK(panel.value_pixels(180, 74) != placeholder);  // pressure, no altitude
-  CHECK(panel.value_pixels(180, 93) != placeholder);  // raw VOC, no index
-  CHECK(panel.value_pixels(180, 112) == placeholder); // raw NOx
-  const auto pm10 = panel.value_pixels(52, 93);
-  const auto averaged_co2_pixels = panel.value_pixels(52, 36);
+  CHECK(co2_area() != co2_placeholder);
+  CHECK(pm25_area() == pm25_placeholder); // only PM1 and PM10 arrived
+  CHECK(cell(0) == cell_placeholders[0]); // temperature
+  CHECK(cell(1) != cell_placeholders[1]); // humidity
+  CHECK(cell(2) != cell_placeholders[2]); // pressure, no altitude
+  CHECK(cell(3) == cell_placeholders[3]); // VOC index, raw signal only
+  CHECK(cell(4) == cell_placeholders[4]); // NOx index
+  const auto pressure = cell(2);
+  const auto averaged_co2_pixels = co2_area();
 
   CHECK(panel.modes.back() == Refresh::Partial); // sensor updates after the first image
   panel.during_refresh = {};
   rtos.now_ms = 2 * RefreshPolicy::INTERVAL_MS;
   DisplayServiceTestAccess::step(display);
   CHECK(panel.refreshes == 3);
-  CHECK(panel.value_pixels(52, 36) == placeholder); // Failed CO2 sample arrived during refresh.
-  CHECK(panel.value_pixels(52, 93) == pm10);
+  CHECK(co2_area() == co2_placeholder); // Failed CO2 sample arrived during refresh.
+  CHECK(cell(2) == pressure);
   rtos.now_ms = 3 * RefreshPolicy::INTERVAL_MS;
   CHECK(DisplayServiceTestAccess::step(display) == UINT32_MAX);
   CHECK(panel.refreshes == 3);
   publish({.type = SensorType::CO2, .co2 = {545}});
   DisplayServiceTestAccess::step(display);
-  CHECK(panel.value_pixels(52, 36) == averaged_co2_pixels); // (450 + 640) / 2.
+  CHECK(co2_area() == averaged_co2_pixels); // (450 + 640) / 2.
 }
 
 TEST_CASE_METHOD(EventQueueFixture,
@@ -240,7 +248,7 @@ TEST_CASE_METHOD(EventQueueFixture,
   DisplayService service;
   SECTION("no panel") {
     CHECK(service.start());
-    service.update(UIManager{}.build_update({}));
+    service.update(UIManager{}.build_update({}, 0));
     CHECK(panel.refreshes == 0);
   }
   SECTION("panel initialization fails") {
@@ -252,13 +260,13 @@ TEST_CASE_METHOD(EventQueueFixture,
   SECTION("worker unavailable") {
     REQUIRE(service.init(panel));
     CHECK_FALSE(service.start());
-    service.update(UIManager{}.build_update({}));
+    service.update(UIManager{}.build_update({}, 0));
     CHECK(panel.frame.empty());
   }
   SECTION("panel rejects the frame") {
     REQUIRE(service.init(panel));
     DisplayServiceTestAccess::attach_worker(service);
-    service.update(UIManager{}.build_update({}));
+    service.update(UIManager{}.build_update({}, 0));
     panel.refresh_ok = false;
     CHECK(DisplayServiceTestAccess::step(service) == RefreshPolicy::INTERVAL_MS);
     panel.refresh_ok = true;
@@ -278,16 +286,16 @@ TEST_CASE_METHOD(EventQueueFixture, "Immediate snapshots skip the interval and u
   DisplayService service;
   REQUIRE(service.init(panel));
   DisplayServiceTestAccess::attach_worker(service);
-  const DisplayUpdate reading{{Screen::Diagnostic, {}}, {}};
-  const DisplayUpdate fast{{Screen::Diagnostic, {}}, {Refresh::Fast, true}};
-  const DisplayUpdate partial{{Screen::Diagnostic, {}}, {Refresh::Partial, true}};
+  const DisplayUpdate reading{{Screen::Summary, {}}, {}};
+  const DisplayUpdate fast{{Screen::Summary, {}}, {Refresh::Fast, true}};
+  const DisplayUpdate partial{{Screen::Summary, {}}, {Refresh::Partial, true}};
 
   // The first image is always a full refresh, whatever was asked.
   service.update(partial);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   CHECK(panel.modes == std::vector<Refresh>{Refresh::Full});
 
-  // A sensor update waits for the interval; an immediate snapshot does not,
+  // A sensor update waits for the interval; an immediate request does not,
   // and uses its own refresh rather than the pending sensor update's.
   rtos.now_ms = 1000;
   service.update(reading);
@@ -296,7 +304,7 @@ TEST_CASE_METHOD(EventQueueFixture, "Immediate snapshots skip the interval and u
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   CHECK(panel.modes.back() == Refresh::Partial);
 
-  // A sensor update after an immediate snapshot does not change its refresh.
+  // A sensor update after an immediate request does not change its refresh.
   service.update(partial);
   service.update(reading);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
@@ -324,7 +332,7 @@ TEST_CASE_METHOD(EventQueueFixture, "A full refresh follows the full interval an
   DisplayService service;
   REQUIRE(service.init(panel));
   DisplayServiceTestAccess::attach_worker(service);
-  const DisplayUpdate partial{{Screen::Diagnostic, {}}, {Refresh::Partial, true}};
+  const DisplayUpdate partial{{Screen::Summary, {}}, {Refresh::Partial, true}};
 
   service.update(partial);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
@@ -346,4 +354,66 @@ TEST_CASE_METHOD(EventQueueFixture, "A full refresh follows the full interval an
   rtos.now_ms += RefreshPolicy::INTERVAL_MS;
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   CHECK(panel.modes.back() == Refresh::Full);
+}
+
+namespace {
+// Black pixels inside a landscape rectangle.
+unsigned black_in(const RecordingPanel &panel, int x0, int y0, int w, int h) {
+  unsigned n = 0;
+  for (int x = x0; x < x0 + w; ++x) {
+    for (int y = y0; y < y0 + h; ++y) {
+      n += panel.is_black(x, y) ? 1 : 0;
+    }
+  }
+  return n;
+}
+} // namespace
+
+TEST_CASE_METHOD(EventQueueFixture, "Trend and System views draw their content",
+                 "[oneopenair][display_service]") {
+  RecordingPanel panel;
+  DisplayService service;
+  REQUIRE(service.init(panel));
+  DisplayServiceTestAccess::attach_worker(service);
+  // The plot area, right of the axis and above the time labels.
+  constexpr int PLOT_X = 32, PLOT_Y = 40, PLOT_W = 210, PLOT_H = 66;
+
+  DisplayUpdate trend_update{{Screen::Co2Trend, {}}, {Refresh::Fast, true}};
+  DisplayValues &trend = trend_update.values;
+  trend.page = 3;
+  trend.page_count = 8;
+  service.update(trend_update);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  const unsigned empty = black_in(panel, PLOT_X, PLOT_Y, PLOT_W, PLOT_H);
+  CHECK(empty > 0); // "Collecting data" and the grid
+
+  trend.plot.axis_step = 100;
+  trend.plot.count = Plot::POINTS;
+  for (int i = 0; i < Plot::POINTS; ++i) {
+    trend.plot.points[i] = static_cast<int16_t>(500 + 2 * i);
+  }
+  trend.plot.points[90] = Plot::GAP;
+  service.update(trend_update);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  const unsigned line = black_in(panel, PLOT_X, PLOT_Y, PLOT_W, PLOT_H);
+  CHECK(line != empty);
+  // The rising line ends at the top right and starts at the bottom left.
+  CHECK(black_in(panel, 236, PLOT_Y - 4, 10, 12) > 0);
+  CHECK(black_in(panel, PLOT_X, 96, 10, 12) > 0);
+
+  DisplayUpdate system_update{{Screen::System, {}}, {Refresh::Fast, true}};
+  DisplayValues &system = system_update.values;
+  system.page = 7;
+  system.page_count = 8;
+  service.update(system_update);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  const unsigned placeholders = black_in(panel, 150, 16, 96, 80);
+  std::snprintf(system.device.serial, sizeof(system.device.serial), "%s", "744dbdbffe1234");
+  std::snprintf(system.device.firmware, sizeof(system.device.firmware), "%s", "1.2.3");
+  system.device.model = "I-10PSL-DE";
+  system.device.last_reset = "Power on";
+  system.uptime_min = 125;
+  service.update(system_update);
+  REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
+  CHECK(black_in(panel, 150, 16, 96, 80) > placeholders);
 }

@@ -39,13 +39,15 @@ public:
   Orchestrator(const Orchestrator &) = delete;
   Orchestrator &operator=(const Orchestrator &) = delete;
 
+  // Shown on the System view.
+  void set_device_info(const DeviceInfo &device) { _ui_manager.set_device_info(device); }
   bool start();
   [[noreturn]] void run();
   bool process_next_event();
 
 private:
   void record_sensor_reading(const SensorData &reading);
-  void update_display();
+  void update_display(ui_model::Redraw redraw = ui_model::Redraw::None);
 
   Measures _readings{};
   UIManager _ui_manager;
