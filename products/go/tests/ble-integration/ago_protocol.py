@@ -237,6 +237,7 @@ ROUTE_POINT_FIELDS = (
 )
 
 # History session list entry keys
+ROUTE_SESSIONS_PER_PAGE = 3
 SESSION_ENTRY_KEYS = {"id", "pts", "ts"}
 MEASUREMENT_LOG_ENTRY_KEYS = {"session", "count", "first_ts", "last_ts", "version"}
 MEASUREMENT_RECORD_WIRE_SIZE = 39
@@ -354,6 +355,11 @@ def encode_command(cmd: str, **arguments: Any) -> bytes:
 def encode_history_list() -> bytes:
     """Build a History write payload: list sessions."""
     return cbor2.dumps({"op": "list"})
+
+
+def encode_history_set_name(session_id: int, name: str) -> bytes:
+    """Set a route name, or clear it with an empty string."""
+    return cbor2.dumps({"op": "set_name", "session": session_id, "name": name})
 
 
 def encode_history_start(session_id: int) -> bytes:

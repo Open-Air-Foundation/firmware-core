@@ -165,6 +165,7 @@ struct SessionEntry {
   uint32_t id;
   uint32_t point_count;
   time_t start_time;
+  std::string name{};
 };
 
 static std::vector<SessionEntry> sessions;
@@ -176,6 +177,7 @@ static uint32_t measurement_writer = 0;
 static uint32_t deleted_measurement = 0;
 static uint32_t total_capacity_kb = 0;
 static uint32_t used_kb = 0;
+static bool metadata_write_ok = true;
 static bool delete_route_returns = true;
 static uint32_t last_deleted_session_id = 0;
 
@@ -187,6 +189,7 @@ static void reset() {
   points.clear();
   total_capacity_kb = 0;
   used_kb = 0;
+  metadata_write_ok = true;
   delete_route_returns = true;
   last_deleted_session_id = 0;
 }
@@ -216,6 +219,24 @@ bool StorageService::resume_route(uint32_t /*session_id*/) { return true; }
 bool StorageService::route_file_exists(uint32_t session_id) const {
   return std::any_of(storage_spy::sessions.begin(), storage_spy::sessions.end(),
                      [session_id](const auto &session) { return session.id == session_id; });
+}
+bool StorageService::set_route_name(uint32_t session, std::string_view name) {
+  for (auto &entry : storage_spy::sessions) {
+    if (entry.id == session && storage_spy::metadata_write_ok) {
+      entry.name = name;
+      return true;
+    }
+  }
+  return false;
+}
+bool StorageService::read_route_name(uint32_t session, char *out, size_t capacity) const {
+  for (const auto &entry : storage_spy::sessions) {
+    if (entry.id == session && entry.name.size() < capacity) {
+      memcpy(out, entry.name.c_str(), entry.name.size() + 1);
+      return true;
+    }
+  }
+  return false;
 }
 bool StorageService::append_route_point(const RoutePoint & /*point*/) { return true; }
 bool StorageService::end_route() { return true; }
@@ -2941,10 +2962,10 @@ TEST_CASE("BLE: handle_history_list empty list sends one page with count zero") 
 TEST_CASE("BLE: handle_history_list paginates large session lists") {
   storage_spy::reset();
 
-  // 14 sessions → 3 pages (6 + 6 + 2)
-  for (uint32_t i = 0; i < 14; i++) {
-    storage_spy::sessions.push_back(
-        {10001 + i, static_cast<uint32_t>(100 + i * 10), static_cast<time_t>(1737000000 + i)});
+  // Page 257 exercises the widest possible pg, tpg and cnt encodings.
+  const std::string name(32, 'x');
+  for (uint32_t i = 0; i < 772; ++i) {
+    storage_spy::sessions.push_back({70000 + i, UINT32_MAX, INT64_MAX, i == 0 ? "" : name});
   }
 
   StorageService storage(*null_cache_ptr, *null_nand_ptr);
@@ -2956,39 +2977,42 @@ TEST_CASE("BLE: handle_history_list paginates large session lists") {
 
   svc.handle_history_list();
 
-  REQUIRE(history_char.set_value_count == 3);
-  REQUIRE(history_char.all_values.size() == 3);
-
-  // Page 1: 6 sessions
-  {
-    const auto &val = history_char.all_values[0];
-    REQUIRE(val[0] == 0x00);
+  REQUIRE(history_char.all_values.size() == 258);
+  uint32_t next_id = 70000;
+  for (size_t page = 0; page < history_char.all_values.size(); ++page) {
+    const auto &val = history_char.all_values[page];
+    REQUIRE(val[0] == 0);
+    CHECK(val.size() <= 253);
     auto entries = decode_cbor_map(val.data() + 1, val.size() - 1);
-    CHECK(find_entry(entries, "type")->text_val == "sessions");
-    CHECK(find_entry(entries, "pg")->uint_val == 1);
-    CHECK(find_entry(entries, "tpg")->uint_val == 3);
-    CHECK(find_entry(entries, "cnt")->uint_val == 14);
-  }
+    CHECK(find_entry(entries, "pg")->uint_val == page + 1);
+    CHECK(find_entry(entries, "tpg")->uint_val == 258);
+    CHECK(find_entry(entries, "cnt")->uint_val == 772);
 
-  // Page 2: 6 sessions
-  {
-    const auto &val = history_char.all_values[1];
-    REQUIRE(val[0] == 0x00);
-    auto entries = decode_cbor_map(val.data() + 1, val.size() - 1);
-    CHECK(find_entry(entries, "pg")->uint_val == 2);
-    CHECK(find_entry(entries, "tpg")->uint_val == 3);
-    CHECK(find_entry(entries, "cnt")->uint_val == 14);
+    CborParser parser;
+    CborValue root, sessions, item;
+    REQUIRE(cbor_parser_init(val.data() + 1, val.size() - 1, 0, &parser, &root) == CborNoError);
+    REQUIRE(cbor_value_map_find_value(&root, "sessions", &sessions) == CborNoError);
+    REQUIRE(cbor_value_enter_container(&sessions, &item) == CborNoError);
+    const size_t page_count = page + 1 == history_char.all_values.size() ? 1 : 3;
+    for (size_t i = 0; i < page_count; ++i) {
+      CborValue field;
+      uint64_t id = 0;
+      REQUIRE(cbor_value_map_find_value(&item, "id", &field) == CborNoError);
+      REQUIRE(cbor_value_get_uint64(&field, &id) == CborNoError);
+      REQUIRE(id == next_id++);
+      REQUIRE(cbor_value_map_find_value(&item, "name", &field) == CborNoError);
+      if (id == 70000) {
+        CHECK(!cbor_value_is_valid(&field));
+      } else {
+        bool matches = false;
+        REQUIRE(cbor_value_text_string_equals(&field, name.c_str(), &matches) == CborNoError);
+        CHECK(matches);
+      }
+      REQUIRE(cbor_value_advance(&item) == CborNoError);
+    }
+    CHECK(cbor_value_at_end(&item));
   }
-
-  // Page 3: 2 sessions (remainder)
-  {
-    const auto &val = history_char.all_values[2];
-    REQUIRE(val[0] == 0x00);
-    auto entries = decode_cbor_map(val.data() + 1, val.size() - 1);
-    CHECK(find_entry(entries, "pg")->uint_val == 3);
-    CHECK(find_entry(entries, "tpg")->uint_val == 3);
-    CHECK(find_entry(entries, "cnt")->uint_val == 14);
-  }
+  CHECK(history_char.all_values[256].size() == 253);
 }
 
 TEST_CASE("BLE: handle_history_start sends error for non-existent session") {
@@ -3387,6 +3411,137 @@ TEST_CASE("BLE: notify_history_error sends error notification") {
       decode_cbor_map(history_char.last_value.data() + 1, history_char.last_value.size() - 1);
   CHECK(find_entry(entries, "type")->text_val == "error");
   CHECK(find_entry(entries, "err")->text_val == "session_active");
+}
+
+TEST_CASE("BLE: set_name requires a route ID and an explicit valid UTF-8 name") {
+  std::string name = u8" walk=🌳 ";
+  bool include_name = true;
+  bool text = true;
+  bool measurements = false;
+  uint32_t session = 10042;
+  auto expected = BleHistoryOp::SetName;
+  SECTION("spaces, equals and multibyte text") {}
+  SECTION("empty string clears") { name.clear(); }
+  SECTION("32 UTF-8 bytes") { name = std::string(28, 'x') + u8"🌳"; }
+  SECTION("ASCII controls other than CR LF NUL are allowed") { name = "a\tb"; }
+  SECTION("33 UTF-8 bytes") {
+    name = std::string(29, 'x') + u8"🌳";
+    expected = BleHistoryOp::InvalidName;
+  }
+  SECTION("missing name") {
+    include_name = false;
+    expected = BleHistoryOp::InvalidName;
+  }
+  SECTION("non-text name") {
+    text = false;
+    expected = BleHistoryOp::InvalidName;
+  }
+  SECTION("missing session") {
+    session = 0;
+    expected = BleHistoryOp::InvalidName;
+  }
+  SECTION("measurement log") {
+    measurements = true;
+    expected = BleHistoryOp::InvalidName;
+  }
+  SECTION("invalid bytes") {
+    name = GENERATE(std::string("a\0b", 3), std::string("a\nb"), std::string("a\rb"),
+                    std::string("\xc0\xaf"), std::string("\xed\xa0\x80"), std::string("\xe2\x82"));
+    expected = BleHistoryOp::InvalidName;
+  }
+  uint8_t buf[128];
+  CborEncoder encoder, map;
+  cbor_encoder_init(&encoder, buf, sizeof(buf), 0);
+  cbor_encoder_create_map(&encoder, &map, 1 + include_name + (session != 0) + measurements);
+  if (include_name) {
+    cbor_encode_text_stringz(&map, "name");
+    if (text) {
+      cbor_encode_text_string(&map, name.data(), name.size());
+    } else {
+      cbor_encode_uint(&map, 42);
+    }
+  }
+  if (session) {
+    cbor_encode_text_stringz(&map, "session");
+    cbor_encode_uint(&map, session);
+  }
+  if (measurements) {
+    cbor_encode_text_stringz(&map, "kind");
+    cbor_encode_text_stringz(&map, "measurements");
+  }
+  cbor_encode_text_stringz(&map, "op");
+  cbor_encode_text_stringz(&map, "set_name");
+  REQUIRE(cbor_encoder_close_container(&encoder, &map) == CborNoError);
+  const auto result =
+      BleService::decode_history_write(buf, cbor_encoder_get_buffer_size(&encoder, buf));
+  REQUIRE(result.op == expected);
+  if (expected == BleHistoryOp::SetName) {
+    CHECK(result.session_id == session);
+    CHECK(result.name == name);
+  }
+}
+
+TEST_CASE("BLE: set_name acknowledges only authenticated, persisted route edits") {
+  storage_spy::reset();
+  storage_spy::sessions = {{10001, 0, 0, "previous"}};
+  StorageService storage(*null_cache_ptr, *null_nand_ptr);
+  BleService svc(nullptr, storage, default_ble_server);
+  MockBleCharacteristic history;
+  BleServiceTestAccess::set_history_char(svc, &history);
+  BleServiceTestAccess::set_connected(svc, true);
+  default_ble_server.peer_authenticated = true;
+  uint32_t session = 10001;
+  const char *name = "new";
+  const char *error = nullptr;
+  SECTION("saved") {}
+  SECTION("cleared") { name = ""; }
+  SECTION("missing route") {
+    session = 12345;
+    error = "session_not_found";
+  }
+  SECTION("failed save") {
+    storage_spy::metadata_write_ok = false;
+    error = "flash_error";
+  }
+  SECTION("unauthenticated") {
+    default_ble_server.peer_authenticated = false;
+    svc.handle_history_set_name(session, name);
+    CHECK(history.last_value.empty());
+    CHECK(storage_spy::sessions.front().name == "previous");
+    return;
+  }
+  svc.handle_history_set_name(session, name);
+  REQUIRE(!history.last_value.empty());
+  auto entries = decode_cbor_map(history.last_value.data() + 1, history.last_value.size() - 1);
+  if (error) {
+    CHECK(find_entry(entries, "err")->text_val == error);
+    CHECK(storage_spy::sessions.front().name == "previous");
+  } else {
+    CHECK(find_entry(entries, "type")->text_val == "name_set");
+    CHECK(find_entry(entries, "session")->uint_val == session);
+    CHECK(storage_spy::sessions.front().name == name);
+  }
+}
+
+TEST_CASE("BLE: History compares the full CBOR key and operation") {
+  using namespace std::string_view_literals;
+  std::string_view key = "op";
+  std::string_view op = "list";
+  SECTION("embedded NUL in key") { key = "op\0suffix"sv; }
+  SECTION("embedded NUL in operation") { op = "list\0suffix"sv; }
+  SECTION("key fills the 32-byte buffer") { key = "0123456789abcdef0123456789abcdef"; }
+  SECTION("operation fills the 16-byte buffer") { op = "0123456789abcdef"; }
+
+  uint8_t buf[64];
+  CborEncoder encoder, map;
+  cbor_encoder_init(&encoder, buf, sizeof(buf), 0);
+  cbor_encoder_create_map(&encoder, &map, 1);
+  cbor_encode_text_string(&map, key.data(), key.size());
+  cbor_encode_text_string(&map, op.data(), op.size());
+  REQUIRE(cbor_encoder_close_container(&encoder, &map) == CborNoError);
+  const auto result =
+      BleService::decode_history_write(buf, cbor_encoder_get_buffer_size(&encoder, buf));
+  CHECK(result.op == BleHistoryOp::Invalid);
 }
 
 TEST_CASE("BLE: decode_history_write decodes delete operation") {

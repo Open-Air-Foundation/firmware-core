@@ -97,6 +97,9 @@ export any routes and measurement logs you need to keep, and run one test proces
   restart during notification tests. The original session is not restored.
 - `TestHistoryDelete::test_delete_session` deletes an existing non-active
   route. Deleted data is not restored.
+- `test_history_names.py` stops any active session, temporarily sets GPS Off,
+  and creates test routes. Cleanup deletes those routes and restores the GPS
+  preference.
 - `test_measurement_history.py::test_delete_closed_log_ends_export` deletes one
   existing measurement log when logging is already disabled. Other measurement
   History cases use existing logs and do not change the logging preference.
@@ -258,6 +261,15 @@ least one point and at most 65,535 points; they skip when no eligible session ex
   active download returns `"no_active_download"`
 - **Delete**: a nonexistent session returns `"session_not_found"`; deleting a
   listed non-active session returns `"deleted"` and removes only that session
+
+### `test_history_names.py` — Route Names
+
+Verifies setting a name while recording, renaming while paused and after Stop,
+and clearing the name. It checks the History acknowledgment and reads each
+change back from the session list. Rejected writes preserve the saved name.
+A second test creates four named routes to verify the three-entry page limit
+and read all four names back. Use a bonded Go with a negotiated MTU of at least
+256 for the largest session-list notification.
 
 ### `test_measurement_history.py` — Measurement Logs
 

@@ -247,6 +247,19 @@ verbatim. One storage mutex covers the route existence check through
 publication. Metadata reads, route creation, deletion, and clearing take
 the same mutex.
 
+#### Route Name
+
+`set_route_name()` writes the `name` field for an existing session. Clearing
+the name writes an empty value (`name=`). Both operations preserve the timing
+fields and route points. A later clock correction preserves the name.
+
+`read_route_name()` returns the stored text in the caller's buffer. A cleared
+field returns an empty string. A missing field, an unreadable file, or a value
+that cannot fit with its NUL terminator returns false. The BLE service includes
+the name only after a successful read of nonempty text. See the
+[BLE naming command](../go_ble_client.md#set-a-route-name)
+for client input rules.
+
 #### Companion Timing Metadata
 
 Tracking timestamps each point using wall time at session start plus elapsed

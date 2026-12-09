@@ -316,7 +316,7 @@ Events are dispatched by type:
 | `BleConnected` | Push current measures/status/config, dismiss passkey overlay |
 | `BleDisconnected` | Dismiss passkey overlay |
 | `BleConfigWrite` | Decode config/command write and apply it |
-| `BleHistoryWrite` | Decode history export request and delegate to BLE service |
+| `BleHistoryWrite` | Decode history export or route naming request and delegate to BLE service |
 | `BlePairingRequest` | Show passkey overlay |
 | `BleAuthComplete` | On success (encrypted): mark onboarding done, dismiss overlay / leave setup session to Home. On failure: leave onboarding untouched; setup session returns to `Screen::GettingStarted` (stays active for retry), else dismiss to Home |
 | `Co2CalibrationDone` | Show result snackbar, notify BLE command result, update display |

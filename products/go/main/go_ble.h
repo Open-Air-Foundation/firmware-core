@@ -116,12 +116,14 @@ struct BleConfigDecodeResult {
 
 /// Operation type for a History characteristic write.
 enum class BleHistoryOp : uint8_t {
-  List,    ///< Request session list
-  Start,   ///< Start download — session_id is set
-  Fill,    ///< Retransmit points — point_indices[] and point_count are set
-  End,     ///< End download
-  Delete,  ///< Delete a single session — session_id is set
-  Invalid, ///< Decode failed or unknown op
+  List,        ///< Request session list
+  Start,       ///< Start download — session_id is set
+  Fill,        ///< Retransmit points — point_indices[] and point_count are set
+  End,         ///< End download
+  Delete,      ///< Delete a single session — session_id is set
+  SetName,     ///< Update a route name
+  InvalidName, ///< Invalid set_name request
+  Invalid,     ///< Decode failed or unknown op
 };
 
 /// Result of decoding a History characteristic write.
@@ -129,7 +131,9 @@ struct BleHistoryDecodeResult {
   bool measurement_log = false;
   uint32_t after = 0;
   BleHistoryOp op = BleHistoryOp::Invalid;
-  uint32_t session_id = 0; ///< Valid when op == Start or Delete
+  uint32_t session_id = 0; ///< Valid for Start, Delete, and SetName
+  static constexpr size_t MAX_NAME_BYTES = 32;
+  char name[MAX_NAME_BYTES + 1]{};
 
   static constexpr size_t MAX_FILL_POINTS = 50;
   uint32_t point_indices[MAX_FILL_POINTS] = {};
@@ -274,6 +278,7 @@ public:
   /// The caller (orchestrator) must check for active tracking session
   /// conflict before calling this method.
   void handle_history_delete(uint32_t session_id);
+  void handle_history_set_name(uint32_t session_id, const char *name);
 
   /// Send a history error notification on the History characteristic.
   /// Convenience for the orchestrator to report errors it detects
@@ -417,6 +422,7 @@ private:
                              const GoSettings &cur);
 
   /// Send a CBOR control response on the History characteristic (tag 0x00).
+  void notify_history_session(const char *type, uint32_t session_id);
   bool send_history_cbor(const uint8_t *cbor_data, size_t cbor_len);
 
   /// Send a binary data chunk on the History characteristic (tag 0x01).

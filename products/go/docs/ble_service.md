@@ -104,7 +104,8 @@ ordering and [`go_ble.h`](../main/go_ble.h) for full signatures.
 
 | Method | Description |
 |---|---|
-| `handle_history_list()` | Reads sessions from storage, sends paginated CBOR session list notifications (6 per page). |
+| `handle_history_list()` | Reads sessions from storage, sends paginated CBOR session list notifications (3 per page). Includes a name when `read_route_name()` returns nonempty text. |
+| `handle_history_set_name(session_id, name)` | Saves or clears the route name through `StorageService::set_route_name()` and acknowledges a successful save. |
 | `handle_history_start(session_id)` | Verifies the route file exists, sends `"started"`, streams all points as binary, then sends `"done"`. Existing empty sessions complete with zero points. Aborts with `"error"` on flash failure. |
 | `handle_history_fill(point_indices, count)` | Sends binary notifications for requested points, then `"done"`. |
 | `handle_history_end()` | Releases the active export and measurement-file protection, then sends `"ended"` when authenticated. |
@@ -420,9 +421,9 @@ stateDiagram-v2
     Ready --> Idle: delete exported session
 ```
 
-- **Idle**: `_export_active = false`. Accepts `list`, `start`, and `delete`.
+- **Idle**: `_export_active = false`. Accepts `list`, `set_name`, `start`, and `delete`.
 - **Streaming**: Server is in blocking loop. Transitions to Ready when done.
-- **Ready**: `_export_active = true`. Accepts `fill`, `end`, `list`, `start`
+- **Ready**: `_export_active = true`. Accepts `fill`, `end`, `list`, `set_name`, `start`
   (new start implicitly ends current), and `delete` (ends export if deleting
   the exported session).
 - **list** is allowed regardless of export state once the orchestrator can

@@ -202,6 +202,10 @@ public:
   /// Apply distinct key/value edits to an existing route. Keys are 1–32 bytes.
   /// Preserve other lines verbatim. A missing legacy companion starts empty.
   bool update_route_metadata(uint32_t session_id, std::initializer_list<MetadataField> fields);
+  /// An empty name clears the route name.
+  bool set_route_name(uint32_t session_id, std::string_view name);
+  /// Read the stored name into a NUL-terminated buffer. Use out only on success.
+  bool read_route_name(uint32_t session_id, char *out, size_t capacity) const;
   bool write_route_time_metadata(uint32_t session_id, const RouteTimeMetadata &metadata);
 
   /// A missing or invalid d/n pair leaves out unchanged.
@@ -413,5 +417,7 @@ private:
   void format_route_path(uint32_t session_id, char *out, size_t out_len) const;
   void format_route_metadata_path(uint32_t session_id, const char *suffix, char *out,
                                   size_t out_len) const;
+  /// Caller holds the metadata mutex.
+  FILE *open_route_metadata(uint32_t session_id) const;
   bool remove_route_metadata(uint32_t session_id) const;
 };

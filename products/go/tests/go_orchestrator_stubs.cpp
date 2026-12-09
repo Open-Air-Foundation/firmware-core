@@ -198,6 +198,8 @@ bool ble_history_fill_called = false;
 bool ble_history_end_called = false;
 bool ble_history_delete_called = false;
 uint32_t ble_history_delete_session = 0;
+uint32_t ble_named_session = 0;
+std::string ble_session_name;
 bool ble_notify_history_error_called = false;
 const char *ble_last_history_error = nullptr;
 size_t ble_pending_config_len = 0;
@@ -447,6 +449,8 @@ void reset() {
   ble_history_end_called = false;
   ble_history_delete_called = false;
   ble_history_delete_session = 0;
+  ble_named_session = 0;
+  ble_session_name.clear();
   ble_notify_history_error_called = false;
   ble_last_history_error = nullptr;
   ble_pending_config_len = 0;
@@ -1104,6 +1108,11 @@ void BleService::handle_history_end() {
   test_spy::ble_history_end_called = true;
   _export_active = false;
   _storage.release_measurement_log();
+}
+
+void BleService::handle_history_set_name(uint32_t session_id, const char *name) {
+  test_spy::ble_named_session = session_id;
+  test_spy::ble_session_name = name;
 }
 
 void BleService::handle_history_delete(uint32_t session_id) {

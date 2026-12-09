@@ -219,6 +219,8 @@ extern bool ble_history_fill_called;
 extern bool ble_history_end_called;
 extern bool ble_history_delete_called;
 extern uint32_t ble_history_delete_session;
+extern uint32_t ble_named_session;
+extern std::string ble_session_name;
 extern bool ble_notify_history_error_called;
 extern const char *ble_last_history_error;
 extern size_t ble_pending_config_len;
@@ -16336,6 +16338,28 @@ extern uint32_t ble_measurement_list_after;
 extern uint32_t ble_measurement_start;
 extern uint32_t ble_measurement_delete;
 } // namespace test_spy
+
+TEST_CASE("BLE route names can be edited during and after a session", "[Orchestrator][ble]") {
+  TestFixture f;
+  auto orch = f.make_orchestrator();
+  REQUIRE(A::start_tracking(orch));
+  const auto session = A::tracking_session_id(orch);
+  SECTION("recording") {}
+  SECTION("paused") { REQUIRE(A::pause_tracking(orch)); }
+  SECTION("stopped") { A::stop_tracking(orch); }
+  const auto state = A::tracking_state(orch);
+  auto &request = test_spy::ble_history_decode_result;
+  request.op = BleHistoryOp::SetName;
+  request.session_id = session;
+  strcpy(request.name, "walk");
+  test_spy::ble_pending_history_len = 1;
+  Event event{};
+  event.type = EventType::BleHistoryWrite;
+  A::dispatch(orch, event);
+  CHECK(test_spy::ble_named_session == session);
+  CHECK(test_spy::ble_session_name == "walk");
+  CHECK(A::tracking_state(orch) == state);
+}
 
 TEST_CASE("Measurement History commands dispatch independently of tracking identifiers",
           "[Orchestrator][logs][ble]") {

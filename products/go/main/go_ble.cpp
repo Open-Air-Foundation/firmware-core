@@ -31,6 +31,7 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstring>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -103,8 +104,9 @@ static constexpr size_t MAX_NOTIFY_PAYLOAD = 244;
 static constexpr uint16_t HISTORY_READ_BATCH = 4;
 static constexpr uint32_t NOTIFY_RETRY_DELAY_MS = 1;
 
-/// Sessions per page in paginated list response.
-static constexpr uint16_t SESSIONS_PER_PAGE = 6;
+/// Maximum number of tracking sessions per BLE History list notification.
+/// Three named sessions can use 252 CBOR bytes plus the one-byte History tag.
+static constexpr uint16_t SESSIONS_PER_PAGE = 3;
 
 namespace {
 
@@ -192,6 +194,23 @@ void encode_pm25_correction(CborEncoder &map, const Pm25Correction &correction) 
   cbor_encoder_close_container(&value, &values);
 
   cbor_encoder_close_container(&map, &value);
+}
+
+bool decode_route_name(const CborValue &value,
+                       char (&name)[BleHistoryDecodeResult::MAX_NAME_BYTES + 1]) {
+  using namespace std::string_view_literals;
+  if (!cbor_value_is_text_string(&value)) {
+    return false;
+  }
+  size_t length = sizeof(name);
+  if (cbor_value_copy_text_string(&value, name, &length, nullptr) != CborNoError ||
+      length > BleHistoryDecodeResult::MAX_NAME_BYTES) {
+    return false;
+  }
+  if (cbor_value_validate(&value, CborValidateUtf8) != CborNoError) {
+    return false;
+  }
+  return std::string_view(name, length).find_first_of("\r\n\0"sv) == std::string_view::npos;
 }
 
 bool read_uint(CborValue &value, uint64_t &out) {
@@ -1115,7 +1134,14 @@ void BleService::handle_history_list() {
     for (uint16_t i = 0; i < page_count; i++) {
       uint16_t idx = start + i;
       CborEncoder sess_map;
-      cbor_encoder_create_map(&arr, &sess_map, 3);
+      char name[BleHistoryDecodeResult::MAX_NAME_BYTES + 1];
+      const bool named =
+          _storage.read_route_name(session_ids[idx], name, sizeof(name)) && name[0] != '\0';
+      cbor_encoder_create_map(&arr, &sess_map, named ? 4 : 3);
+      if (named) {
+        cbor_encode_text_stringz(&sess_map, BLE_KEY_NAME);
+        cbor_encode_text_stringz(&sess_map, name);
+      }
 
       cbor_encode_text_stringz(&sess_map, BLE_KEY_ID);
       cbor_encode_uint(&sess_map, session_ids[idx]);
@@ -1144,6 +1170,10 @@ void BleService::handle_history_list() {
 
     cbor_encoder_close_container(&encoder, &map);
 
+    if (cbor_encoder_get_extra_bytes_needed(&encoder) != 0) {
+      AG_LOGW(TAG, "session list encode overflow");
+      return;
+    }
     size_t len = cbor_encoder_get_buffer_size(&encoder, buf);
     if (!send_history_cbor(buf, len)) {
       return;
@@ -1262,14 +1292,32 @@ void BleService::handle_history_delete(uint32_t session_id) {
     return;
   }
 
-  // Send "deleted" CBOR response: {"type": "deleted", "session": <id>}
+  notify_history_session(BLE_VAL_TYPE_DELETED, session_id);
+}
+
+void BleService::handle_history_set_name(uint32_t session_id, const char *name) {
+  if (!is_authenticated() || _history_char == nullptr) {
+    return;
+  }
+  if (!_storage.route_file_exists(session_id)) {
+    notify_history_error(BLE_VAL_ERR_SESSION_NOT_FOUND);
+    return;
+  }
+  if (!_storage.set_route_name(session_id, name)) {
+    notify_history_error(BLE_VAL_ERR_FLASH_ERROR);
+    return;
+  }
+  notify_history_session(BLE_VAL_TYPE_NAME_SET, session_id);
+}
+
+void BleService::notify_history_session(const char *type, uint32_t session_id) {
   uint8_t buf[CBOR_BUF_SIZE];
   CborEncoder encoder;
   cbor_encoder_init(&encoder, buf, sizeof(buf), 0);
   CborEncoder map;
   cbor_encoder_create_map(&encoder, &map, 2);
   cbor_encode_text_stringz(&map, BLE_KEY_TYPE);
-  cbor_encode_text_stringz(&map, BLE_VAL_TYPE_DELETED);
+  cbor_encode_text_stringz(&map, type);
   cbor_encode_text_stringz(&map, BLE_KEY_SESSION);
   cbor_encode_uint(&map, session_id);
   cbor_encoder_close_container(&encoder, &map);
@@ -2561,39 +2609,45 @@ BleHistoryDecodeResult BleService::decode_history_write(const uint8_t *buf, size
       cbor_value_enter_container(&root, &it) != CborNoError) {
     return {};
   }
-  char op[16]{};
+  bool valid_name = false;
+  char op_text[16];
+  std::string_view op;
   while (!cbor_value_at_end(&it)) {
-    char key[32]{};
-    size_t size = sizeof(key);
+    char key_text[32];
+    size_t size = sizeof(key_text);
     if (!cbor_value_is_text_string(&it) ||
-        cbor_value_copy_text_string(&it, key, &size, &it) != CborNoError) {
+        cbor_value_copy_text_string(&it, key_text, &size, &it) != CborNoError) {
       return {};
     }
-    if (strcmp(key, BLE_KEY_OP) == 0) {
-      size = sizeof(op);
+    const std::string_view key(key_text, size);
+    if (key == BLE_KEY_OP) {
+      size = sizeof(op_text);
       if (!cbor_value_is_text_string(&it) ||
-          cbor_value_copy_text_string(&it, op, &size, nullptr) != CborNoError) {
+          cbor_value_copy_text_string(&it, op_text, &size, nullptr) != CborNoError) {
         return {};
       }
-    } else if (strcmp(key, "kind") == 0) {
+      op = {op_text, size};
+    } else if (key == BLE_KEY_NAME) {
+      valid_name = decode_route_name(it, result.name);
+    } else if (key == "kind") {
       bool matches = false;
       if (!cbor_value_is_text_string(&it) ||
           cbor_value_text_string_equals(&it, "measurements", &matches) != CborNoError || !matches) {
         return {};
       }
       result.measurement_log = true;
-    } else if (strcmp(key, "after") == 0 || strcmp(key, BLE_KEY_SESSION) == 0) {
+    } else if (key == "after" || key == BLE_KEY_SESSION) {
       uint64_t value = 0;
       if (!cbor_value_is_unsigned_integer(&it) ||
           cbor_value_get_uint64(&it, &value) != CborNoError || value > UINT32_MAX) {
         return {};
       }
-      if (strcmp(key, "after") == 0) {
+      if (key == "after") {
         result.after = static_cast<uint32_t>(value);
       } else {
         result.session_id = static_cast<uint32_t>(value);
       }
-    } else if (strcmp(key, BLE_KEY_PTS) == 0) {
+    } else if (key == BLE_KEY_PTS) {
       CborValue arr;
       if (!cbor_value_is_array(&it) || cbor_value_enter_container(&it, &arr) != CborNoError) {
         return {};
@@ -2623,16 +2677,20 @@ BleHistoryDecodeResult BleService::decode_history_write(const uint8_t *buf, size
   if (cbor_value_leave_container(&root, &it) != CborNoError) {
     return {};
   }
-  if (strcmp(op, BLE_VAL_OP_LIST) == 0) {
+  if (op == BLE_VAL_OP_LIST) {
     result.op = BleHistoryOp::List;
-  } else if (strcmp(op, BLE_VAL_OP_START) == 0) {
+  } else if (op == BLE_VAL_OP_START) {
     result.op = BleHistoryOp::Start;
-  } else if (strcmp(op, BLE_VAL_OP_FILL) == 0) {
+  } else if (op == BLE_VAL_OP_FILL) {
     result.op = BleHistoryOp::Fill;
-  } else if (strcmp(op, BLE_VAL_OP_END) == 0) {
+  } else if (op == BLE_VAL_OP_END) {
     result.op = BleHistoryOp::End;
-  } else if (strcmp(op, BLE_VAL_OP_DELETE) == 0) {
+  } else if (op == BLE_VAL_OP_DELETE) {
     result.op = BleHistoryOp::Delete;
+  } else if (op == BLE_VAL_OP_SET_NAME) {
+    result.op = valid_name && result.session_id != 0 && !result.measurement_log
+                    ? BleHistoryOp::SetName
+                    : BleHistoryOp::InvalidName;
   }
   return result;
 }
