@@ -70,6 +70,9 @@ Tracking supports:
 - The same controls through a connected phone over BLE.
 - GPS plus sensor data stored together as route points.
 - A session ID identifying each stored tracking session.
+- Adding, changing, or clearing a route name from a connected phone while
+  recording, while paused, or after tracking stops. The name appears in the
+  phone’s route history.
 - Exporting stored route history to the phone over BLE.
 
 Start Tracking offers a duration or Off for manual stopping. The timer can be

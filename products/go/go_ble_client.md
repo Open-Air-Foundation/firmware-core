@@ -249,7 +249,7 @@ There is no supported build-time or runtime option to disable BLE security.
 | Measures | `d1c0c0a1-...` | Read, Notify | Live sensor + GPS data |
 | Status | `d1c0c0a2-...` | Read, Notify | Device status snapshot |
 | Config | `d1c0c0a3-...` | Read, Write, Notify | Get/set config, execute commands |
-| History | `d1c0c0a4-...` | Write, Notify | Stored route and measurement-log export |
+| History | `d1c0c0a4-...` | Write, Notify | Stored route and measurement-log export, route naming |
 
 All UUIDs share the base `d1c0c0aX-6b48-4b2a-9b1d-59f9f2b0a1e1` where `X`
 is the characteristic index (1–4).
@@ -313,7 +313,7 @@ contains the full snapshot.
 | Status Tracking Notify | 42–46 B while active | 46 B | One notification carrying `tracking`, `session`, `trk`, `stop`, and `rem_min` |
 | Config Read | — | <512 B | Read-Long / Read Blob |
 | Config Notify | — | <180 B | One notification when MTU is at least 185 |
-| History control | ~40 B; larger for lists | Varies with list metadata | One notification per response; request MTU 512 |
+| History control | ~40 B; larger for lists | Up to 253 B for a route list page | One notification per response; request MTU 512 |
 | History data | 159 B (4 measurements), 227 B (4 route points) | 227 B | Up to four records on Start, one on Fill; see §12 for MTU requirements |
 | OTA data | — | `MTU - 3` (509 B at MTU 512) | Sequential Write Without Response |
 
@@ -1143,7 +1143,7 @@ Every History notification starts with a **1-byte type tag**:
 
 | Tag | Content | Meaning |
 |---|---|---|
-| `0x00` | CBOR map | Control response (session list, started, done, ended, error) |
+| `0x00` | CBOR map | Control response (session list, name_set, started, done, ended, error) |
 | `0x01` | Binary data | Route or measurement record chunk |
 
 **Important**: Strip the first byte before decoding. CBOR payloads start at
@@ -1170,6 +1170,26 @@ For measurement logs, request one file at a time using a sequence cursor:
 
 Use the response's `next` as the next request's `after` (default 0).
 Stop when `logs` is empty and `next` is 0.
+
+#### Set a Route Name
+
+BLE History is the only interface for editing a route name. Use `set_name`
+while the session is Recording, Paused, or stopped. Use the numeric
+`session` ID from Status for the current
+route, or the `id` from the [session list](#session-list) for any stored route.
+Omit `kind`. Different routes can share a name.
+
+```json
+{"op": "set_name", "session": 10042, "name": "Morning walk"}
+```
+
+The required `name` field is CBOR text, up to **32 UTF-8 bytes**. Go preserves
+spaces and punctuation. Carriage return, line feed, and NUL are invalid.
+To clear the name, send the same request with `"name": ""`.
+
+Subscribe to History before writing. Wait for [`name_set`](#route-name-saved)
+with the matching session ID before showing the edit as saved. If the
+connection drops before the reply, re-list the route to check its saved name.
 
 #### Start Download
 
@@ -1260,11 +1280,12 @@ with pagination metadata. Collect pages until `"pg" == "tpg"`.
 {
   "type": "sessions",
   "sessions": [
-    {"id": 10001, "pts": 150, "ts": 1737000000},
-    {"id": 10002, "pts": 300, "ts": 1737100000}
+    {"id": 10001, "pts": 150, "ts": 1737000000, "name": "Morning walk"},
+    {"id": 10002, "pts": 300, "ts": 1737100000},
+    {"id": 10003, "pts": 0, "ts": 0}
   ],
   "pg": 1,
-  "tpg": 3,
+  "tpg": 5,
   "cnt": 13
 }
 ```
@@ -1272,13 +1293,14 @@ with pagination metadata. Collect pages until `"pg" == "tpg"`.
 | Field | Type | Description |
 |---|---|---|
 | `"id"` | uint | Session ID |
+| `"name"` | text | Optional route name. Unnamed sessions, including older routes and cleared names, omit this field. |
 | `"pts"` | uint | Number of route points in this session |
 | `"ts"` | uint | Session start time (unix seconds), or 0 when the session has no points |
 | `"pg"` | uint | Current page number (1-based) |
 | `"tpg"` | uint | Total number of pages |
 | `"cnt"` | uint | Total number of sessions across all pages |
 
-Sessions are paginated in groups of 6 per notification. There is no hard
+Sessions are paginated in groups of 3 per notification. There is no hard
 cap on the total number of sessions — all sessions stored on the device
 are included. If the device has no sessions, a single page is sent with
 an empty `"sessions"` array and `"cnt": 0`.
@@ -1414,6 +1436,14 @@ Sent in response to a successful `{"op": "delete"}`.
 |---|---|---|
 | `"session"` | uint | Route session ID or measurement file sequence that was deleted |
 
+#### Route Name Saved
+
+Go sends the same acknowledgment after saving or clearing a route name.
+
+```json
+{"type": "name_set", "session": 10042}
+```
+
 #### Error
 
 Sent when an operation fails.
@@ -1425,8 +1455,9 @@ Sent when an operation fails.
 | Error String | Cause |
 |---|---|
 | `"session_not_found"` | The requested route session ID does not exist |
+| `"invalid_name"` | `set_name` has a missing or invalid name, a missing or zero session ID, or `kind:"measurements"`. The previous name is preserved. |
 | `"no_active_download"` | `fill` was sent without an active export |
-| `"flash_error"` | Measurement snapshot setup failed (including missing file or sync failure), or a record read failed |
+| `"flash_error"` | Measurement snapshot setup failed (including missing file or sync failure), a record read failed, or a route name could not be saved |
 | `"delete_failed"` | File deletion failed, including a missing log or the current measurement writer |
 | `"unsupported_export"` | Export exceeds 65,535 records |
 | `"invalid_index"` | A measurement `fill` index is outside the fixed export count |
@@ -1947,6 +1978,8 @@ finish without a timeout.
 - **History notifications**: initial binary chunks contain up to four records:
   227 application bytes for routes (MTU at least 230), or 159 for measurement logs
   (MTU at least 162). These binary minima do not cover all CBOR control responses.
+  A route list page with three named sessions can reach
+  **253 bytes including its tag**, requiring a negotiated **MTU of at least 256**.
   Request the preferred **MTU 512** to leave room for CBOR list responses.
   Batches do not shrink to fit a smaller MTU. Fill responses contain one record.
 - **OTA Data writes**: use Write Without Response with chunks no larger than
@@ -1968,8 +2001,9 @@ errors and [Config Response](#response) for validation and persistence behavior.
 | Error | Meaning | Recovery |
 |---|---|---|
 | `"session_not_found"` | Route session ID does not exist | Re-list route sessions |
+| `"invalid_name"` | Route-name request failed validation | Check the [name, session ID, and request fields](#set-a-route-name) before retrying |
 | `"no_active_download"` | No export is active | Send `start` again |
-| `"flash_error"` | Measurement snapshot setup or a record read failed | Re-list, then retry `start` or skip the file |
+| `"flash_error"` | Measurement snapshot setup, a record read, or a route name save failed | Re-list, then retry `start` or skip the file. For a name edit, retry `set_name`. |
 | `"delete_failed"` | Delete failed or file is the current measurement writer | End logging to close the writer, or retry a different file |
 | `"unsupported_export"` | More than 65,535 records | Skip the export; this protocol cannot transfer it |
 | `"invalid_index"` | Measurement `fill` index is outside the snapshot | Use indices below `started.total` |
