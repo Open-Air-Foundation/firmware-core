@@ -8,9 +8,43 @@ import pytest
 
 import ago_protocol as proto
 from conftest import NotificationCollector
+from test_history import _list_sessions
 from test_measurement_history import _collect_pass, _download
 from test_status_notify import _ensure_tracking_idle
 from test_tracking_duration import _assert_unchanged, _next_tracking_status
+
+
+@pytest.mark.parametrize("name", ["", " walk=🌳 ", "🌳" * 8])
+def test_history_set_name_encoding(name):
+    assert cbor2.loads(proto.encode_history_set_name(10042, name)) == {
+        "op": "set_name", "session": 10042, "name": name,
+    }
+
+
+@pytest.mark.parametrize("fault", [None, "oversized_page", "repeated_page", "duplicate_id"])
+async def test_history_list_collects_three_routes_per_page(fault):
+    collector = NotificationCollector()
+    routes = [{"id": i, "name": "🌳" * 8} for i in range(10001, 10005)]
+    routes[-1].pop("name")
+    if fault == "duplicate_id":
+        routes[-1]["id"] = routes[0]["id"]
+
+    class Client:
+        async def write_gatt_char(self, uuid, data, response):
+            assert uuid == proto.CHAR_HISTORY_UUID and response
+            assert cbor2.loads(data) == {"op": "list"}
+            for page, entries in enumerate((routes[:3], routes[3:]), start=1):
+                payload = {
+                    "type": "sessions", "pg": 1 if fault == "repeated_page" else page,
+                    "tpg": 2, "cnt": 4, "sessions": routes if fault == "oversized_page" else entries,
+                }
+                collector.callback(None, bytes([proto.HISTORY_TAG_CBOR]) + cbor2.dumps(payload))
+
+    if fault is None:
+        assert await _list_sessions(Client(), collector, 1) == routes
+    else:
+        with pytest.raises(AssertionError):
+            await _list_sessions(Client(), collector, 1)
 
 
 @pytest.mark.parametrize("config_first", [False, True])

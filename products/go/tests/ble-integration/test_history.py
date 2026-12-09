@@ -38,28 +38,27 @@ async def _list_sessions(
     )
 
     all_sessions: list[dict] = []
-    deadline = asyncio.get_event_loop().time() + timeout
+    page_size = proto.ROUTE_SESSIONS_PER_PAGE
+    async with asyncio.timeout(timeout):
+        page = 1
+        while True:
+            raw = await collector.wait_for(timeout)
+            tag, payload = proto.parse_history_notification(raw)
+            assert tag == proto.HISTORY_TAG_CBOR and payload["type"] == "sessions", payload
+            if page == 1:
+                count = payload["cnt"]
+                assert type(count) is int and count >= 0, payload
+                total_pages = max(1, (count + page_size - 1) // page_size)
+            assert (payload["pg"], payload["tpg"], payload["cnt"]) == (page, total_pages, count)
+            entries = payload["sessions"]
+            assert isinstance(entries, list)
+            assert len(entries) == min(page_size, count - len(all_sessions)), payload
+            all_sessions.extend(entries)
+            if page == total_pages:
+                break
+            page += 1
 
-    while True:
-        remaining = deadline - asyncio.get_event_loop().time()
-        if remaining <= 0:
-            break
-
-        notif_data = await collector.wait_for(timeout=remaining)
-        tag, payload = proto.parse_history_notification(notif_data)
-        assert tag == proto.HISTORY_TAG_CBOR, f"Expected CBOR tag, got 0x{tag:02x}"
-        assert payload.get("type") == "sessions", (
-            f"Expected type='sessions', got '{payload.get('type')}'"
-        )
-
-        all_sessions.extend(payload.get("sessions", []))
-
-        # Last page reached when pg == tpg
-        pg = payload.get("pg", 1)
-        tpg = payload.get("tpg", 1)
-        if pg >= tpg:
-            break
-
+    assert len({entry["id"] for entry in all_sessions}) == count, "Duplicate or missing session"
     return all_sessions
 
 
@@ -158,7 +157,7 @@ class TestHistoryList:
         history_notifications: NotificationCollector,
         ago_notify_timeout: float,
     ):
-        """Each session entry must have 'id' (uint), 'pts' (uint), 'ts' (uint)."""
+        """Each entry has id, pts and ts, and may include a nonempty UTF-8 name."""
         sessions = await _list_sessions(
             ago_client, history_notifications, ago_notify_timeout,
         )
@@ -183,6 +182,10 @@ class TestHistoryList:
             assert isinstance(entry["ts"], int), (
                 f"Session[{i}].ts is not int: {entry['ts']!r}"
             )
+            if "name" in entry:
+                name = entry["name"]
+                assert isinstance(name, str) and 1 <= len(name.encode("utf-8")) <= 32, entry
+                assert all(ch not in name for ch in "\r\n\0"), entry
 
 
 class TestHistoryDownload:
