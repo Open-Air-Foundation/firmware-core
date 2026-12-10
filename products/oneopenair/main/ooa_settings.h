@@ -12,7 +12,7 @@
 
 #include <string>
 
-struct Settings {
+struct SettingsData {
   std::string country = "TH";
   bool use_fahrenheit = false;
   bool pm_use_us_aqi = false;
@@ -32,14 +32,36 @@ struct Settings {
   ConfigurationControl configuration_control = ConfigurationControl::Both;
   std::string http_domain;
   std::string mqtt_broker_url;
-
-  bool equals(const Settings &other) const;
-  void print() const;
 };
 
-// Restore available fields over defaults. ERROR indicates at least one read failed.
-ConfigStoreResult load_settings(ConfigStore &store, Settings &settings);
-// Validate before writing individual keys. Commit once after all writes succeed.
-bool save_settings(ConfigStore &store, const Settings &settings);
+enum class SettingsSource { Local, Cloud };
+enum class SettingsUpdateResult { Applied, Unchanged, Forbidden, Invalid, StorageError };
+
+// Boot and runtime configuration are accessed from the same task.
+class Settings {
+public:
+  explicit Settings(ConfigStore &store);
+  Settings(const Settings &) = delete;
+  Settings &operator=(const Settings &) = delete;
+
+  // Restore available fields over defaults during startup.
+  ConfigStoreResult load();
+  const SettingsData &data() const;
+  bool equals(const SettingsData &target) const;
+  void print() const;
+
+  // Start with a copy of data() and edit the desired values. Only differences are written.
+  SettingsUpdateResult update(SettingsSource source, const SettingsData &target);
+
+  // Device interaction and provisioning write these independently of configuration ownership.
+  SettingsUpdateResult set_offline_mode(bool enabled);
+  SettingsUpdateResult set_cloud_connection_disabled(bool disabled);
+
+private:
+  SettingsUpdateResult persist(const SettingsData &target);
+
+  ConfigStore &_store;
+  SettingsData _data;
+};
 
 #endif // OOA_SETTINGS_H

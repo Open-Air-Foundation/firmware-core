@@ -33,8 +33,8 @@ extern "C" void app_main() {
     return;
   }
 
-  Settings settings;
-  if (load_settings(board.settings_store(), settings) == ConfigStoreResult::ERROR) {
+  Settings settings(board.settings_store());
+  if (settings.load() == ConfigStoreResult::ERROR) {
     AG_LOGW(TAG, "Using defaults for unreadable settings");
   }
 

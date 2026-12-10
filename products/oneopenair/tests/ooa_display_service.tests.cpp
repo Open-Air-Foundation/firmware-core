@@ -17,6 +17,7 @@
 #include "ooa_event_queue_fixture.h"
 #include "ooa_orchestrator.h"
 #include "ooa_settings.h"
+#include "fake_config_store.h"
 #include "sensor/ooa_sensor_producer.h"
 #include "services/sensor_manager.h"
 #include "touch/ooa_touch_service.h"
@@ -153,8 +154,10 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
   LedService leds;
   const gpio::Operations gpio_ops{};
   TouchService touch(gpio::Hal{gpio_ops});
-  Settings settings;
-  settings.display_brightness_percent = 40;
+  FakeConfigStore store;
+  Settings settings(store);
+  store.set_int("display_bright", 40);
+  REQUIRE(settings.load() == ConfigStoreResult::OK);
   Orchestrator orchestrator(events, {producer, touch, leds, display, watchdog}, settings);
   (void)orchestrator.start(); // The host RTOS does not create a sensor task.
   CHECK(frontlight.requests == std::vector<uint8_t>{40});

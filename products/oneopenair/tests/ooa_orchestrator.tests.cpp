@@ -16,6 +16,7 @@
 #include "led/ooa_led_service.h"
 #include "ooa_orchestrator.h"
 #include "ooa_settings.h"
+#include "fake_config_store.h"
 #include "periodic_timer.h"
 #include "sensor/ooa_sensor_producer.h"
 #include "services/sensor_manager.h"
@@ -34,7 +35,8 @@ TEST_CASE_METHOD(EventQueueFixture,
   const gpio::Operations gpio_ops{};
   TouchService touch_service(gpio::Hal{gpio_ops});
   DisplayService display_service;
-  const Settings settings{};
+  FakeConfigStore store;
+  Settings settings(store);
   Orchestrator orchestrator(
       events, {sensor_producer, touch_service, led_service, display_service, timer}, settings);
   REQUIRE(timer.start(100, rtos.now_ms));

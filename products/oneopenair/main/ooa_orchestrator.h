@@ -15,8 +15,8 @@
 #include "rtos.h"
 #include "ui/ooa_ui_manager.h"
 
-struct Settings;
 struct SensorData;
+class Settings;
 
 class DisplayService;
 class LedService;
@@ -36,6 +36,8 @@ public:
 
   // The services and settings must outlive the orchestrator.
   Orchestrator(RtosQueueHandle events, Services services, const Settings &settings);
+  Orchestrator(const Orchestrator &) = delete;
+  Orchestrator &operator=(const Orchestrator &) = delete;
 
   bool start();
   [[noreturn]] void run();
