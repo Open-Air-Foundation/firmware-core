@@ -396,6 +396,8 @@ ConfigStoreResult Settings::load() {
   if (record_read(status, _store.get_string(KEY_MQTT_BROKER, text)) && valid_endpoint(text)) {
     _data.mqtt_broker_url = text;
   }
+
+  print();
   return status;
 }
 
