@@ -99,38 +99,57 @@ bool record_read(ConfigStoreResult &status, ConfigStoreResult read) {
   return read == ConfigStoreResult::OK;
 }
 
+bool write_string_setting(ConfigStore &store, const char *key, const std::string &previous,
+                          const std::string &value, bool write_all) {
+  if (!write_all && previous == value) {
+    return true;
+  }
+  return store.set_string(key, value) == ConfigStoreResult::OK;
+}
+
+bool write_int_setting(ConfigStore &store, const char *key, int previous, int value,
+                       bool write_all) {
+  if (!write_all && previous == value) {
+    return true;
+  }
+  return store.set_int(key, value) == ConfigStoreResult::OK;
+}
+
+bool write_bool_setting(ConfigStore &store, const char *key, bool previous, bool value,
+                        bool write_all) {
+  if (!write_all && previous == value) {
+    return true;
+  }
+  return store.set_bool(key, value) == ConfigStoreResult::OK;
+}
+
 bool save_presentation(ConfigStore &store, const SettingsData &settings,
                        const SettingsData &previous, bool write_all) {
-  if ((write_all || previous.country != settings.country) &&
-      store.set_string(KEY_COUNTRY, settings.country) != ConfigStoreResult::OK) {
+  if (!write_string_setting(store, KEY_COUNTRY, previous.country, settings.country, write_all)) {
     return false;
   }
-  if ((write_all || previous.use_fahrenheit != settings.use_fahrenheit) &&
-      store.set_bool(KEY_FAHRENHEIT, settings.use_fahrenheit) != ConfigStoreResult::OK) {
+  if (!write_bool_setting(store, KEY_FAHRENHEIT, previous.use_fahrenheit, settings.use_fahrenheit,
+                          write_all)) {
     return false;
   }
-  if ((write_all || previous.pm_use_us_aqi != settings.pm_use_us_aqi) &&
-      store.set_bool(KEY_US_AQI, settings.pm_use_us_aqi) != ConfigStoreResult::OK) {
+  if (!write_bool_setting(store, KEY_US_AQI, previous.pm_use_us_aqi, settings.pm_use_us_aqi,
+                          write_all)) {
     return false;
   }
-  if ((write_all || previous.display_brightness_percent != settings.display_brightness_percent) &&
-      store.set_int(KEY_DISPLAY_BRIGHTNESS, settings.display_brightness_percent) !=
-          ConfigStoreResult::OK) {
+  if (!write_int_setting(store, KEY_DISPLAY_BRIGHTNESS, previous.display_brightness_percent,
+                         settings.display_brightness_percent, write_all)) {
     return false;
   }
-  if ((write_all || previous.display_compensated_values != settings.display_compensated_values) &&
-      store.set_bool(KEY_COMPENSATED_VALUES, settings.display_compensated_values) !=
-          ConfigStoreResult::OK) {
+  if (!write_bool_setting(store, KEY_COMPENSATED_VALUES, previous.display_compensated_values,
+                          settings.display_compensated_values, write_all)) {
     return false;
   }
-  if ((write_all || previous.led_bar_mode != settings.led_bar_mode) &&
-      store.set_int(KEY_LED_MODE, static_cast<int>(settings.led_bar_mode)) !=
-          ConfigStoreResult::OK) {
+  if (!write_int_setting(store, KEY_LED_MODE, static_cast<int>(previous.led_bar_mode),
+                         static_cast<int>(settings.led_bar_mode), write_all)) {
     return false;
   }
-  if ((write_all || previous.led_bar_brightness_percent != settings.led_bar_brightness_percent) &&
-      store.set_int(KEY_LED_BRIGHTNESS, settings.led_bar_brightness_percent) !=
-          ConfigStoreResult::OK) {
+  if (!write_int_setting(store, KEY_LED_BRIGHTNESS, previous.led_bar_brightness_percent,
+                         settings.led_bar_brightness_percent, write_all)) {
     return false;
   }
   return true;
@@ -138,21 +157,20 @@ bool save_presentation(ConfigStore &store, const SettingsData &settings,
 
 bool save_sensor_settings(ConfigStore &store, const SettingsData &settings,
                           const SettingsData &previous, bool write_all) {
-  if ((write_all || previous.co2_abc_days != settings.co2_abc_days) &&
-      store.set_int(KEY_ABC_DAYS, settings.co2_abc_days) != ConfigStoreResult::OK) {
+  if (!write_int_setting(store, KEY_ABC_DAYS, previous.co2_abc_days, settings.co2_abc_days,
+                         write_all)) {
     return false;
   }
-  if ((write_all || previous.tvoc_learning_offset_hours != settings.tvoc_learning_offset_hours) &&
-      store.set_int(KEY_TVOC_OFFSET, settings.tvoc_learning_offset_hours) !=
-          ConfigStoreResult::OK) {
+  if (!write_int_setting(store, KEY_TVOC_OFFSET, previous.tvoc_learning_offset_hours,
+                         settings.tvoc_learning_offset_hours, write_all)) {
     return false;
   }
-  if ((write_all || previous.nox_learning_offset_hours != settings.nox_learning_offset_hours) &&
-      store.set_int(KEY_NOX_OFFSET, settings.nox_learning_offset_hours) != ConfigStoreResult::OK) {
+  if (!write_int_setting(store, KEY_NOX_OFFSET, previous.nox_learning_offset_hours,
+                         settings.nox_learning_offset_hours, write_all)) {
     return false;
   }
-  if ((write_all || previous.extended_pm_measures != settings.extended_pm_measures) &&
-      store.set_bool(KEY_EXTENDED_PM, settings.extended_pm_measures) != ConfigStoreResult::OK) {
+  if (!write_bool_setting(store, KEY_EXTENDED_PM, previous.extended_pm_measures,
+                          settings.extended_pm_measures, write_all)) {
     return false;
   }
   return true;
@@ -160,30 +178,29 @@ bool save_sensor_settings(ConfigStore &store, const SettingsData &settings,
 
 bool save_connectivity(ConfigStore &store, const SettingsData &settings,
                        const SettingsData &previous, bool write_all) {
-  if ((write_all || previous.offline_mode != settings.offline_mode) &&
-      store.set_bool(KEY_OFFLINE, settings.offline_mode) != ConfigStoreResult::OK) {
+  if (!write_bool_setting(store, KEY_OFFLINE, previous.offline_mode, settings.offline_mode,
+                          write_all)) {
     return false;
   }
-  if ((write_all || previous.disable_cloud_connection != settings.disable_cloud_connection) &&
-      store.set_bool(KEY_DISABLE_CLOUD, settings.disable_cloud_connection) !=
-          ConfigStoreResult::OK) {
+  if (!write_bool_setting(store, KEY_DISABLE_CLOUD, previous.disable_cloud_connection,
+                          settings.disable_cloud_connection, write_all)) {
     return false;
   }
-  if ((write_all || previous.post_data_to_airgradient != settings.post_data_to_airgradient) &&
-      store.set_bool(KEY_POST_DATA, settings.post_data_to_airgradient) != ConfigStoreResult::OK) {
+  if (!write_bool_setting(store, KEY_POST_DATA, previous.post_data_to_airgradient,
+                          settings.post_data_to_airgradient, write_all)) {
     return false;
   }
-  if ((write_all || previous.configuration_control != settings.configuration_control) &&
-      store.set_int(KEY_CONFIG_CONTROL, static_cast<int>(settings.configuration_control)) !=
-          ConfigStoreResult::OK) {
+  if (!write_int_setting(store, KEY_CONFIG_CONTROL,
+                         static_cast<int>(previous.configuration_control),
+                         static_cast<int>(settings.configuration_control), write_all)) {
     return false;
   }
-  if ((write_all || previous.http_domain != settings.http_domain) &&
-      store.set_string(KEY_HTTP_DOMAIN, settings.http_domain) != ConfigStoreResult::OK) {
+  if (!write_string_setting(store, KEY_HTTP_DOMAIN, previous.http_domain, settings.http_domain,
+                            write_all)) {
     return false;
   }
-  if ((write_all || previous.mqtt_broker_url != settings.mqtt_broker_url) &&
-      store.set_string(KEY_MQTT_BROKER, settings.mqtt_broker_url) != ConfigStoreResult::OK) {
+  if (!write_string_setting(store, KEY_MQTT_BROKER, previous.mqtt_broker_url,
+                            settings.mqtt_broker_url, write_all)) {
     return false;
   }
   return true;
