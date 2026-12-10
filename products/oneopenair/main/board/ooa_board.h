@@ -14,6 +14,7 @@
 
 #include "airgradient_uart.h"
 #include "ooa_board_identity.h"
+#include "nvs_config_store.h"
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
 #include "display/ooa_display_service.h"
@@ -35,6 +36,7 @@ public:
 
   // Called once at boot. Blocks before touching any pins if the identity is unsupported.
   void init();
+  ConfigStore &settings_store() { return _settings_store; }
   const Sensors &sensors() const { return _sensors; }
   LedService &led_service() { return _led_service; }
   DisplayService &display_service() { return _display_service; }
@@ -52,6 +54,7 @@ private:
   void init_i2c(gpio_num_t sda, gpio_num_t scl);
   void init_spi(spi_host_device_t host, gpio_num_t clk, gpio_num_t mosi);
 
+  NvsConfigStore _settings_store{"oneopenair"};
   BoardStartup _model = BoardStartup::Unprovisioned;
   gpio_num_t _watchdog_done = GPIO_NUM_NC;
   PeriodicTimer _watchdog;

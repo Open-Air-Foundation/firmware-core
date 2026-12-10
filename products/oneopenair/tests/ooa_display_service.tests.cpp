@@ -16,6 +16,7 @@
 #include "led/ooa_led_service.h"
 #include "ooa_event_queue_fixture.h"
 #include "ooa_orchestrator.h"
+#include "ooa_settings.h"
 #include "sensor/ooa_sensor_producer.h"
 #include "services/sensor_manager.h"
 #include "touch/ooa_touch_service.h"
@@ -131,8 +132,9 @@ TEST_CASE_METHOD(EventQueueFixture,
 TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic display",
                  "[oneopenair][display_service][orchestrator]") {
   RecordingPanel panel;
+  RecordingFrontlight frontlight;
   DisplayService display;
-  REQUIRE(display.init(panel));
+  REQUIRE(display.init(panel, &frontlight));
   DisplayServiceTestAccess::attach_worker(display);
   class FakeCO2 final : public CO2Sensor {
   public:
@@ -151,8 +153,11 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
   LedService leds;
   const gpio::Operations gpio_ops{};
   TouchService touch(gpio::Hal{gpio_ops});
-  Orchestrator orchestrator(events, {producer, touch, leds, display, watchdog});
+  Settings settings;
+  settings.display_brightness_percent = 40;
+  Orchestrator orchestrator(events, {producer, touch, leds, display, watchdog}, settings);
   (void)orchestrator.start(); // The host RTOS does not create a sensor task.
+  CHECK(frontlight.requests == std::vector<uint8_t>{40});
   REQUIRE(rtos.task_notifications == 1);
   REQUIRE(DisplayServiceTestAccess::step(display) == UINT32_MAX);
   REQUIRE(panel.refreshes == 1);

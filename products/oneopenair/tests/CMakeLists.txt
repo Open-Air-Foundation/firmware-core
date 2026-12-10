@@ -7,6 +7,8 @@ add_library(oneopenair_test_u8g2 STATIC ${U8G2_SOURCES}
 target_include_directories(oneopenair_test_u8g2 PUBLIC "${U8G2_DIR}/src")
 
 add_executable(oneopenair_orchestrator_tests
+    ooa_settings.tests.cpp
+    ../main/ooa_settings.cpp
     ooa_board_identity.tests.cpp
     ooa_display_service.tests.cpp
     ooa_led_service.tests.cpp
@@ -24,6 +26,8 @@ add_executable(oneopenair_orchestrator_tests
     ../main/touch/ooa_touch_service.cpp
 )
 target_include_directories(oneopenair_orchestrator_tests PRIVATE ../main
+    "${AIRGRADIENT_REPO_ROOT}/components/airgradient-config/hal"
+    "${AIRGRADIENT_REPO_ROOT}/components/airgradient-wifi/tests"
     "${AIRGRADIENT_REPO_ROOT}/components/airgradient-display/hal"
     "${AIRGRADIENT_REPO_ROOT}/components/airgradient-sensors"
     "${AIRGRADIENT_REPO_ROOT}/components/airgradient-touch/hal"

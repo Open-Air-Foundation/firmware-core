@@ -24,6 +24,7 @@
 #include "esp_efuse.h"
 #include "led/ooa_rmt_led_bar.h"
 #include "native_gpio.h"
+#include "nvs_flash.h"
 #include "rtos.h"
 #include "ssd1680.h"
 
@@ -114,6 +115,10 @@ void Board::init() {
   }
 
   init_watchdog(one_gen10::WATCHDOG_DONE);
+  const esp_err_t nvs_result = nvs_flash_init();
+  if (nvs_result != ESP_OK) {
+    AG_LOGW(TAG, "Settings storage unavailable (%s), using defaults", esp_err_to_name(nvs_result));
+  }
   init_led(one_gen10::LED_DATA, one_gen10::LED_PIXEL_COUNT);
   init_i2c(one_gen10::I2C_SDA, one_gen10::I2C_SCL);
   init_touch(one_gen10::TOUCH_INT, one_gen10::TOUCH_PADS);

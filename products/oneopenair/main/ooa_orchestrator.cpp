@@ -14,6 +14,7 @@
 #include "ag_log.h"
 #include "display/ooa_display_service.h"
 #include "ooa_events.h"
+#include "ooa_settings.h"
 #include "led/ooa_led_service.h"
 #include "periodic_timer.h"
 #include "sensor/ooa_sensor_producer.h"
@@ -24,6 +25,9 @@ constexpr char TAG[] = "Orchestrator";
 constexpr char SENSOR_LOG_TAG[] = "OneOpenAir";
 
 } // namespace
+
+Orchestrator::Orchestrator(RtosQueueHandle events, Services services, const Settings &settings)
+    : _events(events), _svc(services), _settings(settings) {}
 
 void Orchestrator::record_sensor_reading(const SensorData &reading) {
   switch (reading.type) {
@@ -59,7 +63,7 @@ void Orchestrator::update_display() {
 }
 
 bool Orchestrator::start() {
-  _svc.display_service.set_frontlight_brightness(10);
+  _svc.display_service.set_frontlight_brightness(_settings.display_brightness_percent);
 
   if (!_svc.display_service.start()) {
     AG_LOGW(TAG, "Failed to start display service task");

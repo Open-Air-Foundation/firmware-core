@@ -15,6 +15,7 @@
 #include "rtos.h"
 #include "ui/ooa_ui_manager.h"
 
+struct Settings;
 struct SensorData;
 
 class DisplayService;
@@ -25,7 +26,6 @@ class TouchService;
 
 class Orchestrator {
 public:
-  // The referenced services must outlive the orchestrator.
   struct Services {
     SensorProducer &sensor_producer;
     TouchService &touch_service;
@@ -34,7 +34,8 @@ public:
     PeriodicTimer &watchdog;
   };
 
-  Orchestrator(RtosQueueHandle events, Services services) : _events(events), _svc(services) {}
+  // The services and settings must outlive the orchestrator.
+  Orchestrator(RtosQueueHandle events, Services services, const Settings &settings);
 
   bool start();
   [[noreturn]] void run();
@@ -48,6 +49,7 @@ private:
   UIManager _ui_manager;
   RtosQueueHandle _events;
   Services _svc;
+  const Settings &_settings;
 };
 
 #endif // OOA_ORCHESTRATOR_H
