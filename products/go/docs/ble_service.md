@@ -332,6 +332,12 @@ and side effects run on the orchestrator task. Commands and aiding requests have
 their own dispatch paths. Persistence failure leaves
 active settings unchanged and produces a command error.
 
+The `refresh` command dispatches to the orchestrator's
+[BLE refresh flow](orchestrator.md#ble-refresh). Its successful command result
+acknowledges acceptance; measurement completion publishes through the existing
+Measures notification. The BLE service adds no sensor work or refresh-specific
+measurement payload. See the [client contract](../go_ble_client.md#refresh-live-readings).
+
 ### CO2 Calibration Completion
 
 `Co2CalibrationDone` is a shared completion event with no origin or request ID.
@@ -471,7 +477,8 @@ the [payload budgets](../go_ble_client.md#payload-sizes-and-transport).
 ## Verification
 
 [`go_ble.tests.cpp`](../tests/go_ble.tests.cpp) covers CBOR encoding and decoding,
-wire conversion, pending buffers, snapshot versus notification behavior,
+wire conversion, refresh command decoding and result encoding, pending buffers,
+snapshot versus notification behavior,
 connection lifecycle, and history export/deletion. Tests inject mock BLE HAL
 objects and storage stubs; they do not exercise the actual NimBLE radio or SMP.
 [`go_ble_advertisement.tests.cpp`](../tests/go_ble_advertisement.tests.cpp) covers

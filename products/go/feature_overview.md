@@ -164,9 +164,10 @@ progress until the result arrives. Progress remains visible when opening menus,
 and ordinary snackbar messages cannot replace it. Further shakes while refresh
 is pending do not queue more measurements or beep again.
 
-Manual refresh updates current readings without adding chart-history samples,
-measurement-log records, or route points, changing the regular measurement
-timer, or triggering an extra cloud upload. PM warmup can delay the result.
+Extra shake readings update current values without adding chart-history samples,
+measurement-log records, or route points, changing the regular reading schedule,
+or triggering an extra cloud upload. A regular reading shared with a shake
+keeps its usual chart and logging behavior. PM warmup can delay the result.
 Shake-to-wake from deep sleep is
 not implemented. V2 has no shake feature; its accelerometer is used only by
 the Accelerometer Test.
@@ -197,7 +198,7 @@ Main BLE features:
 - Device discovery as `AirGradient Go` with a short serial suffix.
 - Secure pairing using a six-digit passkey shown on the e-paper display.
 - Bonding, so future connections do not need the passkey again.
-- Live sensor readings.
+- Live sensor readings, with on-demand refresh while tracking is stopped.
 - GPS data while tracking or when GPS is enabled.
 - Battery, charging, tracking, GPS, and storage status.
 - Reading and changing device settings.

@@ -22,7 +22,7 @@ For system composition and the producer-to-consumer overview, start with
 |---|---|---|
 | `SensorProducer` | product (`go_sensor_producer.h`) | Request measurement cycles |
 | `AccelService` | product (`accel/accel_service.h`) | Deliver shake events; serialize Hardware Test sensor access |
-| `BuzzerService` | product (`buzzer/go_buzzer.h`) | Acknowledge accepted refreshes, respecting sound settings |
+| `BuzzerService` | product (`buzzer/go_buzzer.h`) | Acknowledge accepted physical shakes, respecting sound settings |
 | `GpsService` | product ([`gps/gps_service.h`](../main/gps/gps_service.h)) | Read latest GPS fix |
 | `InputService` | product (`go_input.h`) | Started/stopped by orchestrator; posts `InputPress` events |
 | `DisplayService` | product (`go_display.h`) | Render display frames |
@@ -199,6 +199,7 @@ The orchestrator owns the authoritative application state:
 | `_pm_state` | `PmState` | `Preparing` | PM preparation, ready, sleep-in-progress, or asleep |
 | `_measurement_pending` | `bool` | `false` | A normal measurement or peripheral-test sweep is outstanding |
 | `_refresh_pending` | `bool` | `false` | An accepted shake is waiting for a measurement result |
+| `_ble_refresh_pending` | `bool` | `false` | An accepted BLE refresh is waiting for a measurement result; independent of shake feedback |
 | `_gps_enabled` | `bool` | `true` | Whether GPS data is used (derived from `GpsMode` setting) |
 | `_tracking_state` | `TrackingState` | `Idle` | Idle (0), Recording (1), or Paused (2); Paused retains the session |
 | `_tracking_session_id` | `uint32_t` | `0` | 5-digit session ID; 0 = no active session |
@@ -234,6 +235,7 @@ the nearest deadline.
 | Timer | Interval | Active When |
 |---|---|---|
 | PM pre-wake | `measure_interval - CONFIG_SENSOR_WARMUP_DURATION_MS` | PM asleep, sensitive services not paused; independent of MCU sleep eligibility |
+| BLE refresh PM hold | `BLE_REFRESH_PM_HOLD_MS` (30000 ms) from command acceptance | Armed by an accepted BLE refresh; expiry and lifecycle cancellation clear it |
 | Sensor (all groups) | `active_measure_interval_seconds(_tracking_state) * 1000` | PM ready, no measurement pending, sensitive services not paused |
 | BMS full poll | `BMS_POLL_INTERVAL_MS` (30000 ms) | Sensitive services not paused |
 | BMS status poll | `BMS_STATUS_POLL_INTERVAL_MS` (5000 ms) | Sensitive services not paused |
@@ -387,7 +389,7 @@ until disconnect or [idle release](#idle-ble-release).
 Sets `LockState::Unlocked`, resets the inactivity timer, shows the Unlocked
 snackbar, and submits the current display values. Unlock itself does not request
 a measurement or wake PM; boot acquisition, the scheduled timer, and accepted
-shake refreshes control measurement requests. Rejected display feedback is
+shake or BLE refreshes control measurement requests. Rejected display feedback is
 retained for retry on Home. Unlock closes any auto-lock connection window and
 reconciles BLE ownership.
 
@@ -888,7 +890,8 @@ Started page uses the same session gate, but does not pause sensors for provisio
 stops the GPS worker while leaving an active receiver running, puts PM to sleep,
 and isolates its I2C bus. Stopping workers releases memory needed by the
 provisioning transport; bus isolation does not cut the PMID supply.
-It also cancels pending refresh UI and clears the pending-measurement flag;
+It also cancels pending shake and BLE refreshes, clears the BLE PM hold, and
+clears the pending-measurement and sensor-test flags;
 PM state becomes `Asleep` after stopping the producer with PM sleep enabled.
 `resume_provisioning_sensitive_services()` reconnects the PM bus, restarts the
 sensor producer and GPS, sets PM state to `Preparing`, and requests one
@@ -1145,8 +1148,9 @@ Shake-refresh start, PM progress changes, and completion use
 `update_refresh_display()`. This helper calls `update_display(wait=true)` on
 Home and menus, skipping active setup sessions and the pairing focus screen.
 It keeps refresh progress current and clears it even while a menu is open.
-`try_refresh()` owns the progress text; `update_display()` only builds and
-submits the current UI snapshot.
+`try_refresh()` owns the progress text for physical shakes; BLE-only refreshes
+do not create it. `update_display()` only builds and submits the current UI
+snapshot.
 
 ### Drop-Free Renders for Critical Transitions
 
@@ -1248,8 +1252,9 @@ When the active interval changes, including a tracking transition,
 `reschedule_sensor_timer()` resets the baseline to `now` and reconciles PM sensor
 power with the new interval:
 requests sleep when eligible and PM is ready with no measurement or refresh
-pending, or prepares an asleep sensor when the interval requires it to stay
-awake. If the interval is unchanged, the baseline and PM power are not touched.
+pending and no BLE PM hold active, or prepares an asleep sensor when the
+interval requires it to stay awake. If the interval is unchanged, the baseline
+and PM power are not touched.
 
 Iterations are always 1 — AGo sensors perform internal averaging, and the
 per-iteration 2 s delay is skipped for single iterations.
@@ -1285,7 +1290,8 @@ without changing PM state.
 
 After each result, the orchestrator computes the time remaining until the
 next regular measurement, clamping overdue deadlines to zero. Ready PM sleeps
-when no read, refresh, or Peripheral Test needs it and
+when no read, refresh, Peripheral Test, or [BLE refresh hold](#ble-refresh)
+needs it and
 `PowerService::should_sleep_pm_sensor(remaining_ms)` permits it, independently of
 Wi-Fi, tracking, or lock state. The existing
 threshold is 20 s by default. Thus a manual refresh near the next regular
@@ -1297,8 +1303,9 @@ for the handoff to the boot path when the MCU enters deep sleep.
 
 Peripheral Test wakes PM on entry and holds it awake through the summary.
 Its sweep waits for PM readiness and any outstanding normal measurement, then
-sets the shared `_measurement_pending` flag until `SensorTestDone`. The
-`try_start_peripheral_sensor_test()` call in `on_sensor_data()` starts a sweep
+sets `_measurement_pending` and `_sensor_test_pending` until `SensorTestDone`.
+The latter preserves the BLE refresh busy gate after leaving the test screen.
+The `try_start_peripheral_sensor_test()` call in `on_sensor_data()` starts a sweep
 that was waiting for that normal measurement to finish. `sleep_pm_if_idle()`
 preserves the regular sleep policy while preventing sleep during the test or
 an outstanding read. The measurement interval stays unchanged. See
@@ -1327,7 +1334,8 @@ OTA, an active Peripheral Test, or the Accelerometer Test screen. An accepted
 shake sets `_refresh_pending` and calls `BuzzerService::acknowledge_refresh()`
 (2700 Hz, 100 ms, subject to the buzzer setting).
 
-`try_refresh()` follows the current measurement and PM state:
+`try_refresh()` serves pending shake and BLE requests through the same PM
+lifecycle. For a shake without a pending BLE refresh, it follows these rules:
 
 | State | Action |
 |---|---|
@@ -1338,11 +1346,14 @@ shake sets `_refresh_pending` and calls `BuzzerService::acknowledge_refresh()`
 | PM preparing | Wait for `PmPrepared`, then request the refresh |
 | PM sleeping | Wait for `PmSensorAsleep`, then prepare and measure |
 
-A nearby regular deadline is not a reason to defer a manual refresh. If the
+A nearby regular deadline is not a reason to defer a shake refresh. If the
 refresh starts first, a regular measurement that becomes due waits for that
 result and PM readiness, then proceeds through the regular timer. If a regular
 measurement was already requested, its result serves both purposes and is
 recorded normally.
+
+When a BLE refresh is also pending, the [BLE overlap rule](#ble-refresh)
+chooses a scheduled reading if its deadline is already due.
 
 The orchestrator chooses persistent snackbar text: `Preparing...` during
 warmup, `Measuring...` for an outstanding measurement, otherwise `Waiting...`.
@@ -1355,6 +1366,44 @@ Ordinary snackbars cannot overwrite or clear persistent progress. Progress
 remains visible on Home and menus while the display is on; setup and pairing
 screens keep their existing suppression. See
 [Snackbar Lifecycle](ui_manager.md#snackbar-lifecycle).
+
+### BLE Refresh
+
+V1 and V2 use `request_ble_refresh()` for the Config `refresh` command. It
+accepts only while Idle, with no BLE refresh pending or conflicting sensor
+operation. Calibration, Peripheral Test (including a sweep still running after
+test exit), Accelerometer Test, paused sensing services, provisioning, OTA, and
+shutdown block acceptance. The BLE release gate also rejects new Config work.
+The [client reference](../go_ble_client.md#refresh-live-readings) owns the
+request, response, and error contract.
+
+Acceptance sets `_ble_refresh_pending`, arms the PM hold, acknowledges the
+command, and calls `try_refresh()`. `_refresh_pending` continues to represent
+physical shakes, so BLE requests do not acknowledge through the buzzer or
+create persistent progress messages. Either request can share an outstanding
+scheduled or shake reading.
+
+When PM is ready with no read outstanding, `start_refresh_measurement()` checks
+the regular deadline. If a BLE refresh is pending and that deadline is due,
+it starts one `Scheduled` reading and advances the regular baseline just as
+the normal timer would. Otherwise, it starts a live-only `Refresh` reading
+without changing that baseline. `on_sensor_data()` clears both pending refresh
+flags and sends one Measures update; the origin determines chart and storage
+eligibility.
+
+The hold uses `_ble_pm_hold_active` plus `_ble_pm_hold_deadline_ms`, allowing
+zero as a valid deadline at uptime rollover. The active deadline participates
+in the queue timeout and is disarmed at expiry before checking PM sleep.
+Only command acceptance renews it. See [BLE Refresh Hold](power_management.md#ble-refresh-hold)
+for timing and normal sleep-policy interaction.
+
+`clear_ble_refresh()` clears the BLE request and hold on disconnect, BLE
+teardown, successful tracking start, shutdown, and sensing-service pause.
+It leaves physical-shake and scheduled work to their existing lifecycles.
+If the hold ends during preparation, `_recheck_pm_sleep_after_prepare` makes
+`PmPrepared` reconsider idle sleep after pending work has been serviced. This
+avoids leaving PM awake for a cancelled request while preserving ordinary
+preparation and deep-sleep handoffs.
 
 ## Session ID Generation
 
@@ -1412,6 +1461,9 @@ measurement completes.
   lock/unlock, tracking transitions, countdown expiry while Recording or Paused,
   silent restart snapshots, storage failures, settings persistence,
   provisioning, local API admission, OTA resume, display retries, and PM timing.
+  BLE refresh cases cover both board variants, duplicate and busy requests,
+  scheduled and shake overlap, cold and warm reads, hold renewal and expiry,
+  uptime rollover, interval edits, and cancellation during warmup.
 - [Application tests](../tests/go_app.tests.cpp) cover boot-path selection and
   promotion into the orchestrator.
 - [Tracking helper tests](../tests/go_types.tests.cpp) cover retained timing and
