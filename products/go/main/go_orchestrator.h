@@ -175,7 +175,12 @@ private:
   enum class PmState { Preparing, Ready, Sleeping, Asleep };
   PmState _pm_state = PmState::Preparing; ///< Producer starts with boot warmup.
   bool _measurement_pending = false; ///< Normal measurement or peripheral sweep is outstanding.
-  bool _refresh_pending = false;
+  bool _sensor_test_pending = false; ///< Sweep retains ownership after leaving Hardware Test.
+  bool _refresh_pending = false;     ///< Physical shake owns the buzzer and progress feedback.
+  bool _ble_refresh_pending = false;
+  bool _ble_pm_hold_active = false;
+  uint32_t _ble_pm_hold_deadline_ms = 0;        ///< Zero is valid when active.
+  bool _recheck_pm_sleep_after_prepare = false; ///< BLE hold ended while PM was warming.
 
   // --- PM sensor recovery (boost-kill power cycle on persistent failure) ---
   uint32_t _pm_first_fail_ms = 0; ///< 0 = no failure in progress
@@ -263,6 +268,7 @@ private:
   static constexpr uint32_t MAX_REASONABLE_TIMEOUT_MS = 3600000;
   static constexpr uint32_t PM_RECOVERY_TIMEOUT_MS = 30000;
   static constexpr uint32_t BLE_COMMAND_RESULT_DELAY_MS = 200;
+  static constexpr uint32_t BLE_REFRESH_PM_HOLD_MS = 30000;
   /// Post-paint dwell before cutting power.  DisplayService::flush() already
   /// waits for e-paper completion; this intentionally slows final shutdown so
   /// the user sees the reason screen and BLE disconnect notice can drain.
@@ -297,8 +303,11 @@ private:
   void on_pm_event(EventType type);
   void prepare_pm();
   void start_measurement(MeasurementOrigin origin);
+  void start_refresh_measurement();
   void try_refresh();
   void clear_refresh();
+  bool request_ble_refresh();
+  void clear_ble_refresh();
   void update_refresh_display();
   void on_gps_fix(const GpsData &data);
   void on_input(const InputEventData &input);

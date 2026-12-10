@@ -466,6 +466,9 @@ uint32_t Orchestrator::compute_queue_timeout_ms() const {
   };
 
   next = std::min(next, _tracking.time_until_expiry_ms());
+  if (_ble_pm_hold_active) {
+    next = std::min(next, until(_ble_pm_hold_deadline_ms));
+  }
 
   // Sensor measurement + BMS deadlines are paused while sensitive services
   // are paused (Provisioning / ProvisioningConfirm).  Their _last_*_ms
@@ -624,6 +627,12 @@ void Orchestrator::check_ble_idle_timeout() {
 
 void Orchestrator::check_timers() {
   uint32_t now = static_cast<uint32_t>(RTOS::get_time_ms());
+
+  if (_ble_pm_hold_active && static_cast<int32_t>(now - _ble_pm_hold_deadline_ms) >= 0) {
+    _ble_pm_hold_active = false;
+    _recheck_pm_sleep_after_prepare = _pm_state == PmState::Preparing;
+    sleep_pm_if_idle();
+  }
 
   uint32_t interval =
       static_cast<uint32_t>(_settings.active_measure_interval_seconds(_tracking.state())) * 1000;
@@ -826,8 +835,8 @@ void Orchestrator::reschedule_sensor_timer(const GoSettings &previous_settings) 
   uint32_t new_interval_ms =
       static_cast<uint32_t>(_settings.active_measure_interval_seconds(_tracking.state())) * 1000;
   if (_svc.power_service.should_sleep_pm_sensor(new_interval_ms)) {
-    if (!_measurement_pending && !_refresh_pending && !_periph.active &&
-        _pm_state == PmState::Ready) {
+    if (!_measurement_pending && !_refresh_pending && !_ble_refresh_pending &&
+        !_ble_pm_hold_active && !_periph.active && _pm_state == PmState::Ready) {
       _svc.sensor_producer.request_pm_sleep();
       _pm_state = PmState::Sleeping;
     }
@@ -1198,6 +1207,7 @@ void Orchestrator::on_sensor_data(const MeasuresAGo &data, MeasurementOrigin ori
   _measurement_pending = false;
   const bool refreshed = _refresh_pending;
   clear_refresh();
+  _ble_refresh_pending = false;
 
   // Always overwrite all fields — single interval, no group-based gating.
   _raw_measures.pm_a = data.pm_a;
@@ -1294,7 +1304,8 @@ void Orchestrator::on_sensor_data(const MeasuresAGo &data, MeasurementOrigin ori
 }
 
 void Orchestrator::sleep_pm_if_idle() {
-  if (_periph.active || _measurement_pending || _refresh_pending) {
+  if (_periph.active || _measurement_pending || _refresh_pending || _ble_refresh_pending ||
+      _ble_pm_hold_active) {
     return;
   }
 
@@ -1425,20 +1436,36 @@ void Orchestrator::start_measurement(MeasurementOrigin origin) {
   _svc.sensor_producer.request_measurement(1, SensorGroup::All, origin);
 }
 
+void Orchestrator::start_refresh_measurement() {
+  const uint32_t now = static_cast<uint32_t>(RTOS::get_time_ms());
+  const uint32_t interval =
+      static_cast<uint32_t>(_settings.active_measure_interval_seconds(_tracking.state())) * 1000;
+  // A scheduled reading due after BLE warmup serves both requests once.
+  if (_ble_refresh_pending && (now - _last_measurement_ms) >= interval) {
+    start_measurement(MeasurementOrigin::Scheduled);
+    _last_measurement_ms = now;
+  } else {
+    start_measurement(MeasurementOrigin::Refresh);
+  }
+}
+
 void Orchestrator::try_refresh() {
-  if (!_refresh_pending) {
+  if (!_refresh_pending && !_ble_refresh_pending) {
     return;
   }
   // Wait for an outstanding read. Normal measurements satisfy the refresh;
   // a peripheral sweep leaves it pending until on_sensor_test_done().
   if (!_measurement_pending) {
     if (_pm_state == PmState::Ready) {
-      start_measurement(MeasurementOrigin::Refresh);
+      start_refresh_measurement();
     } else {
       prepare_pm(); // Preparing/Sleeping wait for the producer's completion event.
     }
   }
 
+  if (!_refresh_pending) {
+    return;
+  }
   const char *text = "Waiting...";
   if (_pm_state == PmState::Preparing) {
     text = "Preparing...";
@@ -1468,6 +1495,10 @@ void Orchestrator::on_pm_event(EventType type) {
   }
   try_refresh();
   try_start_peripheral_sensor_test();
+  if (_recheck_pm_sleep_after_prepare && _pm_state == PmState::Ready) {
+    _recheck_pm_sleep_after_prepare = false;
+    sleep_pm_if_idle();
+  }
   if (_refresh_pending) {
     update_refresh_display();
   }
@@ -1481,6 +1512,37 @@ void Orchestrator::clear_refresh() {
   if (_svc.ui_manager.snackbar_persistent()) {
     _svc.ui_manager.show_snackbar(nullptr, /*persistent=*/true);
   }
+}
+
+bool Orchestrator::request_ble_refresh() {
+  if (_tracking.active()) {
+    _svc.ble_service.notify_command_result(BleCommand::Refresh, false,
+                                           BLE_VAL_ERR_ALREADY_TRACKING);
+    return false;
+  }
+  if (_ble_refresh_pending || _sensor_test_pending || _periph.active || _co2_calibration_pending ||
+      _provisioning_sensitive_services_paused || _svc.wifi.is_provisioning() ||
+      _svc.ota.is_ble_active() || _ota_committed || _shutting_down ||
+      _svc.ui_manager.current_screen() == Screen::AccelTest) {
+    _svc.ble_service.notify_command_result(BleCommand::Refresh, false, BLE_VAL_ERR_BUSY);
+    return false;
+  }
+
+  _ble_refresh_pending = true;
+  _ble_pm_hold_active = true;
+  _recheck_pm_sleep_after_prepare = false;
+  _ble_pm_hold_deadline_ms = static_cast<uint32_t>(RTOS::get_time_ms()) + BLE_REFRESH_PM_HOLD_MS;
+  _svc.ble_service.notify_command_result(BleCommand::Refresh, true);
+  try_refresh();
+  return true;
+}
+
+void Orchestrator::clear_ble_refresh() {
+  if ((_ble_refresh_pending || _ble_pm_hold_active) && _pm_state == PmState::Preparing) {
+    _recheck_pm_sleep_after_prepare = true;
+  }
+  _ble_refresh_pending = false;
+  _ble_pm_hold_active = false;
 }
 
 void Orchestrator::update_refresh_display() {
@@ -1837,6 +1899,7 @@ bool Orchestrator::begin_tracking_session(uint16_t duration_minutes) {
   }
   _svc.ble_service.set_tracking_stop_reason(TrackingStopReason::None);
   _behavior = Behavior::Tracking;
+  clear_ble_refresh();
   char msg[48];
   (void)snprintf(msg, sizeof(msg), "Tracking start = %05" PRIu32, _tracking.id());
   _svc.ui_manager.show_snackbar(msg);
@@ -2126,11 +2189,13 @@ void Orchestrator::try_start_peripheral_sensor_test() {
 
   _periph.step = PeripheralTestState::Step::Testing;
   _measurement_pending = true;
+  _sensor_test_pending = true;
   _svc.sensor_producer.request_self_test();
 }
 
 void Orchestrator::on_sensor_test_done(const SensorTestResults &results) {
   _measurement_pending = false;
+  _sensor_test_pending = false;
 
   // Only meaningful while the flow is waiting on the AQ sweep.
   if (!_periph.active || _periph.step != PeripheralTestState::Step::Testing) {
@@ -2528,6 +2593,7 @@ void Orchestrator::save_tag(uint8_t tag_index, const char *tag_label) {
 void Orchestrator::shutdown(ShipModeRequest reason) {
   AG_LOGI(TAG, "shutdown (reason=%d)", static_cast<int>(reason));
   _shutting_down = true;
+  clear_ble_refresh();
   _svc.accel_service.stop();
 
   // Manufacturing units retain corrections but clear all other settings and
@@ -2627,6 +2693,8 @@ void Orchestrator::on_ble_disconnected() {
     return;
   }
   AG_LOGI(TAG, "BLE client disconnected");
+  clear_ble_refresh();
+  sleep_pm_if_idle();
   _ble_idle_since_ms = 0;
   _svc.ble_service.handle_history_end();
   _svc.ui_manager.dismiss_pairing_passkey();
@@ -2746,6 +2814,9 @@ void Orchestrator::on_ble_config_write() {
     AG_LOGI(TAG, "BLE command: %d", static_cast<int>(result.cmd));
 
     switch (result.cmd) {
+    case BleCommand::Refresh:
+      accepted = request_ble_refresh();
+      break;
     case BleCommand::Co2Calibration:
       // Runs asynchronously on the SensorProducer task.
       // Result arrives via Co2CalibrationDone event.
@@ -3482,10 +3553,13 @@ void Orchestrator::pause_provisioning_sensitive_services() {
   }
   AG_LOGI(TAG, "pausing network-sensitive services");
   clear_refresh();
+  clear_ble_refresh();
   _svc.sensor_producer.stop(/*sleep_pm=*/true);
   _co2_calibration_pending = false; // Stopping the worker also cancels calibration work.
   _measurement_pending = false;
+  _sensor_test_pending = false;
   _pm_state = PmState::Asleep;
+  _recheck_pm_sleep_after_prepare = false;
   finish_peripheral_test();
   _svc.gps_service.stop(); // Leave receiver state unchanged during provisioning.
   _svc.power_service.set_pm_power(false);
@@ -3959,6 +4033,11 @@ uint32_t Orchestrator::gps_sleep_interval_ms() const {
 }
 
 void Orchestrator::stop_ble() {
+  const bool had_refresh = _ble_refresh_pending || _ble_pm_hold_active;
+  clear_ble_refresh();
+  if (had_refresh) {
+    sleep_pm_if_idle();
+  }
   _ble_idle_since_ms = 0;
   _svc.ble_service.set_disconnect_observer(nullptr);
   _svc.ota.teardown_ble();

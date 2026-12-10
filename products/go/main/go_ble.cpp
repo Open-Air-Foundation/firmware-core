@@ -2083,6 +2083,9 @@ static bool str_to_gps_mode(const char *s, GpsMode &mode) {
 
 /// Reverse mapping: CBOR "cmd" string -> BleCommand enum.
 static BleCommand str_to_ble_command(const char *s) {
+  if (strcmp(s, BLE_VAL_CMD_REFRESH) == 0) {
+    return BleCommand::Refresh;
+  }
   if (strcmp(s, BLE_VAL_CMD_CO2_CAL) == 0) {
     return BleCommand::Co2Calibration;
   }
@@ -2119,6 +2122,8 @@ static BleCommand str_to_ble_command(const char *s) {
 /// Forward mapping: BleCommand enum -> wire string for CBOR responses.
 static const char *ble_command_to_str(BleCommand cmd) {
   switch (cmd) {
+  case BleCommand::Refresh:
+    return BLE_VAL_CMD_REFRESH;
   case BleCommand::Co2Calibration:
     return BLE_VAL_CMD_CO2_CAL;
   case BleCommand::ClearData:

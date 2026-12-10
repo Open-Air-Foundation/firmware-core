@@ -4234,3 +4234,35 @@ TEST_CASE("BLE: stop reason is present in snapshots and deltas and survives reco
     }
   }
 }
+
+TEST_CASE("BLE: refresh command decodes and acknowledges on Config", "[ble_refresh]") {
+  StorageService storage(*null_cache_ptr, *null_nand_ptr);
+  BleService svc(nullptr, storage, default_ble_server);
+  MockBleCharacteristic config_char;
+  BleServiceTestAccess::set_config_char(svc, &config_char);
+  BleServiceTestAccess::set_connected(svc, true);
+  uint8_t buf[64];
+  const auto len = encode_cmd_cbor(buf, sizeof(buf), "refresh");
+  GoSettings settings;
+  const auto decoded = BleService::decode_config_write(buf, len, settings);
+  REQUIRE(decoded.op == BleConfigOp::Command);
+  REQUIRE(decoded.cmd == BleCommand::Refresh);
+  CHECK_FALSE(decoded.has_invalid_config_values);
+  const char *error = nullptr;
+  SECTION("accepted") {}
+  SECTION("busy") { error = BLE_VAL_ERR_BUSY; }
+  SECTION("tracking") { error = BLE_VAL_ERR_ALREADY_TRACKING; }
+  svc.notify_command_result(decoded.cmd, error == nullptr, error);
+  const auto entries = decode_cbor_map(config_char.last_notified_value.data(),
+                                       config_char.last_notified_value.size());
+  REQUIRE(find_entry(entries, "type") != nullptr);
+  CHECK(find_entry(entries, "type")->text_val == "cmd_result");
+  REQUIRE(find_entry(entries, "cmd") != nullptr);
+  CHECK(find_entry(entries, "cmd")->text_val == "refresh");
+  REQUIRE(find_entry(entries, "ok") != nullptr);
+  CHECK(find_entry(entries, "ok")->bool_val == (error == nullptr));
+  if (error) {
+    REQUIRE(find_entry(entries, "err") != nullptr);
+    CHECK(find_entry(entries, "err")->text_val == error);
+  }
+}

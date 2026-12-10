@@ -77,6 +77,7 @@ extern bool sensor_started;
 extern bool sensor_stopped;
 extern bool sensor_stop_sleep_pm;
 extern bool measurement_requested;
+extern uint32_t measurement_request_count;
 extern MeasurementOrigin last_measurement_origin;
 extern uint8_t last_iterations;
 extern SensorGroup last_groups;
@@ -131,6 +132,7 @@ extern TouchLedIntensity led_last_touch_intensity;
 extern bool led_touch_bright_seen;
 
 extern bool cache_measurement_called;
+extern uint32_t cache_measurement_count;
 extern MeasuresAGo last_cached_measurement;
 extern std::vector<MeasuresAGo> cached_measurements;
 extern bool route_started;
@@ -190,6 +192,7 @@ extern bool ble_initialized;
 extern bool ble_connected;
 extern bool ble_authenticated;
 extern bool ble_notify_measures_called;
+extern uint32_t ble_notify_measures_count;
 extern MeasuresAGo ble_last_measures;
 extern bool ble_update_status_called;
 extern bool ble_notify_tracking_status_called;
@@ -802,6 +805,12 @@ public:
   }
   static void clear_refresh(Orchestrator &o) { o.clear_refresh(); }
   static bool refresh_pending(const Orchestrator &o) { return o._refresh_pending; }
+  static bool ble_refresh_pending(const Orchestrator &o) { return o._ble_refresh_pending; }
+  static bool ble_pm_hold_active(const Orchestrator &o) { return o._ble_pm_hold_active; }
+  static uint32_t ble_pm_hold_deadline_ms(const Orchestrator &o) {
+    return o._ble_pm_hold_deadline_ms;
+  }
+  static void stop_ble(Orchestrator &o) { o.stop_ble(); }
   static void configure_wifi(Orchestrator &o, bool enabled) {
     auto candidate = o._settings;
     candidate.wifi_enabled = enabled;
@@ -17169,4 +17178,454 @@ TEST_CASE("BLE idle: an accepted write at clock rollover restarts the zero-senti
   now = 60001;
   check_ble_idle(orch);
   CHECK_FALSE(test_spy::ble_connected);
+}
+
+static void request_ble_refresh(Orchestrator &orch) {
+  test_spy::ble_pending_config_len = 1;
+  test_spy::ble_config_decode_result = {};
+  test_spy::ble_config_decode_result.op = BleConfigOp::Command;
+  test_spy::ble_config_decode_result.cmd = BleCommand::Refresh;
+  Event event{};
+  event.type = EventType::BleConfigWrite;
+  A::dispatch(orch, event);
+}
+
+static void complete_refresh_read(Orchestrator &orch) {
+  Event event{};
+  event.type = EventType::SensorDataReady;
+  event.sensor_data.origin = test_spy::last_measurement_origin;
+  event.sensor_data.measures.pm_a.pm_25 = 12.0f;
+  event.sensor_data.measures.co2.co2 = 650;
+  A::dispatch(orch, event);
+}
+
+TEST_CASE("BLE refresh: repeated live readings on V1 and V2 preserve the schedule",
+          "[Orchestrator][ble][ble_refresh]") {
+  TestFixture f(nullptr, GENERATE(BoardVariant::V1, BoardVariant::V2));
+  f.settings.idle_interval_seconds = 300;
+  f.settings.log_measurements = true;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 1000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  for (uint32_t request = 1; request <= 3; ++request) {
+    const auto renders = DisplayService::spy_update_count;
+    request_ble_refresh(orch);
+    REQUIRE(test_spy::ble_last_command == BleCommand::Refresh);
+    REQUIRE(test_spy::ble_last_command_success);
+    CHECK(A::ble_refresh_pending(orch));
+    CHECK(A::ble_pm_hold_deadline_ms(orch) == now + 30000);
+    CHECK(test_spy::measurement_request_count == request);
+    CHECK(test_spy::last_measurement_origin == MeasurementOrigin::Refresh);
+    CHECK(DisplayService::spy_update_count == renders);
+    CHECK_FALSE(f.ui_manager.snackbar_persistent());
+    now += 1000;
+    const auto deadline = A::ble_pm_hold_deadline_ms(orch);
+    request_ble_refresh(orch);
+    CHECK_FALSE(test_spy::ble_last_command_success);
+    CHECK(std::string(test_spy::ble_last_command_error) == "busy");
+    CHECK(A::ble_pm_hold_deadline_ms(orch) == deadline);
+    CHECK(test_spy::measurement_request_count == request);
+    complete_refresh_read(orch);
+    CHECK_FALSE(A::ble_refresh_pending(orch));
+    CHECK(A::ble_pm_hold_active(orch));
+    CHECK(test_spy::ble_notify_measures_count == request);
+    CHECK(test_spy::ble_last_measures.co2.co2 == 650);
+    CHECK(test_spy::cache_measurement_count == 0);
+    CHECK(test_spy::measurement_appends == 0);
+    CHECK(A::last_measurement_ms(orch) == 0);
+  }
+  CHECK(test_spy::buzzer_refresh_ack_count == 0);
+}
+
+TEST_CASE("BLE refresh: cold reads wait for PM and duplicate requests leave the hold alone",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  f.settings.idle_interval_seconds = 300;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 1000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  SECTION("asleep") { A::sensor_asleep(orch); }
+  SECTION("sleeping") { A::sensor_sleeping(orch); }
+  SECTION("preparing") {
+    Event event{};
+    event.type = EventType::PmPreparationStarted;
+    A::dispatch(orch, event);
+  }
+  request_ble_refresh(orch);
+  REQUIRE(test_spy::ble_last_command_success);
+  CHECK(test_spy::measurement_request_count == 0);
+  CHECK(A::ble_pm_hold_deadline_ms(orch) == 31000);
+  now += 500;
+  request_ble_refresh(orch);
+  CHECK_FALSE(test_spy::ble_last_command_success);
+  CHECK(std::string(test_spy::ble_last_command_error) == "busy");
+  CHECK(A::ble_pm_hold_deadline_ms(orch) == 31000);
+  if (!A::pm_preparing(orch)) {
+    Event asleep{};
+    asleep.type = EventType::PmSensorAsleep;
+    A::dispatch(orch, asleep);
+    CHECK(test_spy::prepare_requested);
+    CHECK(test_spy::pm_power_on);
+  }
+  now += CONFIG_SENSOR_WARMUP_DURATION_MS;
+  Event prepared{};
+  prepared.type = EventType::PmPrepared;
+  A::dispatch(orch, prepared);
+  REQUIRE(test_spy::measurement_request_count == 1);
+  CHECK(test_spy::last_measurement_origin == MeasurementOrigin::Refresh);
+  complete_refresh_read(orch);
+  CHECK(test_spy::ble_notify_measures_count == 1);
+  CHECK(A::ble_pm_hold_deadline_ms(orch) == 31000);
+  CHECK_FALSE(test_spy::pm_sleep_requested);
+  CHECK_FALSE(f.ui_manager.snackbar_persistent());
+  CHECK(test_spy::buzzer_refresh_ack_count == 0);
+}
+
+TEST_CASE("BLE refresh: scheduled overlap publishes and records exactly once",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  f.settings.idle_interval_seconds = 60;
+  f.settings.log_measurements = true;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 60000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  SECTION("scheduled read is underway") {
+    A::check_timers(orch);
+    REQUIRE(test_spy::measurement_request_count == 1);
+    request_ble_refresh(orch);
+  }
+  SECTION("scheduled read is due at acceptance") { request_ble_refresh(orch); }
+  SECTION("scheduled read becomes due during warmup") {
+    now -= CONFIG_SENSOR_WARMUP_DURATION_MS;
+    A::sensor_asleep(orch);
+    request_ble_refresh(orch);
+    REQUIRE(test_spy::measurement_request_count == 0);
+    now = 60000;
+    Event prepared{};
+    prepared.type = EventType::PmPrepared;
+    A::dispatch(orch, prepared);
+  }
+  REQUIRE(test_spy::ble_last_command_success);
+  CHECK(test_spy::measurement_request_count == 1);
+  CHECK(test_spy::last_measurement_origin == MeasurementOrigin::Scheduled);
+  const auto hold = A::ble_pm_hold_deadline_ms(orch);
+  complete_refresh_read(orch);
+  A::check_timers(orch);
+  CHECK(test_spy::measurement_request_count == 1);
+  CHECK(test_spy::ble_notify_measures_count == 1);
+  CHECK(test_spy::cache_measurement_count == 1);
+  CHECK(test_spy::measurement_appends == 1);
+  CHECK(A::last_measurement_ms(orch) == 60000);
+  CHECK(A::ble_pm_hold_deadline_ms(orch) == hold);
+  now = 120000;
+  Event prepared{};
+  prepared.type = EventType::PmPrepared;
+  A::dispatch(orch, prepared);
+  A::check_timers(orch);
+  CHECK(test_spy::measurement_request_count == 2);
+  CHECK(test_spy::last_measurement_origin == MeasurementOrigin::Scheduled);
+  complete_refresh_read(orch);
+  CHECK(test_spy::measurement_appends == 2);
+}
+
+TEST_CASE("BLE refresh: shares a shake reading without changing the hold deadline",
+          "[Orchestrator][ble][ble_refresh]") {
+  TestFixture f;
+  f.settings.idle_interval_seconds = 300;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 1000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  Event shake{};
+  shake.type = EventType::ShakeDetected;
+  shake.shake_detected_ms = now;
+  SECTION("shake already pending") {
+    A::dispatch(orch, shake);
+    request_ble_refresh(orch);
+  }
+  SECTION("shake joins BLE refresh") {
+    request_ble_refresh(orch);
+    now += 100;
+    A::dispatch(orch, shake);
+  }
+  REQUIRE(test_spy::ble_last_command_success);
+  CHECK(test_spy::measurement_request_count == 1);
+  CHECK(test_spy::buzzer_refresh_ack_count == 1);
+  CHECK(f.ui_manager.snackbar_persistent());
+  now = 3000;
+  complete_refresh_read(orch);
+  CHECK_FALSE(f.ui_manager.snackbar_persistent());
+  CHECK_FALSE(A::refresh_pending(orch));
+  CHECK_FALSE(A::ble_refresh_pending(orch));
+  CHECK(A::ble_pm_hold_deadline_ms(orch) == 31000);
+  CHECK(test_spy::ble_notify_measures_count == 1);
+}
+
+TEST_CASE("BLE refresh: hold renews only on acceptance and expires once",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  f.settings.idle_interval_seconds = 300;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 1000;
+  SECTION("ordinary uptime") {}
+  SECTION("deadline is zero at uptime rollover") { now = UINT32_MAX - 29999; }
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  A::set_last_measurement_ms(orch, now);
+  request_ble_refresh(orch);
+  const uint32_t first_deadline = now + 30000;
+  now += 1000;
+  complete_refresh_read(orch);
+  CHECK(A::ble_pm_hold_deadline_ms(orch) == first_deadline);
+  now += 5000;
+  request_ble_refresh(orch);
+  const uint32_t renewed_deadline = now + 30000;
+  CHECK(A::ble_pm_hold_deadline_ms(orch) == renewed_deadline);
+  complete_refresh_read(orch);
+  now = first_deadline;
+  A::check_timers(orch);
+  CHECK(A::ble_pm_hold_active(orch));
+  CHECK_FALSE(test_spy::pm_sleep_requested);
+  now = renewed_deadline - 1;
+  A::check_timers(orch);
+  CHECK(A::compute_queue_timeout_ms(orch) == 1);
+  CHECK_FALSE(test_spy::pm_sleep_requested);
+  ++now;
+  A::check_timers(orch);
+  CHECK_FALSE(A::ble_pm_hold_active(orch));
+  CHECK(test_spy::pm_sleep_requested);
+  CHECK(A::compute_queue_timeout_ms(orch) > 0);
+}
+
+TEST_CASE("BLE refresh: expiry allows outstanding work to finish",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  f.settings.idle_interval_seconds = 300;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 1000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  bool warming = false;
+  SECTION("read is in flight") {}
+  SECTION("warmup is still in flight") {
+    warming = true;
+    A::sensor_asleep(orch);
+  }
+  request_ble_refresh(orch);
+  now = 31000;
+  A::check_timers(orch);
+  CHECK_FALSE(A::ble_pm_hold_active(orch));
+  CHECK(A::ble_refresh_pending(orch));
+  CHECK_FALSE(test_spy::pm_sleep_requested);
+  CHECK(A::compute_queue_timeout_ms(orch) > 0);
+  if (warming) {
+    Event prepared{};
+    prepared.type = EventType::PmPrepared;
+    A::dispatch(orch, prepared);
+  }
+  complete_refresh_read(orch);
+  CHECK(test_spy::ble_notify_measures_count == 1);
+  CHECK(test_spy::pm_sleep_requested);
+  CHECK_FALSE(A::ble_refresh_pending(orch));
+}
+
+TEST_CASE("BLE refresh: cancellation during warmup returns to normal sleep policy",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  f.settings.idle_interval_seconds = 300;
+  auto orch = f.make_orchestrator();
+  A::sensor_asleep(orch);
+  request_ble_refresh(orch);
+  REQUIRE(A::pm_preparing(orch));
+  SECTION("disconnect") {
+    test_spy::ble_connected = false;
+    Event disconnected{};
+    disconnected.type = EventType::BleDisconnected;
+    A::dispatch(orch, disconnected);
+  }
+  SECTION("BLE shutdown") { A::stop_ble(orch); }
+  CHECK_FALSE(A::ble_refresh_pending(orch));
+  CHECK_FALSE(A::ble_pm_hold_active(orch));
+  Event prepared{};
+  prepared.type = EventType::PmPrepared;
+  A::dispatch(orch, prepared);
+  CHECK(test_spy::measurement_request_count == 0);
+  CHECK(test_spy::ble_notify_measures_count == 0);
+  CHECK(test_spy::pm_sleep_requested);
+  CHECK(A::last_measurement_ms(orch) == 0);
+}
+
+TEST_CASE("BLE refresh: cancellation preserves a shared scheduled reading or physical shake",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  f.settings.idle_interval_seconds = 300;
+  f.settings.log_measurements = true;
+  auto orch = f.make_orchestrator();
+  bool scheduled = false;
+  SECTION("scheduled reading") {
+    scheduled = true;
+    A::start_measurement(orch, MeasurementOrigin::Scheduled);
+  }
+  SECTION("shake warming PM") {
+    A::sensor_asleep(orch);
+    Event shake{};
+    shake.type = EventType::ShakeDetected;
+    A::dispatch(orch, shake);
+  }
+  request_ble_refresh(orch);
+  A::stop_ble(orch);
+  CHECK_FALSE(A::ble_refresh_pending(orch));
+  CHECK_FALSE(A::ble_pm_hold_active(orch));
+  CHECK_FALSE(test_spy::pm_sleep_requested);
+  if (!scheduled) {
+    CHECK(A::refresh_pending(orch));
+    Event prepared{};
+    prepared.type = EventType::PmPrepared;
+    A::dispatch(orch, prepared);
+  }
+  complete_refresh_read(orch);
+  CHECK(test_spy::measurement_request_count == 1);
+  CHECK(test_spy::measurement_appends == (scheduled ? 1 : 0));
+  CHECK(test_spy::pm_sleep_requested);
+}
+
+TEST_CASE("BLE refresh: tracking rejects requests and leaving Idle cancels refresh",
+          "[Orchestrator][ble][ble_refresh]") {
+  TestFixture f;
+  f.settings.wifi_enabled = false;
+  f.settings.gps_mode = GpsMode::AlwaysOff;
+  auto orch = f.make_orchestrator();
+  CP2_ALLOW_CONFIG_WRITES(f);
+  request_ble_refresh(orch);
+  REQUIRE(A::ble_refresh_pending(orch));
+  REQUIRE(A::start_tracking(orch));
+  CHECK_FALSE(A::ble_refresh_pending(orch));
+  CHECK_FALSE(A::ble_pm_hold_active(orch));
+  SECTION("Recording") {}
+  SECTION("Paused") { REQUIRE(A::pause_tracking(orch)); }
+  const auto requests = test_spy::measurement_request_count;
+  request_ble_refresh(orch);
+  CHECK_FALSE(test_spy::ble_last_command_success);
+  CHECK(std::string(test_spy::ble_last_command_error) == "already_tracking");
+  CHECK_FALSE(A::ble_pm_hold_active(orch));
+  CHECK(test_spy::measurement_request_count == requests);
+}
+
+TEST_CASE("BLE refresh: conflicting sensor operations reject without renewing PM hold",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  f.settings.idle_interval_seconds = 300;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 1000;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  request_ble_refresh(orch);
+  complete_refresh_read(orch);
+  now += 1000;
+  SECTION("calibration") {
+    test_spy::ble_pending_config_len = 1;
+    test_spy::ble_config_decode_result.cmd = BleCommand::Co2Calibration;
+    Event command{};
+    command.type = EventType::BleConfigWrite;
+    A::dispatch(orch, command);
+  }
+  SECTION("peripheral test") { A::start_peripheral_test(orch); }
+  SECTION("peripheral sweep after leaving its screen") {
+    A::unlock(orch);
+    f.ui_manager.set_screen(Screen::PeripheralTest);
+    A::start_peripheral_test(orch);
+    confirm_peripheral_actuators(orch);
+    REQUIRE(test_spy::self_test_requested);
+    A::finish_peripheral_test(orch);
+  }
+  SECTION("accelerometer test") { f.ui_manager.set_screen(Screen::AccelTest); }
+  SECTION("BLE OTA") { test_spy::ota_is_ble_active = true; }
+  SECTION("provisioning pauses sensors") { A::pause_sensitive_services(orch); }
+  const bool held = A::ble_pm_hold_active(orch);
+  const auto deadline = A::ble_pm_hold_deadline_ms(orch);
+  const auto requests = test_spy::measurement_request_count;
+  request_ble_refresh(orch);
+  CHECK_FALSE(test_spy::ble_last_command_success);
+  CHECK(std::string(test_spy::ble_last_command_error) == "busy");
+  CHECK_FALSE(A::ble_refresh_pending(orch));
+  CHECK(A::ble_pm_hold_active(orch) == held);
+  CHECK(A::ble_pm_hold_deadline_ms(orch) == deadline);
+  CHECK(test_spy::measurement_request_count == requests);
+}
+
+TEST_CASE("BLE refresh: hold expiry respects the normal PM policy including at rollover",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  const bool short_interval = GENERATE(false, true);
+  f.settings.idle_interval_seconds = short_interval ? 10 : 300;
+  auto orch = f.make_orchestrator();
+  uint32_t now = UINT32_MAX - 29999;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  A::set_last_measurement_ms(orch, now);
+  request_ble_refresh(orch);
+  REQUIRE(A::ble_pm_hold_deadline_ms(orch) == 0);
+  complete_refresh_read(orch);
+  now = 0;
+  // A regular reading just completed near the hold deadline.
+  A::set_last_measurement_ms(orch, now);
+  A::check_timers(orch);
+  CHECK_FALSE(A::ble_pm_hold_active(orch));
+  CHECK(test_spy::pm_sleep_requested == !short_interval);
+  CHECK(A::compute_queue_timeout_ms(orch) > 0);
+}
+
+TEST_CASE("BLE refresh: disconnect clears a completed reading's PM hold immediately",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  f.settings.idle_interval_seconds = 300;
+  auto orch = f.make_orchestrator();
+  request_ble_refresh(orch);
+  complete_refresh_read(orch);
+  REQUIRE(A::ble_pm_hold_active(orch));
+  REQUIRE_FALSE(test_spy::pm_sleep_requested);
+  SECTION("disconnect") {
+    test_spy::ble_connected = false;
+    Event disconnected{};
+    disconnected.type = EventType::BleDisconnected;
+    A::dispatch(orch, disconnected);
+  }
+  SECTION("BLE shutdown") { A::stop_ble(orch); }
+  CHECK_FALSE(A::ble_pm_hold_active(orch));
+  CHECK(test_spy::pm_sleep_requested);
+}
+
+TEST_CASE("BLE refresh: cancellation during warmup preserves a due scheduled reading",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  f.settings.idle_interval_seconds = 60;
+  f.settings.log_measurements = true;
+  auto orch = f.make_orchestrator();
+  uint32_t now = 60000 - CONFIG_SENSOR_WARMUP_DURATION_MS;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
+  A::sensor_asleep(orch);
+  request_ble_refresh(orch);
+  A::stop_ble(orch);
+  now = 60000;
+  Event prepared{};
+  prepared.type = EventType::PmPrepared;
+  A::dispatch(orch, prepared);
+  A::check_timers(orch);
+  CHECK(test_spy::measurement_request_count == 1);
+  CHECK(test_spy::last_measurement_origin == MeasurementOrigin::Scheduled);
+  CHECK_FALSE(test_spy::pm_sleep_requested);
+  complete_refresh_read(orch);
+  CHECK(test_spy::cache_measurement_count == 1);
+  CHECK(test_spy::measurement_appends == 1);
+  CHECK(A::last_measurement_ms(orch) == 60000);
+}
+
+TEST_CASE("BLE refresh: changing the interval preserves an active PM hold",
+          "[Orchestrator][ble][ble_refresh]") {
+  PmSleepFixture f;
+  f.settings.idle_interval_seconds = 60;
+  auto orch = f.make_orchestrator();
+  request_ble_refresh(orch);
+  complete_refresh_read(orch);
+  const auto previous = f.settings;
+  A::settings(orch).idle_interval_seconds = 300;
+  A::reschedule_sensor_timer(orch, previous);
+  CHECK(A::ble_pm_hold_active(orch));
+  CHECK_FALSE(test_spy::pm_sleep_requested);
+  CHECK(test_spy::measurement_request_count == 1);
 }

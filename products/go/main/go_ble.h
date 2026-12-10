@@ -78,6 +78,7 @@ enum class BleConfigOp : uint8_t {
 /// BLE command identifiers (decoded from the "cmd" CBOR string).
 enum class BleCommand : uint8_t {
   Co2Calibration,      ///< "co2_cal"  — trigger CO2 background calibration
+  Refresh,             ///< "refresh" — request a live Idle reading
   ClearData,           ///< "clear_data" — erase all stored route data
   FactoryReset,        ///< "factory_rst" — reset settings to defaults
   StartTracking,       ///< "start_tracking" — begin GPS + sensor route logging
