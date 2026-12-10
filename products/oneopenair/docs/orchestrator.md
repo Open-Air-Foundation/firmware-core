@@ -1,17 +1,19 @@
 # Orchestrator
 
 The orchestrator runs on the ESP-IDF main task. It owns the latest readings
-and the UI manager, and borrows the application event queue, services, and
-watchdog timer for the lifetime of the loop. [Interface](../main/ooa_orchestrator.h)
+and the UI manager, and borrows the application event queue, services,
+watchdog timer, and a read-only settings reference for the lifetime of the loop. [Interface](../main/ooa_orchestrator.h)
 · [Implementation](../main/ooa_orchestrator.cpp)
 
 ## Startup
 
-`start()` requests 10% frontlight brightness, starts the display service,
-and submits an initial snapshot if startup succeeds. It then starts the LED
-service, the touch service, and the sensor producer, in that order. A worker
+`start()` reads `display_brightness` from the restored settings, applies it
+to the frontlight, and starts the display service. If display startup succeeds,
+it submits an initial snapshot. It then starts the LED service, touch service,
+and sensor producer, in that order. A worker
 startup failure is logged. The entry point still calls `run()` so the
-available services can continue. [Application entry point](../main/main.cpp)
+available services can continue. [Persistent settings](settings.md) ·
+[Application entry point](../main/main.cpp)
 
 ## Event Handling
 

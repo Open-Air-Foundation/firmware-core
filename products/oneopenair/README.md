@@ -67,6 +67,7 @@ ctest --test-dir tests/build/products_oneopenair_tests --output-on-failure
 
 - [Architecture](ARCHITECTURE.md) — service ownership, startup, and runtime data flow
 - [Board](docs/board.md) — model detection, hardware initialization, and peripheral selection
+- [Persistent settings](docs/settings.md) — defaults, configuration ownership, NVS restore and reset
 - [Orchestrator](docs/orchestrator.md) — event dispatch, latest readings, and watchdog timing
 - [Sensor Producer](docs/sensor_producer.md) — sampling intervals, rolling averages, sample expiry, and gas startup
 - [Display and UI](docs/display.md) — diagnostic screen, e-paper refresh timing, and frontlight brightness
