@@ -109,25 +109,15 @@ See [Measurement Logging](#measurement-logging).
 
 ### Lock State and Display
 
-The orchestrator's initial lock state and display behavior are driven by
-`BootHandoff` fields, not by wake-cause-specific branches:
+GoApp selects the initial lock state in the [boot handoff](hardware_init.md#interactive-boot-goapprun_interactive).
+On interactive power-on, `init()` starts the inactivity timer and silently
+applies the unlocked state. BLE can advertise while sensors warm up.
+The boot splash and silent tracking restart both skip the “Unlocked” snackbar.
 
-**`initial_lock_state == Unlocked` + `display_painted == true`:**
-
-The display already shows the correct unlocked UI. `init()` sets
-`_lock_state = Unlocked` directly (bypasses `unlock()` to avoid a redundant
-`update_display()`), arms the "Unlocked" snackbar timer, and sets
-`_last_input_ms`.
-
-**`initial_lock_state == Unlocked` + `display_painted == false`:**
-
-The display hasn't been painted yet or shows stale content. `init()` calls
-`unlock()` which triggers `update_display()` to paint the unlocked frame.
-
-**`initial_lock_state == Locked` (default):**
-
-The initial state is locked. Opening the first-use guide or a Wi-Fi setup
-session later in `init()` silently unlocks the device.
+On a button wake, the early frame already shows “Unlocked”, so `init()`
+arms its snackbar timer. A Power press during a timer measurement also
+arrives unlocked. If its frame still needs painting, `unlock()` submits it.
+An unattended timer handoff starts locked.
 
 **Cold-boot splash:**
 
@@ -139,7 +129,8 @@ silently unlocked session. Sensor warmup continues independently, and Menu
 can open Home before readings are available; Home shows dashes until they arrive.
 `_first_measurement_done` remains false until actual sensor data is received.
 
-Onboarded devices retain the splash until the first `SensorDataReady` event.
+Onboarded devices retain the splash until the first `SensorDataReady` event,
+even if the inactivity timer locks the controls during warmup.
 An active Wi-Fi setup session keeps its connection screen. Sensor events update
 cached data without dismissing the guide, menus, or pairing screen.
 
@@ -191,10 +182,11 @@ creates a new route from its one-shot start intent.
 `init()` reconciles connectivity after sensor and power baselines are ready.
 Wi-Fi initializes lazily. A `NetworkFound` boot handoff supplies the SSID selected
 by the fast-path scan and starts a fresh connection window in the orchestrator.
-Button wake uses BLE for interaction first. Manual lock, expiry of the auto-lock
-BLE window, or client disconnect while locked leads through the existing
-[BLE return delay](#connectivity-ownership) before Wi-Fi can start. Wi-Fi disabled
-remains off; a wake without saved credentials does not automatically open setup.
+On a configured Go, interactive power-on and button wake give BLE priority.
+Manual lock, expiry of the auto-lock BLE window, or a client disconnect while
+locked starts the [BLE return delay](#connectivity-ownership) before Wi-Fi can
+resume. With Wi-Fi enabled and no saved networks, cold boot opens Wi-Fi setup.
+Button and timer wakes skip automatic setup.
 
 ## Application State
 
@@ -382,8 +374,9 @@ calls `_svc.wifi.switch_provisioning_transport()`.
 
 ### lock()
 
-Sets Locked, returns Home, and calls `update_display(true)` so a busy worker
-cannot drop the frame. This waits for the previous operation, not completion of
+Sets Locked and returns Home unless the boot splash is still visible.
+It calls `update_display(true)` so a busy worker cannot drop the frame.
+This waits for the previous operation, not completion of
 the new frame. Manual locking bypasses auto-lock eligibility; sleep eligibility
 is checked on the next loop iteration. Auto-lock opens a pending 60-second BLE
 connection window; manual lock does not. A connected client keeps BLE available

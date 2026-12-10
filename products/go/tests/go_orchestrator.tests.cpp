@@ -1144,6 +1144,8 @@ TEST_CASE("init(PowerOn): onboarded device keeps cold-boot splash until first me
           "[Orchestrator][init][boot-splash]") {
   TestFixture f;
   f.settings.onboarding_done = true;
+  uint32_t now = 100;
+  ALLOW_CALL(f.mock_rtos, get_time_ms_impl()).LR_RETURN(now);
   auto orch = f.make_orchestrator();
 
   ALLOW_CALL(f.mock_config, get_int(trompeloeil::_, trompeloeil::_))
@@ -1158,11 +1160,27 @@ TEST_CASE("init(PowerOn): onboarded device keeps cold-boot splash until first me
   f.ui_manager.show_info("Booting...");
   REQUIRE(f.ui_manager.current_screen() == Screen::Info);
 
-  orch.init(WakeCause::PowerOn);
+  BootHandoff handoff{};
+  handoff.initial_lock_state = LockState::Unlocked;
+  handoff.display_painted = true;
+  orch.init(WakeCause::PowerOn, handoff);
 
+  REQUIRE_FALSE(A::first_measurement_done(orch));
+  REQUIRE(A::lock_state(orch) == LockState::Unlocked);
+  REQUIRE(test_spy::ble_initialized);
+  REQUIRE(test_spy::ble_connectable);
+  CHECK(A::snackbar_refresh_deadline_ms(orch) == 0);
   REQUIRE(A::boot_splash_active(orch));
-  // UIManager screen unchanged by init — still on splash.
   REQUIRE(f.ui_manager.current_screen() == Screen::Info);
+
+  now += 10000;
+  A::check_timers(orch);
+  REQUIRE(A::lock_state(orch) == LockState::Locked);
+  CHECK(f.ui_manager.current_screen() == Screen::Info);
+  A::on_sensor_data(orch, MeasuresAGo{});
+  CHECK(f.ui_manager.current_screen() == Screen::Home);
+  CHECK(A::window_deadline(orch) == now + 60000);
+  CHECK(test_spy::ble_connectable);
 }
 
 TEST_CASE("init(PowerOn): no splash flag when UIManager is already on Home",
@@ -15499,7 +15517,7 @@ TEST_CASE("Automatic setup is limited to cold boot and an explicit Wi-Fi enable"
 
 TEST_CASE("User interaction after wake offers a fresh Wi-Fi window after BLE",
           "[Orchestrator][button-wake][wifi]") {
-  const auto cause = GENERATE(WakeCause::Button, WakeCause::Timer);
+  const auto cause = GENERATE(WakeCause::PowerOn, WakeCause::Button, WakeCause::Timer);
   const bool wifi_enabled = GENERATE(false, true);
   CAPTURE(cause, wifi_enabled);
   TestFixture f;

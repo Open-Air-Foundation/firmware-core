@@ -96,9 +96,9 @@ result, the wake cause, and RTC state to the pure function
 |---|---|---|
 | Timer wake after user shutdown | `RtcAppFlag::ChargingOnlyRequested` set in RTC state | `ChargingOnly`; request consumed before polling |
 | `PowerOn` | Hardware power-on reset with confirmed external input | `ChargingOnly` |
-| `PowerOn` | Otherwise, including software reset | `Interactive` with empty BootHandoff |
+| `PowerOn` | Otherwise, including software reset | `Interactive`, starting unlocked |
 | `Timer` + `Locked` | `is_fast_path_wake()` | `FastPath` — measure, display, sleep or promote |
-| `Timer` + `Unlocked` | Not fast-path eligible | `Interactive` |
+| `Timer` + `Unlocked` | Not fast-path eligible | `Interactive`, starting locked |
 | `Button` | -- | `ButtonWake` — four-phase early paint |
 
 Charging-only detection checks `ESP_RST_POWERON`, not just the broader
@@ -237,9 +237,8 @@ Hardware sequencing constraints:
 
 ## BootHandoff
 
-Defined in `go_types.h`. Describes what boot has already done so the
-orchestrator can skip redundant work. Default-initialized values represent
-a fresh power-on boot.
+Defined in `go_types.h`. The handoff tells the orchestrator which work boot
+has completed and which lock state to apply.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -256,7 +255,11 @@ a fresh power-on boot.
 
 ## Interactive Boot (GoApp::run_interactive)
 
-Handles both fresh boot (empty BootHandoff) and fast-path promotion.
+Non-timer interactive boots set `BootHandoff::initial_lock_state` to
+`Unlocked`. This includes the software restart triggered by Power on the USB
+charging screen. Timer boots preserve the supplied handoff. A background
+promotion starts locked, and a Power press during the fast path promotes
+unlocked.
 Except during a silent tracking restart, if the fast path has not painted a
 frame, it starts a deferred snapshot or `Getting Ready` splash refresh before completing core initialization.
 V2 initializes I2C and the expander before painting; V1 can initialize I2C while

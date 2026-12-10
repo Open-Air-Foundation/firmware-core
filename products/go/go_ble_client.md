@@ -6,8 +6,9 @@ operations, payload decoding, sleep-cycle measurement broadcasts, history
 downloads, Wi-Fi provisioning, and firmware updates.
 
 Describe requests, responses, timing, errors, and behavior the app must handle.
-Explain firmware internals only when they affect client behavior; link to
-service documentation for implementation details.
+Use Go or the client as the subject when describing behavior. Use direct
+commands for integration steps and avoid second-person pronouns.
+Explain firmware internals only when they affect client behavior.
 
 ---
 
@@ -102,8 +103,11 @@ Stop with Ctrl+C. Optional `--address` filters by Bluetooth address or macOS
 device UUID. These broadcasts do not open a connectable BLE window. The
 connection and GATT sections below describe connecting to Go over BLE.
 
-### When You Can Connect
+### Connection Availability
 
+- After onboarding, Go starts unlocked on power-on, including when Power is
+  pressed on the USB charging screen. The client can connect during sensor
+  warmup, before Home shows the first reading.
 - Go is connectable while unlocked or tracking (Recording or Paused).
   Advertising may take a few seconds to appear after unlocking.
 - Auto-lock without a client allows another **60 seconds** to connect, starting
@@ -454,8 +458,8 @@ A Status **NOTIFY carries only a delta** — never the full snapshot. There are
 - **Disconnect notice** — `{"disc": <text>}`, pushed just before the device drops
   the BLE link (see [Disconnect notice](#disconnect-notice-disc) below).
 
-The shapes have **disjoint keys**, so just **merge whichever keys arrive** into
-your local model. A notification is a single ATT PDU and is kept bounded by
+The shapes have **disjoint keys**. Merge the received keys into the client's
+local model. A notification is a single ATT PDU and is kept bounded by
 sending the relevant state fields. The **Read** value remains the full 12-key snapshot
 (see Payload); re-read Status for the full state on connect.
 
@@ -523,8 +527,8 @@ result.
 
 #### Reconciling an Unexpected Session End
 
-If you receive a NOTIFY with `trk: 0` that did **not** follow
-a client-issued `stop_tracking` command, treat it as "session ended on
+If the client receives a NOTIFY with `trk: 0` without having issued
+`stop_tracking`, treat it as "session ended on
 device" and refresh local state from the device (re-list History,
 re-read Status). `stop: 2` identifies countdown expiry;
 `stop: 1` covers normal Stop, including the device menu and data clearing.
@@ -1016,7 +1020,7 @@ which normally changes one setting at a time) yields a 2-key map:
 {"type": "config", "tracking_int": 10}
 ```
 
-Merge the changed key(s) into your local model. Production sends no Config
+Merge the changed keys into the client's local model. Production sends no Config
 notification for a no-op write. The full config is always available via **Read /
 Read-Long** (no `"type"` key) — re-read it on connect to establish the baseline.
 Collect Read-Long fragments when the negotiated MTU cannot carry the complete
@@ -1872,8 +1876,8 @@ Subscribe for progress and the terminal result. CBOR map, always 3 keys:
 | `"result"` | uint | Result code (see below); `0` while in progress |
 | `"bytes"` | uint | Bytes the device has accepted/flashed (true progress) |
 
-Drive the progress bar from `"bytes"`, **not** your own send count — with
-Write-Without-Response the send count runs ahead of what the device has flashed.
+Drive the progress bar from `"bytes"`. With Write-Without-Response, the
+client's send count can run ahead of the bytes Go has flashed.
 
 #### State Values
 

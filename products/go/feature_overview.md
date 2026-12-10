@@ -2,8 +2,10 @@
 
 This overview is for Go users, product and support teams, and other
 non-engineering readers. Describe available features, what users observe, and
-how they use the device in plain language. Keep firmware internals, protocol
-details, and developer terminology in the linked technical documentation.
+how they use the device in plain language. Avoid second-person pronouns.
+Use direct instructions for actions, such as “Press Power to unlock Go.”
+Keep firmware internals, protocol details, and developer terminology in the
+linked technical documentation.
 
 AirGradient Go is a portable air quality monitor for measuring personal air
 quality while moving or while placed in one location. It combines environmental
@@ -185,7 +187,8 @@ it is being carried.
 
 ## Phone App and BLE Features
 
-Connect the phone app while Go is unlocked or tracking. After automatic lock,
+Go starts unlocked, so the phone app can connect while the sensors warm up.
+The app can connect whenever Go is unlocked or tracking. After automatic lock,
 Go allows one minute for a connection. An existing connection remains active
 when Go locks.
 

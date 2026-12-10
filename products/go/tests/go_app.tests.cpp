@@ -947,6 +947,7 @@ TEST_CASE("GoApp::run: V1 eFuse fallbacks retain normal boot", "[board][efuse]")
 TEST_CASE("GoApp::run: ineligible charging boots start the application normally") {
   test_spy::reset();
   MockBoard board;
+  board.settings.onboarding_done = true;
   SECTION("software reset with USB connected") {
     board._bms.status.power_source = BmsPowerSource::UsbDcp;
   }
@@ -959,6 +960,7 @@ TEST_CASE("GoApp::run: ineligible charging boots start the application normally"
 
   CHECK(test_spy::orchestrator_run_called);
   CHECK(test_spy::orchestrator_wake_cause == WakeCause::PowerOn);
+  CHECK(test_spy::orchestrator_handoff.initial_lock_state == LockState::Unlocked);
   CHECK(test_spy::light_sleep_count == 0);
   CHECK_FALSE(test_spy::shutdown_called);
   CHECK(board.bms_init_attempts == 1);
@@ -1099,6 +1101,7 @@ TEST_CASE("Charging-only shutdown handoff: consumes the request before entering 
   test_spy::wake_cause = WakeCause::PowerOn;
   app.run();
   CHECK(test_spy::orchestrator_run_called);
+  CHECK(test_spy::orchestrator_handoff.initial_lock_state == LockState::Unlocked);
   CHECK(test_spy::light_sleep_count == 1);
 }
 
@@ -1569,13 +1572,14 @@ TEST_CASE("build_wake_values: snapshot invalid -> defaults, unlocked") {
 // Tests: build_boot_splash_values
 // ============================================================================
 
-TEST_CASE("build_boot_splash_values: shows Booting on Screen::Info, locked") {
-  DisplayValues v = build_boot_splash_values();
+TEST_CASE("build_boot_splash_values: shows Booting with the initial lock state") {
+  const auto lock_state = GENERATE(LockState::Locked, LockState::Unlocked);
+  DisplayValues v = build_boot_splash_values(lock_state);
 
   CHECK(v.screen == Screen::Info);
   REQUIRE(v.info_text != nullptr);
   CHECK(std::string(v.info_text) == BOOT_SPLASH_TEXT);
-  CHECK(v.header.locked == true);
+  CHECK(v.header.locked == (lock_state == LockState::Locked));
   CHECK(v.home.display_off == false);
   // Sensor sentinels stay untouched — Info does not render them.
   CHECK(v.home.readings.co2_ppm == MeasuresInvalid::CO2);
@@ -2203,6 +2207,9 @@ TEST_CASE("run_fast_path: promotion saves RTC state before BMS retry and interac
   if (!expect_restart) {
     check_rtc_state(test_spy::orchestrator_rtc_state, expected);
     CHECK(test_spy::orchestrator_wake_cause == WakeCause::Timer);
+    const auto expected_lock =
+        board.press_button_on_isr_install ? LockState::Unlocked : LockState::Locked;
+    CHECK(test_spy::orchestrator_handoff.initial_lock_state == expected_lock);
   }
 }
 
