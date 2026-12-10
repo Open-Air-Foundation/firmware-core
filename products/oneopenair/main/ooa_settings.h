@@ -14,21 +14,21 @@
 
 struct SettingsData {
   std::string country = "TH";
-  bool use_fahrenheit = false;
-  bool pm_use_us_aqi = false;
-  int display_brightness_percent = 100;
+  TemperatureUnit temperature_unit = TemperatureUnit::Celsius;
+  PmStandard pm_standard = PmStandard::ugm3;
+  int display_brightness = 100;
   bool display_compensated_values = false;
-  LedBarMode led_bar_mode = LedBarMode::Co2;
-  int led_bar_brightness_percent = 100;
+  LedMode led_mode = LedMode::Co2;
+  int led_bar_brightness = 100;
 
-  int co2_abc_days = 8; // Zero disables automatic baseline calibration.
-  int tvoc_learning_offset_hours = 12;
-  int nox_learning_offset_hours = 12;
+  int co2_abc_days = 8;          // Zero disables automatic baseline calibration.
+  int tvoc_learning_offset = 12; // Hours.
+  int nox_learning_offset = 12;  // Hours.
   bool extended_pm_measures = false;
 
   bool offline_mode = false;
-  bool disable_cloud_connection = false;
-  bool post_data_to_airgradient = true;
+  bool cloud_connection = true;
+  bool post_data_to_cloud = true;
   ConfigurationControl configuration_control = ConfigurationControl::Both;
   std::string http_domain;
   std::string mqtt_broker_url;
@@ -57,7 +57,7 @@ public:
 
   // Device interaction and provisioning write these independently of configuration ownership.
   SettingsUpdateResult set_offline_mode(bool enabled);
-  SettingsUpdateResult set_cloud_connection_disabled(bool disabled);
+  SettingsUpdateResult set_cloud_connection(bool enabled);
 
 private:
   SettingsUpdateResult persist(const SettingsData &target, bool write_all = false);

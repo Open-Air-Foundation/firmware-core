@@ -12,23 +12,23 @@ namespace {
 
 constexpr char TAG[] = "OneOpenAirSettings";
 
-constexpr char KEY_COUNTRY[] = "country";
-constexpr char KEY_FAHRENHEIT[] = "uf";
-constexpr char KEY_US_AQI[] = "pmu";
-constexpr char KEY_DISPLAY_BRIGHTNESS[] = "display_bright";
-constexpr char KEY_COMPENSATED_VALUES[] = "disp_comp";
-constexpr char KEY_LED_MODE[] = "led_mode";
-constexpr char KEY_LED_BRIGHTNESS[] = "led_bright";
+constexpr char KEY_COUNTRY[] = "ctry";
+constexpr char KEY_TEMPERATURE_UNIT[] = "tu";
+constexpr char KEY_PM_STANDARD[] = "pms";
+constexpr char KEY_DISPLAY_BRIGHTNESS[] = "db";
+constexpr char KEY_COMPENSATED_VALUES[] = "dcv";
+constexpr char KEY_LED_MODE[] = "lm";
+constexpr char KEY_LED_BRIGHTNESS[] = "lbb";
 constexpr char KEY_ABC_DAYS[] = "cad";
 constexpr char KEY_TVOC_OFFSET[] = "tlo";
 constexpr char KEY_NOX_OFFSET[] = "nlo";
-constexpr char KEY_EXTENDED_PM[] = "ext_pm";
-constexpr char KEY_OFFLINE[] = "offline";
-constexpr char KEY_DISABLE_CLOUD[] = "dc";
-constexpr char KEY_POST_DATA[] = "post_data";
+constexpr char KEY_EXTENDED_PM[] = "epm";
+constexpr char KEY_OFFLINE[] = "offl";
+constexpr char KEY_CLOUD_CONNECTION[] = "ce";
+constexpr char KEY_POST_DATA_TO_CLOUD[] = "pdc";
 constexpr char KEY_CONFIG_CONTROL[] = "cc";
-constexpr char KEY_HTTP_DOMAIN[] = "http_domain";
-constexpr char KEY_MQTT_BROKER[] = "mqtt_broker";
+constexpr char KEY_HTTP_DOMAIN[] = "hd";
+constexpr char KEY_MQTT_BROKER[] = "mbu";
 
 constexpr int MAX_BRIGHTNESS = 100;
 constexpr int MAX_ABC_DAYS = 200; // S8 register limit is 4800 hours.
@@ -54,24 +54,40 @@ bool valid_country(const std::string &value) {
   return value.size() == 2 && is_letter(value[0]) && is_letter(value[1]);
 }
 
+bool valid_temperature_unit(int value) {
+  return value == static_cast<int>(TemperatureUnit::Celsius) ||
+         value == static_cast<int>(TemperatureUnit::Fahrenheit);
+}
+
+bool valid_pm_standard(int value) {
+  return value == static_cast<int>(PmStandard::ugm3) ||
+         value == static_cast<int>(PmStandard::UsAqi);
+}
+
 bool valid_settings(const SettingsData &settings) {
   if (!valid_country(settings.country)) {
     return false;
   }
-  if (!in_range(settings.display_brightness_percent, 0, MAX_BRIGHTNESS) ||
-      !in_range(settings.led_bar_brightness_percent, 0, MAX_BRIGHTNESS)) {
+  if (!valid_temperature_unit(static_cast<int>(settings.temperature_unit))) {
     return false;
   }
-  if (!in_range(static_cast<int>(settings.led_bar_mode), static_cast<int>(LedBarMode::Co2),
-                static_cast<int>(LedBarMode::Off))) {
+  if (!valid_pm_standard(static_cast<int>(settings.pm_standard))) {
+    return false;
+  }
+  if (!in_range(settings.display_brightness, 0, MAX_BRIGHTNESS) ||
+      !in_range(settings.led_bar_brightness, 0, MAX_BRIGHTNESS)) {
+    return false;
+  }
+  if (!in_range(static_cast<int>(settings.led_mode), static_cast<int>(LedMode::Co2),
+                static_cast<int>(LedMode::Off))) {
     return false;
   }
 
   if (!in_range(settings.co2_abc_days, 0, MAX_ABC_DAYS)) {
     return false;
   }
-  if (!in_range(settings.tvoc_learning_offset_hours, 1, MAX_LEARNING_HOURS) ||
-      !in_range(settings.nox_learning_offset_hours, 1, MAX_LEARNING_HOURS)) {
+  if (!in_range(settings.tvoc_learning_offset, 1, MAX_LEARNING_HOURS) ||
+      !in_range(settings.nox_learning_offset, 1, MAX_LEARNING_HOURS)) {
     return false;
   }
 
@@ -128,28 +144,28 @@ bool save_presentation(ConfigStore &store, const SettingsData &settings,
   if (!write_string_setting(store, KEY_COUNTRY, previous.country, settings.country, write_all)) {
     return false;
   }
-  if (!write_bool_setting(store, KEY_FAHRENHEIT, previous.use_fahrenheit, settings.use_fahrenheit,
-                          write_all)) {
+  if (!write_int_setting(store, KEY_TEMPERATURE_UNIT, static_cast<int>(previous.temperature_unit),
+                         static_cast<int>(settings.temperature_unit), write_all)) {
     return false;
   }
-  if (!write_bool_setting(store, KEY_US_AQI, previous.pm_use_us_aqi, settings.pm_use_us_aqi,
-                          write_all)) {
+  if (!write_int_setting(store, KEY_PM_STANDARD, static_cast<int>(previous.pm_standard),
+                         static_cast<int>(settings.pm_standard), write_all)) {
     return false;
   }
-  if (!write_int_setting(store, KEY_DISPLAY_BRIGHTNESS, previous.display_brightness_percent,
-                         settings.display_brightness_percent, write_all)) {
+  if (!write_int_setting(store, KEY_DISPLAY_BRIGHTNESS, previous.display_brightness,
+                         settings.display_brightness, write_all)) {
     return false;
   }
   if (!write_bool_setting(store, KEY_COMPENSATED_VALUES, previous.display_compensated_values,
                           settings.display_compensated_values, write_all)) {
     return false;
   }
-  if (!write_int_setting(store, KEY_LED_MODE, static_cast<int>(previous.led_bar_mode),
-                         static_cast<int>(settings.led_bar_mode), write_all)) {
+  if (!write_int_setting(store, KEY_LED_MODE, static_cast<int>(previous.led_mode),
+                         static_cast<int>(settings.led_mode), write_all)) {
     return false;
   }
-  if (!write_int_setting(store, KEY_LED_BRIGHTNESS, previous.led_bar_brightness_percent,
-                         settings.led_bar_brightness_percent, write_all)) {
+  if (!write_int_setting(store, KEY_LED_BRIGHTNESS, previous.led_bar_brightness,
+                         settings.led_bar_brightness, write_all)) {
     return false;
   }
   return true;
@@ -161,12 +177,12 @@ bool save_sensor_settings(ConfigStore &store, const SettingsData &settings,
                          write_all)) {
     return false;
   }
-  if (!write_int_setting(store, KEY_TVOC_OFFSET, previous.tvoc_learning_offset_hours,
-                         settings.tvoc_learning_offset_hours, write_all)) {
+  if (!write_int_setting(store, KEY_TVOC_OFFSET, previous.tvoc_learning_offset,
+                         settings.tvoc_learning_offset, write_all)) {
     return false;
   }
-  if (!write_int_setting(store, KEY_NOX_OFFSET, previous.nox_learning_offset_hours,
-                         settings.nox_learning_offset_hours, write_all)) {
+  if (!write_int_setting(store, KEY_NOX_OFFSET, previous.nox_learning_offset,
+                         settings.nox_learning_offset, write_all)) {
     return false;
   }
   if (!write_bool_setting(store, KEY_EXTENDED_PM, previous.extended_pm_measures,
@@ -182,12 +198,12 @@ bool save_connectivity(ConfigStore &store, const SettingsData &settings,
                           write_all)) {
     return false;
   }
-  if (!write_bool_setting(store, KEY_DISABLE_CLOUD, previous.disable_cloud_connection,
-                          settings.disable_cloud_connection, write_all)) {
+  if (!write_bool_setting(store, KEY_CLOUD_CONNECTION, previous.cloud_connection,
+                          settings.cloud_connection, write_all)) {
     return false;
   }
-  if (!write_bool_setting(store, KEY_POST_DATA, previous.post_data_to_airgradient,
-                          settings.post_data_to_airgradient, write_all)) {
+  if (!write_bool_setting(store, KEY_POST_DATA_TO_CLOUD, previous.post_data_to_cloud,
+                          settings.post_data_to_cloud, write_all)) {
     return false;
   }
   if (!write_int_setting(store, KEY_CONFIG_CONTROL,
@@ -226,7 +242,7 @@ bool write_settings(ConfigStore &store, const SettingsData &settings, const Sett
 bool update_allowed(SettingsSource source, const SettingsData &current,
                     const SettingsData &target) {
   if (target.offline_mode != current.offline_mode ||
-      target.disable_cloud_connection != current.disable_cloud_connection) {
+      target.cloud_connection != current.cloud_connection) {
     return false;
   }
 
@@ -237,7 +253,7 @@ bool update_allowed(SettingsSource source, const SettingsData &current,
     }
     if (target.configuration_control != current.configuration_control ||
         target.http_domain != current.http_domain ||
-        target.post_data_to_airgradient != current.post_data_to_airgradient) {
+        target.post_data_to_cloud != current.post_data_to_cloud) {
       return false;
     }
     return true;
@@ -259,29 +275,28 @@ Settings::Settings(ConfigStore &store) : _store(store) {}
 const SettingsData &Settings::data() const { return _data; }
 
 bool Settings::equals(const SettingsData &target) const {
-  if (_data.country != target.country || _data.use_fahrenheit != target.use_fahrenheit ||
-      _data.pm_use_us_aqi != target.pm_use_us_aqi) {
+  if (_data.country != target.country || _data.temperature_unit != target.temperature_unit ||
+      _data.pm_standard != target.pm_standard) {
     return false;
   }
-  if (_data.display_brightness_percent != target.display_brightness_percent ||
+  if (_data.display_brightness != target.display_brightness ||
       _data.display_compensated_values != target.display_compensated_values) {
     return false;
   }
-  if (_data.led_bar_mode != target.led_bar_mode ||
-      _data.led_bar_brightness_percent != target.led_bar_brightness_percent) {
+  if (_data.led_mode != target.led_mode || _data.led_bar_brightness != target.led_bar_brightness) {
     return false;
   }
   if (_data.co2_abc_days != target.co2_abc_days ||
       _data.extended_pm_measures != target.extended_pm_measures) {
     return false;
   }
-  if (_data.tvoc_learning_offset_hours != target.tvoc_learning_offset_hours ||
-      _data.nox_learning_offset_hours != target.nox_learning_offset_hours) {
+  if (_data.tvoc_learning_offset != target.tvoc_learning_offset ||
+      _data.nox_learning_offset != target.nox_learning_offset) {
     return false;
   }
   if (_data.offline_mode != target.offline_mode ||
-      _data.disable_cloud_connection != target.disable_cloud_connection ||
-      _data.post_data_to_airgradient != target.post_data_to_airgradient ||
+      _data.cloud_connection != target.cloud_connection ||
+      _data.post_data_to_cloud != target.post_data_to_cloud ||
       _data.configuration_control != target.configuration_control) {
     return false;
   }
@@ -293,20 +308,21 @@ bool Settings::equals(const SettingsData &target) const {
 
 void Settings::print() const {
   AG_LOGI(TAG,
-          "country=%s use_fahrenheit=%d pm_use_us_aqi=%d display_brightness_percent=%d "
-          "display_compensated_values=%d led_bar_mode=%d led_bar_brightness_percent=%d",
-          _data.country.c_str(), _data.use_fahrenheit, _data.pm_use_us_aqi,
-          _data.display_brightness_percent, _data.display_compensated_values,
-          static_cast<int>(_data.led_bar_mode), _data.led_bar_brightness_percent);
+          "country=%s temperature_unit=%d pm_standard=%d display_brightness=%d "
+          "display_compensated_values=%d led_mode=%d led_bar_brightness=%d",
+          _data.country.c_str(), static_cast<int>(_data.temperature_unit),
+          static_cast<int>(_data.pm_standard), _data.display_brightness,
+          _data.display_compensated_values, static_cast<int>(_data.led_mode),
+          _data.led_bar_brightness);
   AG_LOGI(TAG,
-          "co2_abc_days=%d tvoc_learning_offset_hours=%d nox_learning_offset_hours=%d "
+          "co2_abc_days=%d tvoc_learning_offset=%d nox_learning_offset=%d "
           "extended_pm_measures=%d",
-          _data.co2_abc_days, _data.tvoc_learning_offset_hours, _data.nox_learning_offset_hours,
+          _data.co2_abc_days, _data.tvoc_learning_offset, _data.nox_learning_offset,
           _data.extended_pm_measures);
   AG_LOGI(TAG,
-          "offline_mode=%d disable_cloud_connection=%d post_data_to_airgradient=%d "
+          "offline_mode=%d cloud_connection=%d post_data_to_cloud=%d "
           "configuration_control=%d http_domain=%s mqtt_broker_url=%s",
-          _data.offline_mode, _data.disable_cloud_connection, _data.post_data_to_airgradient,
+          _data.offline_mode, _data.cloud_connection, _data.post_data_to_cloud,
           static_cast<int>(_data.configuration_control), endpoint_for_log(_data.http_domain),
           endpoint_for_log(_data.mqtt_broker_url));
 }
@@ -321,26 +337,27 @@ ConfigStoreResult Settings::load() {
   if (record_read(status, _store.get_string(KEY_COUNTRY, text)) && valid_country(text)) {
     _data.country = text;
   }
-  if (record_read(status, _store.get_bool(KEY_FAHRENHEIT, flag))) {
-    _data.use_fahrenheit = flag;
+  if (record_read(status, _store.get_int(KEY_TEMPERATURE_UNIT, value)) &&
+      valid_temperature_unit(value)) {
+    _data.temperature_unit = static_cast<TemperatureUnit>(value);
   }
-  if (record_read(status, _store.get_bool(KEY_US_AQI, flag))) {
-    _data.pm_use_us_aqi = flag;
+  if (record_read(status, _store.get_int(KEY_PM_STANDARD, value)) && valid_pm_standard(value)) {
+    _data.pm_standard = static_cast<PmStandard>(value);
   }
   if (record_read(status, _store.get_int(KEY_DISPLAY_BRIGHTNESS, value)) &&
       in_range(value, 0, MAX_BRIGHTNESS)) {
-    _data.display_brightness_percent = value;
+    _data.display_brightness = value;
   }
   if (record_read(status, _store.get_bool(KEY_COMPENSATED_VALUES, flag))) {
     _data.display_compensated_values = flag;
   }
   if (record_read(status, _store.get_int(KEY_LED_MODE, value)) &&
-      in_range(value, static_cast<int>(LedBarMode::Co2), static_cast<int>(LedBarMode::Off))) {
-    _data.led_bar_mode = static_cast<LedBarMode>(value);
+      in_range(value, static_cast<int>(LedMode::Co2), static_cast<int>(LedMode::Off))) {
+    _data.led_mode = static_cast<LedMode>(value);
   }
   if (record_read(status, _store.get_int(KEY_LED_BRIGHTNESS, value)) &&
       in_range(value, 0, MAX_BRIGHTNESS)) {
-    _data.led_bar_brightness_percent = value;
+    _data.led_bar_brightness = value;
   }
 
   if (record_read(status, _store.get_int(KEY_ABC_DAYS, value)) &&
@@ -349,11 +366,11 @@ ConfigStoreResult Settings::load() {
   }
   if (record_read(status, _store.get_int(KEY_TVOC_OFFSET, value)) &&
       in_range(value, 1, MAX_LEARNING_HOURS)) {
-    _data.tvoc_learning_offset_hours = value;
+    _data.tvoc_learning_offset = value;
   }
   if (record_read(status, _store.get_int(KEY_NOX_OFFSET, value)) &&
       in_range(value, 1, MAX_LEARNING_HOURS)) {
-    _data.nox_learning_offset_hours = value;
+    _data.nox_learning_offset = value;
   }
   if (record_read(status, _store.get_bool(KEY_EXTENDED_PM, flag))) {
     _data.extended_pm_measures = flag;
@@ -362,11 +379,11 @@ ConfigStoreResult Settings::load() {
   if (record_read(status, _store.get_bool(KEY_OFFLINE, flag))) {
     _data.offline_mode = flag;
   }
-  if (record_read(status, _store.get_bool(KEY_DISABLE_CLOUD, flag))) {
-    _data.disable_cloud_connection = flag;
+  if (record_read(status, _store.get_bool(KEY_CLOUD_CONNECTION, flag))) {
+    _data.cloud_connection = flag;
   }
-  if (record_read(status, _store.get_bool(KEY_POST_DATA, flag))) {
-    _data.post_data_to_airgradient = flag;
+  if (record_read(status, _store.get_bool(KEY_POST_DATA_TO_CLOUD, flag))) {
+    _data.post_data_to_cloud = flag;
   }
   if (record_read(status, _store.get_int(KEY_CONFIG_CONTROL, value)) &&
       in_range(value, static_cast<int>(ConfigurationControl::Cloud),
@@ -406,12 +423,12 @@ SettingsUpdateResult Settings::set_offline_mode(bool enabled) {
   return persist(next);
 }
 
-SettingsUpdateResult Settings::set_cloud_connection_disabled(bool disabled) {
-  if (_data.disable_cloud_connection == disabled) {
+SettingsUpdateResult Settings::set_cloud_connection(bool enabled) {
+  if (_data.cloud_connection == enabled) {
     return SettingsUpdateResult::Unchanged;
   }
   SettingsData next = _data;
-  next.disable_cloud_connection = disabled;
+  next.cloud_connection = enabled;
   return persist(next);
 }
 

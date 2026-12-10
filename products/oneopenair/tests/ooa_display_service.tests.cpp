@@ -156,7 +156,7 @@ TEST_CASE_METHOD(EventQueueFixture, "Sensor events coalesce on the diagnostic di
   TouchService touch(gpio::Hal{gpio_ops});
   FakeConfigStore store;
   Settings settings(store);
-  store.set_int("display_bright", 40);
+  store.set_int("db", 40);
   REQUIRE(settings.load() == ConfigStoreResult::OK);
   Orchestrator orchestrator(events, {producer, touch, leds, display, watchdog}, settings);
   (void)orchestrator.start(); // The host RTOS does not create a sensor task.
