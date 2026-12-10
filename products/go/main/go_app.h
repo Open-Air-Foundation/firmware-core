@@ -81,7 +81,7 @@ DisplayValues build_wake_values(const RtcDisplaySnapshot &snapshot, bool snapsho
 
 /// Build DisplayValues for the cold-boot splash (Screen::Info, "Booting...").
 /// Used when Interactive boot has no snapshot and no fast-path measurement.
-DisplayValues build_boot_splash_values();
+DisplayValues build_boot_splash_values(LockState lock_state);
 
 /// Splash text. Kept in sync with the UIManager seed via show_info().
 inline constexpr const char *BOOT_SPLASH_TEXT = "Getting Ready";

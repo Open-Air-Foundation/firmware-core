@@ -996,9 +996,12 @@ void GoApp::run_button_wake_path(const RtcAppState &state) {
 
 void GoApp::run_interactive(WakeCause cause, RtcAppState boot_state, BootHandoff handoff,
                             const char *boot_message) {
+  // Timer promotion already distinguishes a background wake from a Power press.
+  if (cause != WakeCause::Timer) {
+    handoff.initial_lock_state = LockState::Unlocked;
+  }
   if (cause == WakeCause::PowerOn && pending_tracking_start(_board.config_store())) {
     handoff.tracking_restart = true;
-    handoff.initial_lock_state = LockState::Unlocked;
     handoff.suppress_wake_press = true;
   }
 
@@ -1023,7 +1026,7 @@ void GoApp::run_interactive(WakeCause cause, RtcAppState boot_state, BootHandoff
       if (handoff.display_snapshot != nullptr) {
         initial_values = build_wake_values(*handoff.display_snapshot, true, time(nullptr));
       } else {
-        initial_values = build_boot_splash_values();
+        initial_values = build_boot_splash_values(handoff.initial_lock_state);
         initial_values.info_text = splash_text;
         boot_splash_requested = true;
       }
@@ -1302,11 +1305,11 @@ DisplayValues build_fast_path_display(const MeasuresAGo &measures, const PowerSn
   return v;
 }
 
-DisplayValues build_boot_splash_values() {
+DisplayValues build_boot_splash_values(LockState lock_state) {
   DisplayValues v{};
   v.screen = Screen::Info;
   v.info_text = BOOT_SPLASH_TEXT;
-  v.header.locked = true; // Info hides the status bar; kept for semantic correctness.
+  v.header.locked = lock_state == LockState::Locked;
   v.home.display_off = false;
   return v;
 }

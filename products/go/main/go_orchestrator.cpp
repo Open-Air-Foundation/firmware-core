@@ -233,7 +233,8 @@ void Orchestrator::init(WakeCause cause, const BootHandoff &handoff) {
 
   // --- Apply initial lock state ---
   if (handoff.initial_lock_state == LockState::Unlocked) {
-    if (handoff.tracking_restart) {
+    if (cause == WakeCause::PowerOn) {
+      // The boot splash and tracking restart frame do not show an unlock snackbar.
       _lock_state = LockState::Unlocked;
       _last_input_ms = static_cast<uint32_t>(RTOS::get_time_ms());
     } else if (handoff.display_painted) {
@@ -1751,7 +1752,9 @@ void Orchestrator::lock(bool automatic) {
     }
   }
   reconcile_connectivity();
-  _svc.ui_manager.reset_to_home();
+  if (!_boot_splash_active || _svc.ui_manager.current_screen() != Screen::Info) {
+    _svc.ui_manager.reset_to_home();
+  }
   update_display(/*wait=*/true);
 }
 
