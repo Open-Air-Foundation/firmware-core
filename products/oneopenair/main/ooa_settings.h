@@ -46,6 +46,8 @@ public:
 
   // Restore available fields over defaults during startup.
   ConfigStoreResult load();
+  // Write all default values, including keys already at their defaults in memory.
+  SettingsUpdateResult reset();
   const SettingsData &data() const;
   bool equals(const SettingsData &target) const;
   void print() const;
@@ -58,7 +60,7 @@ public:
   SettingsUpdateResult set_cloud_connection_disabled(bool disabled);
 
 private:
-  SettingsUpdateResult persist(const SettingsData &target);
+  SettingsUpdateResult persist(const SettingsData &target, bool write_all = false);
 
   ConfigStore &_store;
   SettingsData _data;

@@ -100,35 +100,35 @@ bool record_read(ConfigStoreResult &status, ConfigStoreResult read) {
 }
 
 bool save_presentation(ConfigStore &store, const SettingsData &settings,
-                       const SettingsData &previous) {
-  if (previous.country != settings.country &&
+                       const SettingsData &previous, bool write_all) {
+  if ((write_all || previous.country != settings.country) &&
       store.set_string(KEY_COUNTRY, settings.country) != ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.use_fahrenheit != settings.use_fahrenheit &&
+  if ((write_all || previous.use_fahrenheit != settings.use_fahrenheit) &&
       store.set_bool(KEY_FAHRENHEIT, settings.use_fahrenheit) != ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.pm_use_us_aqi != settings.pm_use_us_aqi &&
+  if ((write_all || previous.pm_use_us_aqi != settings.pm_use_us_aqi) &&
       store.set_bool(KEY_US_AQI, settings.pm_use_us_aqi) != ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.display_brightness_percent != settings.display_brightness_percent &&
+  if ((write_all || previous.display_brightness_percent != settings.display_brightness_percent) &&
       store.set_int(KEY_DISPLAY_BRIGHTNESS, settings.display_brightness_percent) !=
           ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.display_compensated_values != settings.display_compensated_values &&
+  if ((write_all || previous.display_compensated_values != settings.display_compensated_values) &&
       store.set_bool(KEY_COMPENSATED_VALUES, settings.display_compensated_values) !=
           ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.led_bar_mode != settings.led_bar_mode &&
+  if ((write_all || previous.led_bar_mode != settings.led_bar_mode) &&
       store.set_int(KEY_LED_MODE, static_cast<int>(settings.led_bar_mode)) !=
           ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.led_bar_brightness_percent != settings.led_bar_brightness_percent &&
+  if ((write_all || previous.led_bar_brightness_percent != settings.led_bar_brightness_percent) &&
       store.set_int(KEY_LED_BRIGHTNESS, settings.led_bar_brightness_percent) !=
           ConfigStoreResult::OK) {
     return false;
@@ -137,21 +137,21 @@ bool save_presentation(ConfigStore &store, const SettingsData &settings,
 }
 
 bool save_sensor_settings(ConfigStore &store, const SettingsData &settings,
-                          const SettingsData &previous) {
-  if (previous.co2_abc_days != settings.co2_abc_days &&
+                          const SettingsData &previous, bool write_all) {
+  if ((write_all || previous.co2_abc_days != settings.co2_abc_days) &&
       store.set_int(KEY_ABC_DAYS, settings.co2_abc_days) != ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.tvoc_learning_offset_hours != settings.tvoc_learning_offset_hours &&
+  if ((write_all || previous.tvoc_learning_offset_hours != settings.tvoc_learning_offset_hours) &&
       store.set_int(KEY_TVOC_OFFSET, settings.tvoc_learning_offset_hours) !=
           ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.nox_learning_offset_hours != settings.nox_learning_offset_hours &&
+  if ((write_all || previous.nox_learning_offset_hours != settings.nox_learning_offset_hours) &&
       store.set_int(KEY_NOX_OFFSET, settings.nox_learning_offset_hours) != ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.extended_pm_measures != settings.extended_pm_measures &&
+  if ((write_all || previous.extended_pm_measures != settings.extended_pm_measures) &&
       store.set_bool(KEY_EXTENDED_PM, settings.extended_pm_measures) != ConfigStoreResult::OK) {
     return false;
   }
@@ -159,45 +159,45 @@ bool save_sensor_settings(ConfigStore &store, const SettingsData &settings,
 }
 
 bool save_connectivity(ConfigStore &store, const SettingsData &settings,
-                       const SettingsData &previous) {
-  if (previous.offline_mode != settings.offline_mode &&
+                       const SettingsData &previous, bool write_all) {
+  if ((write_all || previous.offline_mode != settings.offline_mode) &&
       store.set_bool(KEY_OFFLINE, settings.offline_mode) != ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.disable_cloud_connection != settings.disable_cloud_connection &&
+  if ((write_all || previous.disable_cloud_connection != settings.disable_cloud_connection) &&
       store.set_bool(KEY_DISABLE_CLOUD, settings.disable_cloud_connection) !=
           ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.post_data_to_airgradient != settings.post_data_to_airgradient &&
+  if ((write_all || previous.post_data_to_airgradient != settings.post_data_to_airgradient) &&
       store.set_bool(KEY_POST_DATA, settings.post_data_to_airgradient) != ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.configuration_control != settings.configuration_control &&
+  if ((write_all || previous.configuration_control != settings.configuration_control) &&
       store.set_int(KEY_CONFIG_CONTROL, static_cast<int>(settings.configuration_control)) !=
           ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.http_domain != settings.http_domain &&
+  if ((write_all || previous.http_domain != settings.http_domain) &&
       store.set_string(KEY_HTTP_DOMAIN, settings.http_domain) != ConfigStoreResult::OK) {
     return false;
   }
-  if (previous.mqtt_broker_url != settings.mqtt_broker_url &&
+  if ((write_all || previous.mqtt_broker_url != settings.mqtt_broker_url) &&
       store.set_string(KEY_MQTT_BROKER, settings.mqtt_broker_url) != ConfigStoreResult::OK) {
     return false;
   }
   return true;
 }
 
-bool write_settings(ConfigStore &store, const SettingsData &settings,
-                    const SettingsData &previous) {
-  if (!save_presentation(store, settings, previous)) {
+bool write_settings(ConfigStore &store, const SettingsData &settings, const SettingsData &previous,
+                    bool write_all) {
+  if (!save_presentation(store, settings, previous, write_all)) {
     return false;
   }
-  if (!save_sensor_settings(store, settings, previous)) {
+  if (!save_sensor_settings(store, settings, previous, write_all)) {
     return false;
   }
-  if (!save_connectivity(store, settings, previous)) {
+  if (!save_connectivity(store, settings, previous, write_all)) {
     return false;
   }
   if (store.commit() != ConfigStoreResult::OK) {
@@ -365,6 +365,8 @@ ConfigStoreResult Settings::load() {
   return status;
 }
 
+SettingsUpdateResult Settings::reset() { return persist(SettingsData{}, /*write_all=*/true); }
+
 SettingsUpdateResult Settings::update(SettingsSource source, const SettingsData &target) {
   if (equals(target)) {
     return SettingsUpdateResult::Unchanged;
@@ -396,10 +398,10 @@ SettingsUpdateResult Settings::set_cloud_connection_disabled(bool disabled) {
   return persist(next);
 }
 
-SettingsUpdateResult Settings::persist(const SettingsData &target) {
-  if (!write_settings(_store, target, _data)) {
+SettingsUpdateResult Settings::persist(const SettingsData &target, bool write_all) {
+  if (!write_settings(_store, target, _data, write_all)) {
     // A key write can take effect before a later write or the commit fails.
-    if (!write_settings(_store, _data, target)) {
+    if (!write_settings(_store, _data, target, /*write_all=*/false)) {
       AG_LOGE(TAG, "Could not restore saved settings after a failed update");
     }
     return SettingsUpdateResult::StorageError;

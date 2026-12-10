@@ -426,4 +426,69 @@ TEST_CASE("OneOpenAir recovers from a settings write failure and accepts a retry
   CHECK(active.display_brightness_percent == 30);
 }
 
+TEST_CASE("OneOpenAir reset persists every default regardless of current settings",
+          "[oneopenair][settings]") {
+  FakeConfigStore store;
+  Settings settings(store);
+  SECTION("empty storage with defaults already active") {}
+  SECTION("invalid stored values with defaults already active") {
+    store.set_int("display_bright", -1);
+    store.set_string("country", "invalid");
+    REQUIRE(settings.load() == ConfigStoreResult::OK);
+    REQUIRE(settings.equals(SettingsData{}));
+  }
+  SECTION("cloud-controlled configuration and device preferences") {
+    store.set_int("cc", static_cast<int>(ConfigurationControl::Cloud));
+    store.set_bool("offline", true);
+    store.set_bool("dc", true);
+    store.set_bool("post_data", false);
+    store.set_string("http_domain", "example.org");
+    REQUIRE(settings.load() == ConfigStoreResult::OK);
+  }
+
+  const SettingsData defaults;
+  REQUIRE(settings.reset() == SettingsUpdateResult::Applied);
+  CHECK(settings.equals(defaults));
+  CHECK(store.commit_count == 1);
+  CHECK(store._ints.size() == 7);
+  CHECK(store._bools.size() == 7);
+  CHECK(store._strings.size() == 3);
+  CHECK(store._ints.at("display_bright") == defaults.display_brightness_percent);
+  CHECK(store._strings.at("country") == defaults.country);
+  Settings restarted(store);
+  REQUIRE(restarted.load() == ConfigStoreResult::OK);
+  CHECK(restarted.equals(defaults));
+}
+
+TEST_CASE("A failed OneOpenAir reset keeps the active settings and permits retry",
+          "[oneopenair][settings]") {
+  class ResetStore : public FakeConfigStore {
+  public:
+    bool fail_write = false;
+    ConfigStoreResult set_int(const char *key, int value) override {
+      if (fail_write && std::string_view(key) == "display_bright") {
+        fail_write = false;
+        return ConfigStoreResult::ERROR;
+      }
+      return FakeConfigStore::set_int(key, value);
+    }
+  } store;
+  store.set_string("country", "DE");
+  store.set_int("display_bright", 35);
+  Settings settings(store);
+  REQUIRE(settings.load() == ConfigStoreResult::OK);
+  const SettingsData before = settings.data();
+
+  SECTION("key write fails after an earlier key was written") { store.fail_write = true; }
+  SECTION("commit fails") { store.commit_should_fail = true; }
+  REQUIRE(settings.reset() == SettingsUpdateResult::StorageError);
+  CHECK(settings.equals(before));
+  store.commit_should_fail = false;
+  REQUIRE(settings.reset() == SettingsUpdateResult::Applied);
+  CHECK(settings.equals(SettingsData{}));
+  Settings restarted(store);
+  REQUIRE(restarted.load() == ConfigStoreResult::OK);
+  CHECK(restarted.equals(SettingsData{}));
+}
+
 } // namespace
