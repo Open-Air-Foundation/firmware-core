@@ -20,7 +20,7 @@ endpoint and cloud configuration transport are future integrations.
 | `country` | `ctry` | `TH` | Two ASCII letters, either case |
 | `temperature_unit` | `tu` | Celsius | Celsius (0), Fahrenheit (1) |
 | `pm_standard` | `pms` | `ugm3` | µg/m³ (0), US AQI (1) |
-| `display_brightness` | `db` | 100 | 0–100% frontlight duty |
+| `display_brightness` | `db` | 100 | 0–100% frontlight brightness |
 | `display_compensated_values` | `dcv` | false | Boolean |
 | `led_mode` | `lm` | CO₂ | CO₂ (0), PM (1), IAQS (2), off (3) |
 | `led_bar_brightness` | `lbb` | 100 | 0–100% |
@@ -112,7 +112,8 @@ NVS partition intact. The second boot must load the value without running
 the test write again.
 
 Check the `OneOpenAirSettings` boot log for `display_brightness=40` (or the
-chosen value) and confirm that the frontlight uses it. Restore the original
+chosen value). At 40% brightness, a scope on GPIO3 should show about 6%
+duty at 5 kHz. Restore the original
 brightness using the same procedure. The host suite covers restore, validation,
 ownership, writes, reset, and error recovery using a fake store. The physical
 reboot check verifies the ESP32-C5 NVS path. [Host test commands](../README.md#build-and-test)

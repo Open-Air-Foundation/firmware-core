@@ -18,6 +18,9 @@ constexpr ledc_channel_t CHANNEL = LEDC_CHANNEL_0;
 constexpr ledc_timer_bit_t RESOLUTION = LEDC_TIMER_10_BIT;
 constexpr uint32_t PWM_FREQUENCY_HZ = 5000;
 constexpr uint32_t PERIOD_TICKS = 1u << RESOLUTION;
+constexpr uint32_t MIN_DUTY_TICKS = 0;
+constexpr uint32_t MAX_DUTY_PERCENT = 15;
+constexpr uint32_t MAX_DUTY_TICKS = PERIOD_TICKS * MAX_DUTY_PERCENT / 100;
 
 void release_timer() {
   ledc_timer_pause(MODE, TIMER);
@@ -62,7 +65,8 @@ bool LedcFrontlight::set_brightness(uint8_t percent) {
   if (_pin == GPIO_NUM_NC || percent > MAX_BRIGHTNESS_PERCENT) {
     return false;
   }
-  const uint32_t duty = PERIOD_TICKS * percent / MAX_BRIGHTNESS_PERCENT;
+  const uint32_t duty =
+      MIN_DUTY_TICKS + (MAX_DUTY_TICKS - MIN_DUTY_TICKS) * percent / MAX_BRIGHTNESS_PERCENT;
   if (ledc_set_duty(MODE, CHANNEL, duty) != ESP_OK) {
     return false;
   }
