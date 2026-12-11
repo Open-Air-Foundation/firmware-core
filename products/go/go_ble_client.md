@@ -352,6 +352,10 @@ Notifications are sent to a connected BLE client when measurements complete.
 Idle uses `idle_int`; Recording and Paused use `tracking_int`. Locking controls
 does not stop notifications to an existing client.
 
+While Idle, a connected client can request an additional live reading with
+[Refresh](#refresh-live-readings). The request leaves the regular measurement
+schedule unchanged.
+
 Measures contain the device's raw sensor values. The correction settings in the
 Config characteristic do not alter Measures reads or notifications; clients may
 apply those settings locally or use their own correction policy.
@@ -830,6 +834,7 @@ Write a CBOR map to execute a device command.
 | `"cmd"` Value | Action |
 |---|---|
 | `"co2_cal"` | Request manual CO2 calibration |
+| `"refresh"` | Request one live reading while Idle; see [Refresh Live Readings](#refresh-live-readings) |
 | `"clear_data"` | End any History export, erase stored routes and measurement logs, and clear chart cache |
 | `"factory_rst"` | Reset to factory defaults: clears data, restores default settings, deletes BLE bonds, and reboots the device |
 | `"start_tracking"` | Begin GPS + sensor route logging session |
@@ -862,9 +867,10 @@ the command pending until a `cmd_result` arrives; the GATT write response and
 progress notification are not completion signals.
 
 Other commands (`"start_tracking"`, `"stop_tracking"`, `"pause_tracking"`,
-`"resume_tracking"`, `"tracking_duration"`, `"release_ble"`, `"set_aiding"`) normally respond with a
-command result notification only (no progress notification). A successful
-tracking-start power reset can occur before its result is sent.
+`"resume_tracking"`, `"tracking_duration"`, `"release_ble"`, `"set_aiding"`,
+`"refresh"`) normally respond with a command result notification only (no
+progress notification). A successful tracking-start power reset can occur
+before its result is sent.
 
 **Notes**:
 
@@ -894,6 +900,46 @@ tracking-start power reset can occur before its result is sent.
   request ID nor an origin and can result from BLE, local HTTP, or UI
   calibration. Wait for a result before retrying, but do not assume it belongs
   to a particular BLE write.
+
+#### Refresh Live Readings
+
+`refresh` requests one live reading while tracking is Idle. Complete pairing
+and subscribe to Config and Measures notifications, then write this map as
+CBOR to Config:
+
+```json
+{"op": "cmd", "cmd": "refresh"}
+```
+
+Go responds on Config:
+
+```json
+{"type": "cmd_result", "cmd": "refresh", "ok": true}
+```
+
+`ok: true` acknowledges acceptance. Wait for the reading on
+[Measures](#5-measures-characteristic) before sending another refresh. Each
+accepted request produces one Measures update unless cancelled. The payload
+has no request ID. Notifications remain best-effort; retain client timeout
+handling.
+
+A cold request includes about 10 seconds of sensor warmup before acquisition.
+Go keeps PM awake for **30 seconds from each accepted request**, so repeated
+requests within that window avoid another warmup. Warmup consumes part of the
+window; receiving a reading or sending a rejected request does not restart it.
+After the window ends, normal PM power saving resumes.
+
+Go returns `busy` if a refresh is already pending or another operation blocks
+it, and `already_tracking` during Recording or Paused. Disconnect, BLE shutdown,
+or leaving Idle cancels a pending refresh and ends the awake window.
+Provisioning or firmware updates that stop sensing also cancel it.
+
+**Example: collect 10 readings.** Subscribe to Config and Measures, send
+`refresh`, check the command result, and wait for the Measures notification.
+Count the reading, wait two seconds, and repeat until 10 readings arrive.
+The pause starts after each reading; it is not a fixed sampling interval.
+Each accepted request renews the awake window. After the final reading, stop
+requesting; the window expires 30 seconds after the last accepted request.
 
 #### Tracking Start and GPS Restart
 
@@ -1073,7 +1119,7 @@ overlapping retries.
 
 ### 7.6 Notify: Command Result
 
-After executing a command, the device sends a result notification.
+Go sends command results on Config to report success or failure.
 
 #### Success
 
@@ -1099,6 +1145,7 @@ description is available.
 | Error String | Command | Cause |
 |---|---|---|
 | `"busy"` | `release_ble` | Tracking, export, provisioning/setup or update prevents release, or release is already pending |
+| `"busy"` | `refresh` | A refresh is pending, or calibration, a sensor test, provisioning, an update, or shutdown prevents sensor access |
 | `"busy"` | Config writes | BLE release is pending |
 | `"invalid_config_value"` | `set`, `start_tracking`, `tracking_duration` | Invalid field type, range, correction group, settings candidate, or duration argument |
 | `"config_save_failed"` | `set` | Persistence failed; active settings were not replaced |
@@ -1107,7 +1154,7 @@ description is available.
 | `"calibration_failed"` | `co2_cal` | CO2 calibration procedure failed |
 | `"clear_failed"` | `clear_data` | Route data erase did not complete fully |
 | `"factory_reset_failed"` | `factory_rst` | Settings save, data clear, or bond delete failed |
-| `"already_tracking"` | `start_tracking` | Session was already Recording or Paused |
+| `"already_tracking"` | `start_tracking`, `refresh` | Session was already Recording or Paused |
 | `"flash_error"` | `start_tracking`, `pause_tracking`, `resume_tracking` | Start was blocked or could not establish tracking; Pause failed to sync/close; Resume could not reopen the route. Read `trk` to reconcile state. |
 | `"not_tracking"` | `stop_tracking`, `pause_tracking`, `resume_tracking`, `tracking_duration` | No tracking session was active |
 | `"no_aiding_data"` | `set_aiding` | No valid position or time data in the payload |
@@ -1123,7 +1170,7 @@ Config notifications always contain a `"type"` key. Use it to dispatch:
 |---|---|
 | `"config"` | Config changed — delta (changed key(s) only); merge into local model |
 | `"cmd_progress"` | Command accepted — show loading state |
-| `"cmd_result"` | Command finished — check `"ok"` and `"err"` |
+| `"cmd_result"` | Command result — check `"ok"` and `"err"` |
 
 ---
 

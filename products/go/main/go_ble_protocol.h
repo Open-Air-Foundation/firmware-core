@@ -211,6 +211,7 @@ inline constexpr const char *BLE_VAL_BACK_LED_INDICATOR_CO2 = "co2";
 // ---------------------------------------------------------------------------
 
 inline constexpr const char *BLE_VAL_CMD_CO2_CAL = "co2_cal";
+inline constexpr const char *BLE_VAL_CMD_REFRESH = "refresh";
 inline constexpr const char *BLE_VAL_CMD_CLEAR_DATA = "clear_data";
 inline constexpr const char *BLE_VAL_CMD_FACTORY_RST = "factory_rst";
 inline constexpr const char *BLE_VAL_CMD_START_TRACKING = "start_tracking";

@@ -486,10 +486,14 @@ without changing saved calibration; lock state alone does not.
 [Measurement Corrections](docs/measurement_corrections.md) owns the complete
 consumer mapping, runtime policy, and wake initialization rules.
 
-A manual refresh updates current readings and transport snapshots without
-adding chart, measurement-log, or route samples or resetting scheduled timers.
-A pending scheduled measurement may satisfy the refresh and retain its scheduled origin. See
-[Shake-To-Refresh](docs/orchestrator.md#shake-to-refresh).
+A shake or Idle BLE refresh updates current readings and transport snapshots.
+Refresh-only readings do not add chart, measurement-log, or route samples or
+reset scheduled timers. A pending scheduled measurement can satisfy either
+request; a scheduled reading due when BLE warmup finishes also serves both
+purposes and is recorded once under the normal rules. BLE refresh is available
+on V1 and V2; physical shakes own buzzer and progress feedback. See
+[Shake-To-Refresh](docs/orchestrator.md#shake-to-refresh) and
+[BLE Refresh](docs/orchestrator.md#ble-refresh).
 
 ### Unlock While the Runtime Is Active
 

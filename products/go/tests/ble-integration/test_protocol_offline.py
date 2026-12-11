@@ -10,8 +10,52 @@ import ago_protocol as proto
 from conftest import NotificationCollector
 from test_history import _list_sessions
 from test_measurement_history import _collect_pass, _download
+from test_refresh import _refresh_once
 from test_status_notify import _ensure_tracking_idle
 from test_tracking_duration import _assert_unchanged, _next_tracking_status
+
+
+@pytest.mark.parametrize("measures_first", [False, True])
+async def test_refresh_accepts_either_notification_delivery_order(measures_first):
+    config, measures = NotificationCollector(), NotificationCollector()
+    reading = {"ts": 42, "pm1": 1.0, "pm25": 2.5, "pm10": 10.0}
+
+    class Client:
+        async def write_gatt_char(self, uuid, data, response):
+            assert uuid == proto.CHAR_CONFIG_UUID and response is True
+            assert cbor2.loads(data) == {"op": "cmd", "cmd": "refresh"}
+            replies = [
+                (config, {"type": "cmd_result", "cmd": "refresh", "ok": True}),
+                (measures, reading),
+            ]
+            for collector, payload in reversed(replies) if measures_first else replies:
+                collector.callback(None, cbor2.dumps(payload))
+
+    assert await _refresh_once(Client(), config, measures, 0.01) == reading
+    assert config.drain_pending() == []
+    assert measures.drain_pending() == []
+
+
+@pytest.mark.parametrize("fault", ["missing_result", "missing_reading", "busy", "missing_pm"])
+async def test_refresh_does_not_accept_incomplete_or_failed_exchange(fault):
+    config, measures = NotificationCollector(), NotificationCollector()
+
+    class Client:
+        async def write_gatt_char(self, uuid, data, response):
+            result = {"type": "cmd_result", "cmd": "refresh", "ok": True}
+            if fault == "busy":
+                result.update(ok=False, err="busy")
+            if fault != "missing_result":
+                config.callback(None, cbor2.dumps(result))
+            if fault != "missing_reading":
+                reading = {"ts": 42}
+                if fault != "missing_pm":
+                    reading.update(pm1=1.0, pm25=2.5, pm10=10.0)
+                measures.callback(None, cbor2.dumps(reading))
+
+    expected = asyncio.TimeoutError if fault in ("missing_result", "missing_reading") else AssertionError
+    with pytest.raises(expected):
+        await _refresh_once(Client(), config, measures, 0.01)
 
 
 @pytest.mark.parametrize("name", ["", " walk=🌳 ", "🌳" * 8])
