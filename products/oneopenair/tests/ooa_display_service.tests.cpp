@@ -120,7 +120,7 @@ TEST_CASE_METHOD(EventQueueFixture,
   DisplayServiceTestAccess::attach_worker(service);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   REQUIRE(panel.frame.empty());
-  service.update(UIManager{}.build_values({}));
+  service.update(UIManager{}.build_update({}));
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   constexpr unsigned stride = 16;
   constexpr unsigned rows = 250;
@@ -232,7 +232,7 @@ TEST_CASE_METHOD(EventQueueFixture,
   DisplayService service;
   SECTION("no panel") {
     CHECK(service.start());
-    service.update(UIManager{}.build_values({}));
+    service.update(UIManager{}.build_update({}));
     CHECK(panel.refreshes == 0);
   }
   SECTION("panel initialization fails") {
@@ -244,13 +244,13 @@ TEST_CASE_METHOD(EventQueueFixture,
   SECTION("worker unavailable") {
     REQUIRE(service.init(panel));
     CHECK_FALSE(service.start());
-    service.update(UIManager{}.build_values({}));
+    service.update(UIManager{}.build_update({}));
     CHECK(panel.frame.empty());
   }
   SECTION("panel rejects the frame") {
     REQUIRE(service.init(panel));
     DisplayServiceTestAccess::attach_worker(service);
-    service.update(UIManager{}.build_values({}));
+    service.update(UIManager{}.build_update({}));
     panel.refresh_ok = false;
     CHECK(DisplayServiceTestAccess::step(service) == RefreshPolicy::INTERVAL_MS);
     panel.refresh_ok = true;
@@ -270,9 +270,9 @@ TEST_CASE_METHOD(EventQueueFixture, "Immediate snapshots skip the interval and u
   DisplayService service;
   REQUIRE(service.init(panel));
   DisplayServiceTestAccess::attach_worker(service);
-  const DisplayValues reading{Screen::Diagnostic, {}};
-  const DisplayValues fast{Screen::Diagnostic, {}, Refresh::Fast, true};
-  const DisplayValues partial{Screen::Diagnostic, {}, Refresh::Partial, true};
+  const DisplayUpdate reading{{Screen::Diagnostic, {}}, {}};
+  const DisplayUpdate fast{{Screen::Diagnostic, {}}, {Refresh::Fast, true}};
+  const DisplayUpdate partial{{Screen::Diagnostic, {}}, {Refresh::Partial, true}};
 
   // The first image is always a full refresh, whatever was asked.
   service.update(partial);
@@ -316,7 +316,7 @@ TEST_CASE_METHOD(EventQueueFixture, "A full refresh follows the full interval an
   DisplayService service;
   REQUIRE(service.init(panel));
   DisplayServiceTestAccess::attach_worker(service);
-  const DisplayValues partial{Screen::Diagnostic, {}, Refresh::Partial, true};
+  const DisplayUpdate partial{{Screen::Diagnostic, {}}, {Refresh::Partial, true}};
 
   service.update(partial);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);

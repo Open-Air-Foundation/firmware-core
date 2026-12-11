@@ -11,7 +11,7 @@
 #define OOA_DISPLAY_SERVICE_H
 
 #include "epaper_panel.h"
-#include "ooa_display_values.h"
+#include "ooa_display_types.h"
 #include "ooa_frontlight.h"
 #include "ooa_refresh_policy.h"
 #include "rtos.h"
@@ -27,7 +27,7 @@ public:
   // Called by the orchestrator. The worker owns all rendering and panel transfers.
   // Snapshots that arrive before the worker draws merge into the latest values;
   // RefreshPolicy decides when the worker draws and with which refresh.
-  void update(const DisplayValues &values);
+  void update(const DisplayUpdate &update);
   void stop();
   ~DisplayService() { stop(); }
 

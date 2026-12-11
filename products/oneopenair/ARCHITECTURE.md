@@ -43,7 +43,7 @@ flowchart LR
     Queue --> Main[Orchestrator]
     Main -->|Readings and touch transitions| Log[Serial log]
     Main -->|Latest readings| UI[UIManager]
-    UI -->|DisplayValues| Main
+    UI -->|DisplayUpdate| Main
     Main -->|Submit snapshot| Display[Display worker]
     Main -->|Show indication| LED[RGB bar worker]
 ```

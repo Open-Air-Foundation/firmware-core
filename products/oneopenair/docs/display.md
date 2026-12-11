@@ -8,10 +8,12 @@ when the producer reports it as unavailable. [Sensor producer](sensor_producer.m
 ## From Readings to Pixels
 
 1. At startup and after each sensor event, the orchestrator passes its
-   latest readings to `UIManager::build_values()`. The UI manager selects
-   `Screen::Diagnostic` and returns a `DisplayValues` snapshot by value.
-   [UI manager](../main/ui/ooa_ui_manager.cpp) · [Snapshot](../main/display/ooa_display_values.h)
-2. The orchestrator submits the snapshot to `DisplayService::update()`.
+   latest readings to `UIManager::build_update()`. The UI manager selects
+   `Screen::Diagnostic` and returns a `DisplayUpdate` by value: the
+   `DisplayValues` snapshot of what to draw and the `RefreshRequest` of how
+   and when to draw it.
+   [UI manager](../main/ui/ooa_ui_manager.cpp) · [Display types](../main/display/ooa_display_types.h)
+2. The orchestrator submits the update to `DisplayService::update()`.
    The worker copies the latest pending snapshot under a mutex, then releases
    the mutex before drawing. Updates received during a transfer are eligible
    for the next frame. [Display service](../main/display/ooa_display_service.cpp)
@@ -28,12 +30,12 @@ when the producer reports it as unavailable. [Sensor producer](sensor_producer.m
 It has no hardware or RTOS calls; the display service calls it under its
 mutex. [Refresh policy](../main/display/ooa_refresh_policy.h)
 
-Each snapshot names a refresh: partial (differential, no flash), fast (one
+Each update requests a refresh: partial (differential, no flash), fast (one
 flash) or full (clears afterimages). Sensor updates ask for partial and are
 drawn at most every 5 s; updates during that interval share the next
-frame. A snapshot marked immediate skips the wait. Snapshots merged before
-the worker draws keep the strongest refresh of their kind, and an immediate
-snapshot keeps its own refresh even when an interval update is pending.
+frame. An immediate request skips the wait. Requests merged before the
+worker draws keep the strongest refresh of their kind, and an immediate
+request keeps its own refresh even when an interval update is pending.
 
 The policy makes a refresh full for the first image, after a failed
 refresh, and when 3 minutes have passed since the last full one, which

@@ -16,7 +16,7 @@
 
 #include <cstdint>
 
-#include "ooa_display_values.h"
+#include "ooa_display_types.h"
 
 class RefreshPolicy {
 public:

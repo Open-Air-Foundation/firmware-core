@@ -55,7 +55,7 @@ void Orchestrator::record_sensor_reading(const SensorData &reading) {
 }
 
 void Orchestrator::update_display() {
-  _svc.display_service.update(_ui_manager.build_values(_readings));
+  _svc.display_service.update(_ui_manager.build_update(_readings));
 }
 
 bool Orchestrator::start() {

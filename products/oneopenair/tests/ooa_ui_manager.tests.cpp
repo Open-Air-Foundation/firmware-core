@@ -14,13 +14,16 @@
 TEST_CASE("The UI manager builds independent diagnostic snapshots", "[oneopenair][ui_manager]") {
   UIManager ui;
   Measures readings{};
-  const DisplayValues startup = ui.build_values(readings);
+  const DisplayUpdate startup_update = ui.build_update(readings);
+  CHECK(startup_update.refresh.refresh == Refresh::Partial);
+  CHECK_FALSE(startup_update.refresh.immediate);
+  const DisplayValues &startup = startup_update.values;
   CHECK(startup.screen == Screen::Diagnostic);
   CHECK_FALSE(startup.readings.co2.is_valid());
 
   readings.co2.co2 = 640;
   readings.temp_hum_a.humidity = 40.0f;
-  const DisplayValues sample = ui.build_values(readings);
+  const DisplayValues sample = ui.build_update(readings).values;
   readings.co2 = {};
   CHECK(sample.screen == Screen::Diagnostic);
   CHECK(sample.readings.co2.co2 == 640);

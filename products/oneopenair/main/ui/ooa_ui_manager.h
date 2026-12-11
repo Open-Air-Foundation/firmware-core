@@ -10,11 +10,12 @@
 #ifndef OOA_UI_MANAGER_H
 #define OOA_UI_MANAGER_H
 
-#include "display/ooa_display_values.h"
+#include "display/ooa_display_types.h"
 
 class UIManager {
 public:
-  DisplayValues build_values(const Measures &readings) const;
+  // The selected screen with these readings, drawn at the next interval.
+  DisplayUpdate build_update(const Measures &readings) const;
 
 private:
   Screen _screen = Screen::Diagnostic;

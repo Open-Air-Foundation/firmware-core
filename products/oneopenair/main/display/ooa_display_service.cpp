@@ -96,13 +96,14 @@ void DisplayService::stop() {
   }
 }
 
-void DisplayService::update(const DisplayValues &values) {
+void DisplayService::update(const DisplayUpdate &update) {
   if (!_task) {
     return;
   }
+  const RefreshRequest &request = update.refresh;
   _values_mutex.lock();
-  _latest = values;
-  const bool wake_worker = _policy.request(values.refresh, values.immediate);
+  _latest = update.values;
+  const bool wake_worker = _policy.request(request.refresh, request.immediate);
   _values_mutex.unlock();
   if (wake_worker) {
     RTOS::task_notify_send(_task, static_cast<uint32_t>(Signal::Update));

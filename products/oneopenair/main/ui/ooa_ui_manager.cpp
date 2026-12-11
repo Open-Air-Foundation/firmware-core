@@ -9,6 +9,6 @@
 
 #include "ooa_ui_manager.h"
 
-DisplayValues UIManager::build_values(const Measures &readings) const {
-  return {_screen, readings};
+DisplayUpdate UIManager::build_update(const Measures &readings) const {
+  return {{_screen, readings}, {}};
 }
