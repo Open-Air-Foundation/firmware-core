@@ -78,6 +78,21 @@ template <typename Driver, typename... Args> Driver *init_sensor(Args &&...args)
   return sensor;
 }
 
+esp_err_t init_nvs() {
+  const esp_err_t result = nvs_flash_init();
+  if (result != ESP_ERR_NVS_NO_FREE_PAGES && result != ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    return result;
+  }
+
+  AG_LOGW(TAG, "NVS initialization failed (%s), erasing default NVS partition",
+          esp_err_to_name(result));
+  const esp_err_t erase_result = nvs_flash_erase();
+  if (erase_result != ESP_OK) {
+    return erase_result;
+  }
+  return nvs_flash_init();
+}
+
 BoardStartup detect_board() {
   uint8_t id = 0;
   const esp_err_t err =
@@ -115,7 +130,7 @@ void Board::init() {
   }
 
   init_watchdog(one_gen10::WATCHDOG_DONE);
-  const esp_err_t nvs_result = nvs_flash_init();
+  const esp_err_t nvs_result = init_nvs();
   if (nvs_result != ESP_OK) {
     AG_LOGW(TAG, "Settings storage unavailable (%s), using defaults", esp_err_to_name(nvs_result));
   }

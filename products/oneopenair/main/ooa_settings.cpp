@@ -274,37 +274,7 @@ Settings::Settings(ConfigStore &store) : _store(store) {}
 
 const SettingsData &Settings::data() const { return _data; }
 
-bool Settings::equals(const SettingsData &target) const {
-  if (_data.country != target.country || _data.temperature_unit != target.temperature_unit ||
-      _data.pm_standard != target.pm_standard) {
-    return false;
-  }
-  if (_data.display_brightness != target.display_brightness ||
-      _data.display_compensated_values != target.display_compensated_values) {
-    return false;
-  }
-  if (_data.led_mode != target.led_mode || _data.led_bar_brightness != target.led_bar_brightness) {
-    return false;
-  }
-  if (_data.co2_abc_days != target.co2_abc_days ||
-      _data.extended_pm_measures != target.extended_pm_measures) {
-    return false;
-  }
-  if (_data.tvoc_learning_offset != target.tvoc_learning_offset ||
-      _data.nox_learning_offset != target.nox_learning_offset) {
-    return false;
-  }
-  if (_data.offline_mode != target.offline_mode ||
-      _data.cloud_connection != target.cloud_connection ||
-      _data.post_data_to_cloud != target.post_data_to_cloud ||
-      _data.configuration_control != target.configuration_control) {
-    return false;
-  }
-  if (_data.http_domain != target.http_domain || _data.mqtt_broker_url != target.mqtt_broker_url) {
-    return false;
-  }
-  return true;
-}
+bool Settings::equals(const SettingsData &target) const { return _data == target; }
 
 void Settings::print() const {
   AG_LOGI(TAG,

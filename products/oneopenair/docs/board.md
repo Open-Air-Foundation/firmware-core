@@ -23,8 +23,11 @@ affects the hardware that depends on it. [Identity selection](../main/board/ooa_
 
 The `one_gen10` namespace holds the pin assignments and touch channel map.
 After starting the watchdog, the board initializes NVS for its `oneopenair`
-settings store. An NVS error produces a warning and startup continues. The
-board then initializes the RGB bar, I²C and touch, the display, the CO₂ UART,
+settings store. If NVS has no free pages or uses a newer storage format, the
+board logs the error and erases the default NVS partition, clearing every
+namespace in it. After a successful erase, the board retries initialization
+once. If storage is still unavailable, startup continues with default settings.
+The board then initializes the RGB bar, I²C and touch, the display, the CO₂ UART,
 and the fitted sensors. [Persistent settings](settings.md) · [Board implementation](../main/board/ooa_board.cpp)
 
 - **I²C and touch.** The CAP1133 shares I²C with the sensors. The board

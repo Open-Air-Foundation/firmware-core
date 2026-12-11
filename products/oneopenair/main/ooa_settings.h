@@ -32,6 +32,8 @@ struct SettingsData {
   ConfigurationControl configuration_control = ConfigurationControl::Both;
   std::string http_domain;
   std::string mqtt_broker_url;
+
+  bool operator==(const SettingsData &) const = default;
 };
 
 enum class SettingsSource { Local, Cloud };
