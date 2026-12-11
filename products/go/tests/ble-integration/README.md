@@ -95,6 +95,10 @@ export any routes and measurement logs you need to keep, and run one test proces
   tracking idle. Each temporarily
   sets GPS Off and restores the preference afterward to avoid a GPS-triggered
   restart during notification tests. The original session is not restored.
+- `test_refresh.py` stops any existing tracking session, temporarily changes
+  the Idle interval and GPS, and enables `log_m` for the live-only check.
+  Cleanup restores those settings and leaves tracking Idle. Rejection cases
+  create test routes, which remain stored; the original session is not restored.
 - `TestHistoryDelete::test_delete_session` deletes an existing non-active
   route. Deleted data is not restored.
 - `test_history_names.py` stops any active session, temporarily sets GPS Off,
@@ -142,6 +146,37 @@ single notification, then validates it across all tests:
 - Each field has the correct CBOR type (float, uint, float64)
 - GPS fields follow the grouping rule: `fix`+`sat` always appear together;
   position fields only appear when the fix group is present
+
+### `test_refresh.py` — Live Refresh
+
+Exercises [Refresh Live Readings](../../go_ble_client.md#refresh-live-readings)
+through Config and Measures on either board:
+
+- Ten accepted requests each produce one Measures notification with valid PM
+  readings, with a two-second pause after each reading. With logging enabled,
+  the measurement-log listing and record counts remain unchanged.
+- A second request while the first is pending returns `busy`; only one reading
+  follows the two commands.
+- A new request after a 35-second pause still completes successfully.
+- Recording and Paused return `already_tracking` without changing the session
+  or configuration.
+
+The Idle cases reset the scheduled deadline to five minutes and settle for
+35 seconds before counting notifications. Each case must finish before that
+scheduled reading, preventing it from being mistaken for a refresh response.
+Keep Go stationary and avoid device controls or other clients during the run.
+These cases require working PM sensing; a missing PM value fails the run.
+
+```sh
+pytest products/go/tests/ble-integration/test_refresh.py -v \
+  --ago-address AA:BB:CC:DD:EE:FF --ago-board-variant=v2
+```
+
+Use `v1` for a V1 run. PM power state is not exposed over BLE: the pause case
+checks that refresh still works afterward, not the exact sleep deadline.
+Timer renewal/expiry, scheduled overlap, chart cadence, and cancellation remain
+covered by the [orchestrator host tests](../go_orchestrator.tests.cpp).
+This module does not exercise disconnect/reconnect during warmup.
 
 ### `test_status.py` — Status Characteristic
 
@@ -285,6 +320,8 @@ Checks command encoding, binary offsets, signed 64-bit UTC (including unknown
 time), invalid sentinels, malformed packets, route compatibility, and download
 helper behavior with simulated notifications. Tracking cleanup checks cover
 both delivery orders of the Stop acknowledgement and the Idle notification.
+Refresh helper checks cover both Config/Measures delivery orders and reject
+missing replies, command failure, or missing PM readings.
 No device fixtures are used.
 
 ### `test_device_info.py` — Device Information Service
@@ -308,6 +345,7 @@ products/go/tests/ble-integration/
   ago_protocol.py             UUIDs, CBOR key sets, type maps, encode/decode
   test_service_discovery.py   GATT service and characteristic verification
   test_measures.py            Measures read + notification tests
+  test_refresh.py             Live refresh, repeated requests and rejections
   test_status.py              Status read tests
   test_status_notify.py       Status NOTIFY on tracking transitions
   test_tracking_duration.py   Duration validation and real countdowns
