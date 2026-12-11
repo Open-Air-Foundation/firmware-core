@@ -40,7 +40,7 @@ public:
   Orchestrator &operator=(const Orchestrator &) = delete;
 
   // Shown on the System view.
-  void set_device_info(const DeviceInfo &device) { _ui_manager.set_device_info(device); }
+  void set_device_info(const DeviceInfo &device);
   bool start();
   [[noreturn]] void run();
   bool process_next_event();

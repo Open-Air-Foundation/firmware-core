@@ -7,6 +7,10 @@ watchdog timer, and a read-only settings reference for the lifetime of the loop.
 
 ## Startup
 
+Before `start()`, the entry point passes the board's device details with
+`set_device_info()`; the UI manager shows them on the System view.
+[Display and UI](display.md)
+
 `start()` reads `display_brightness` from the restored settings, applies it
 to the frontlight, and starts the display service. If display startup succeeds,
 it submits an initial snapshot. It then starts the LED service, touch service,

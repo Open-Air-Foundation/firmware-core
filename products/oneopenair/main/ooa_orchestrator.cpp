@@ -92,11 +92,15 @@ void Orchestrator::handle_sensor_data(const SensorData &data) {
   _svc.led_service.show(LedIndication::WifiConnected);
 }
 
+void Orchestrator::set_device_info(const DeviceInfo &device) {
+  _ui_manager.set_device_info(device);
+}
+
 void Orchestrator::handle_touch(const TouchEvent &touch) {
   AG_LOGI(TAG, "Touch %s %s", touch_pad_name(touch.pad), touch_action_name(touch.action));
-  if (const ui_model::Redraw redraw = _ui_manager.handle_touch(touch).redraw;
-      redraw != ui_model::Redraw::None) {
-    update_display(redraw);
+  const ui_model::Result result = _ui_manager.handle_touch(touch);
+  if (result.redraw != ui_model::Redraw::None) {
+    update_display(result.redraw);
   }
 }
 

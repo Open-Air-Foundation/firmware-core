@@ -11,6 +11,7 @@
 #define OOA_DISPLAY_TYPES_H
 
 #include <cstdint>
+#include <variant>
 
 #include "measures_types.h"
 #include "ooa_types.h"
@@ -45,6 +46,20 @@ struct Plot {
   uint16_t span_min = 60; // time from the oldest point to now, in minutes
 };
 
+// Data only some screens show, one kind per screen.
+struct GlanceData {
+  const char *level = ""; // air quality level name; a string literal
+};
+struct TrendData {
+  Plot plot;
+};
+struct SystemData {
+  DeviceInfo device;
+  uint32_t uptime_min = 0;
+};
+// Summary needs no data beyond the readings: std::monostate.
+using ScreenData = std::variant<std::monostate, GlanceData, TrendData, SystemData>;
+
 // What a screen shows.
 struct DisplayValues {
   Screen screen;
@@ -52,11 +67,8 @@ struct DisplayValues {
   // Position of this view among the Home views, for the marks at the top.
   uint8_t page = 0;
   uint8_t page_count = 1;
-  // Air quality level name shown on a glance screen; a string literal.
-  const char *level = "";
-  Plot plot;         // trend screens only
-  DeviceInfo device; // System screen only
-  uint32_t uptime_min = 0;
+  // The data of the glance, trend or System screen.
+  ScreenData data;
 };
 
 // How and when the next frame is drawn.

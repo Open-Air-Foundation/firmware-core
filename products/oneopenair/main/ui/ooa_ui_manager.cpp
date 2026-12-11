@@ -51,13 +51,16 @@ Screen screen_for(ui_model::View view) {
 const char *level_name(ui_model::View view, const Measures &readings) {
   switch (view) {
   case ui_model::View::Co2:
-    return readings.co2.is_valid()
-               ? ui_model::level_name(air_quality::co2_to_category(readings.co2.co2))
-               : "";
+    if (readings.co2.is_valid()) {
+      return ui_model::level_name(air_quality::co2_to_category(readings.co2.co2));
+    }
+    break;
   case ui_model::View::Pm25:
-    return readings.pm_a.is_pm_25_valid() ? ui_model::level_name(air_quality::us_aqi_to_category(
-                                                air_quality::pm25_to_us_aqi(readings.pm_a.pm_25)))
-                                          : "";
+    if (readings.pm_a.is_pm_25_valid()) {
+      const int aqi = air_quality::pm25_to_us_aqi(readings.pm_a.pm_25);
+      return ui_model::level_name(air_quality::us_aqi_to_category(aqi));
+    }
+    break;
   default:
     break;
   }
@@ -100,6 +103,8 @@ void UIManager::close_buckets(uint64_t now_ms) {
   }
 }
 
+void UIManager::set_device_info(const DeviceInfo &device) { _device = device; }
+
 void UIManager::add_sample(const SensorData &sample, uint64_t now_ms) {
   close_buckets(now_ms);
   switch (sample.type) {
@@ -135,25 +140,28 @@ DisplayUpdate UIManager::build_update(const Measures &readings, uint64_t now_ms,
   values.readings = readings;
   values.page = static_cast<uint8_t>(_state.view);
   values.page_count = static_cast<uint8_t>(ui_model::VIEW_COUNT);
-  values.level = level_name(_state.view, readings);
   switch (_state.view) {
+  case ui_model::View::Co2:
+  case ui_model::View::Pm25:
+    values.data = GlanceData{level_name(_state.view, readings)};
+    break;
   case ui_model::View::Co2Trend:
-    values.plot = make_plot(trend(Metric::Co2), CO2_PLOT);
+    values.data = TrendData{make_plot(trend(Metric::Co2), CO2_PLOT)};
     break;
   case ui_model::View::Pm25Trend:
-    values.plot = make_plot(trend(Metric::Pm25), PM25_PLOT);
+    values.data = TrendData{make_plot(trend(Metric::Pm25), PM25_PLOT)};
     break;
   case ui_model::View::TempTrend:
-    values.plot = make_plot(trend(Metric::Temp), TEMP_PLOT);
+    values.data = TrendData{make_plot(trend(Metric::Temp), TEMP_PLOT)};
     break;
   case ui_model::View::RhTrend:
-    values.plot = make_plot(trend(Metric::Rh), RH_PLOT);
+    values.data = TrendData{make_plot(trend(Metric::Rh), RH_PLOT)};
     break;
   case ui_model::View::System:
-    values.device = _device;
-    values.uptime_min = static_cast<uint32_t>(now_ms / MS_PER_MINUTE);
+    values.data = SystemData{_device, static_cast<uint32_t>(now_ms / MS_PER_MINUTE)};
     break;
-  default:
+  case ui_model::View::Summary:
+  case ui_model::View::Count:
     break;
   }
   switch (redraw) {

@@ -26,7 +26,7 @@ public:
   static constexpr uint64_t BUCKET_MS = PLOT_SPAN_MS / Trend::POINTS;
 
   // Shown on the System view.
-  void set_device_info(const DeviceInfo &device) { _device = device; }
+  void set_device_info(const DeviceInfo &device);
 
   // Adds a published sensor average to the trend history. Buckets whose time
   // has passed are closed first, as gaps when they had no samples.

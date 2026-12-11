@@ -11,6 +11,7 @@
 
 #include <cstdio>
 #include <string>
+#include <variant>
 
 #include "ui/ooa_ui_manager.h"
 
@@ -72,7 +73,7 @@ TEST_CASE("Glance snapshots name the view, its level and the refresh", "[oneopen
   DisplayUpdate update = ui.build_update(readings, 0, ui_model::Redraw::Fast);
   CHECK(update.values.screen == Screen::Co2Glance);
   CHECK(update.values.page == 1);
-  CHECK(std::string(update.values.level) == "Acceptable");
+  CHECK(std::string(std::get<GlanceData>(update.values.data).level) == "Acceptable");
   CHECK(update.refresh.refresh == Refresh::Fast);
   CHECK(update.refresh.immediate);
 
@@ -80,14 +81,14 @@ TEST_CASE("Glance snapshots name the view, its level and the refresh", "[oneopen
   update = ui.build_update(readings, 0, ui_model::Redraw::Partial);
   CHECK(update.values.screen == Screen::Pm25Glance);
   CHECK(update.values.page == 2);
-  CHECK(std::string(update.values.level) == "Moderate");
+  CHECK(std::string(std::get<GlanceData>(update.values.data).level) == "Moderate");
   CHECK(update.refresh.refresh == Refresh::Partial);
 
   // Without a valid reading there is no level; a sensor update waits for the
   // refresh interval.
   readings.pm_a.pm_25 = MeasuresInvalid::PM;
   update = ui.build_update(readings, 0);
-  CHECK(std::string(update.values.level).empty());
+  CHECK(std::string(std::get<GlanceData>(update.values.data).level).empty());
   CHECK(update.refresh.refresh == Refresh::Partial);
   CHECK_FALSE(update.refresh.immediate);
 }
@@ -114,28 +115,28 @@ TEST_CASE("Trend snapshots hold one point per closed bucket", "[oneopenair][ui_m
 
   DisplayValues values = ui.build_update({}, 0).values;
   CHECK(values.screen == Screen::Co2Trend);
-  CHECK(values.plot.count == 0);
-  CHECK(values.plot.span_min == 60);
+  CHECK(std::get<TrendData>(values.data).plot.count == 0);
+  CHECK(std::get<TrendData>(values.data).plot.span_min == 60);
 
   // The first sample opens a bucket; it becomes a point once BUCKET_MS has passed.
   ui.add_sample(co2_sample(600), 0);
   ui.add_sample(co2_sample(700), BUCKET / 2);
-  CHECK(ui.build_update({}, BUCKET / 2).values.plot.count == 0);
+  CHECK(std::get<TrendData>(ui.build_update({}, BUCKET / 2).values.data).plot.count == 0);
   // A bucket without samples is a gap.
   ui.add_sample(co2_sample(900), 2 * BUCKET);
   ui.add_sample(co2_sample(1000), 3 * BUCKET);
   values = ui.build_update({}, 3 * BUCKET).values;
-  REQUIRE(values.plot.count == 3);
-  CHECK(values.plot.points[0] == 650);
-  CHECK(values.plot.points[1] == Plot::GAP);
-  CHECK(values.plot.points[2] == 900);
-  CHECK(values.plot.axis_step == 100);
+  REQUIRE(std::get<TrendData>(values.data).plot.count == 3);
+  CHECK(std::get<TrendData>(values.data).plot.points[0] == 650);
+  CHECK(std::get<TrendData>(values.data).plot.points[1] == Plot::GAP);
+  CHECK(std::get<TrendData>(values.data).plot.points[2] == 900);
+  CHECK(std::get<TrendData>(values.data).plot.axis_step == 100);
 
   // A pause longer than the span leaves at most one span of gaps.
   ui.add_sample(co2_sample(500), 1000 * BUCKET);
   values = ui.build_update({}, 1000 * BUCKET).values;
-  CHECK(values.plot.count == Plot::POINTS);
-  CHECK(values.plot.points[Plot::POINTS - 1] == Plot::GAP);
+  CHECK(std::get<TrendData>(values.data).plot.count == Plot::POINTS);
+  CHECK(std::get<TrendData>(values.data).plot.points[Plot::POINTS - 1] == Plot::GAP);
 }
 
 TEST_CASE("Temperature trends keep one decimal", "[oneopenair][ui_manager]") {
@@ -149,9 +150,9 @@ TEST_CASE("Temperature trends keep one decimal", "[oneopenair][ui_manager]") {
   ui.add_sample(sample, UIManager::BUCKET_MS);
   const DisplayValues values = ui.build_update({}, UIManager::BUCKET_MS).values;
   CHECK(values.screen == Screen::TempTrend);
-  CHECK(values.plot.decimals == 1);
-  REQUIRE(values.plot.count == 1);
-  CHECK(values.plot.points[0] == 235);
+  CHECK(std::get<TrendData>(values.data).plot.decimals == 1);
+  REQUIRE(std::get<TrendData>(values.data).plot.count == 1);
+  CHECK(std::get<TrendData>(values.data).plot.points[0] == 235);
 }
 
 TEST_CASE("The System snapshot carries the device and uptime", "[oneopenair][ui_manager]") {
@@ -165,7 +166,7 @@ TEST_CASE("The System snapshot carries the device and uptime", "[oneopenair][ui_
   const DisplayValues values = ui.build_update({}, 125 * 60 * 1000).values;
   CHECK(values.screen == Screen::System);
   CHECK(values.page == ui_model::VIEW_COUNT - 1);
-  CHECK(std::string(values.device.serial) == "abc123");
-  CHECK(std::string(values.device.model) == "I-10PSL-DE");
-  CHECK(values.uptime_min == 125);
+  CHECK(std::string(std::get<SystemData>(values.data).device.serial) == "abc123");
+  CHECK(std::string(std::get<SystemData>(values.data).device.model) == "I-10PSL-DE");
+  CHECK(std::get<SystemData>(values.data).uptime_min == 125);
 }

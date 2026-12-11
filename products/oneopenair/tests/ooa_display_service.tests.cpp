@@ -387,12 +387,14 @@ TEST_CASE_METHOD(EventQueueFixture, "Trend and System views draw their content",
   const unsigned empty = black_in(panel, PLOT_X, PLOT_Y, PLOT_W, PLOT_H);
   CHECK(empty > 0); // "Collecting data" and the grid
 
-  trend.plot.axis_step = 100;
-  trend.plot.count = Plot::POINTS;
+  TrendData data;
+  data.plot.axis_step = 100;
+  data.plot.count = Plot::POINTS;
   for (int i = 0; i < Plot::POINTS; ++i) {
-    trend.plot.points[i] = static_cast<int16_t>(500 + 2 * i);
+    data.plot.points[i] = static_cast<int16_t>(500 + 2 * i);
   }
-  trend.plot.points[90] = Plot::GAP;
+  data.plot.points[90] = Plot::GAP;
+  trend.data = data;
   service.update(trend_update);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   const unsigned line = black_in(panel, PLOT_X, PLOT_Y, PLOT_W, PLOT_H);
@@ -408,11 +410,13 @@ TEST_CASE_METHOD(EventQueueFixture, "Trend and System views draw their content",
   service.update(system_update);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   const unsigned placeholders = black_in(panel, 150, 16, 96, 80);
-  std::snprintf(system.device.serial, sizeof(system.device.serial), "%s", "744dbdbffe1234");
-  std::snprintf(system.device.firmware, sizeof(system.device.firmware), "%s", "1.2.3");
-  system.device.model = "I-10PSL-DE";
-  system.device.last_reset = "Power on";
-  system.uptime_min = 125;
+  SystemData info;
+  std::snprintf(info.device.serial, sizeof(info.device.serial), "%s", "744dbdbffe1234");
+  std::snprintf(info.device.firmware, sizeof(info.device.firmware), "%s", "1.2.3");
+  info.device.model = "I-10PSL-DE";
+  info.device.last_reset = "Power on";
+  info.uptime_min = 125;
+  system.data = info;
   service.update(system_update);
   REQUIRE(DisplayServiceTestAccess::step(service) == UINT32_MAX);
   CHECK(black_in(panel, 150, 16, 96, 80) > placeholders);

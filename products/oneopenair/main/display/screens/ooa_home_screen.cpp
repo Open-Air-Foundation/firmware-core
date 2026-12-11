@@ -27,6 +27,13 @@ const char *const UNIT_DEG_C = "\xc2\xb0"
                                "C";
 const char *const UNIT_UGM3 = "\xc2\xb5g/m\xc2\xb3";
 
+// The plot of a trend screen; an empty plot for other screens.
+const Plot &plot_of(const DisplayValues &values) {
+  static const Plot EMPTY_PLOT;
+  const auto *trend = std::get_if<TrendData>(&values.data);
+  return trend != nullptr ? trend->plot : EMPTY_PLOT;
+}
+
 int width(u8g2_t &r) { return u8g2_GetDisplayWidth(&r); }
 int height(u8g2_t &r) { return u8g2_GetDisplayHeight(&r); }
 int text_width(u8g2_t &r, const char *s) { return u8g2_GetUTF8Width(&r, s); }
@@ -224,8 +231,8 @@ void trend_header(u8g2_t &r, int base, const DisplayValues &values, bool have_da
   if (have_data) {
     char a[12];
     char b[12];
-    format_plot_value(a, sizeof(a), values.plot, lo);
-    format_plot_value(b, sizeof(b), values.plot, hi);
+    format_plot_value(a, sizeof(a), plot_of(values), lo);
+    format_plot_value(b, sizeof(b), plot_of(values), hi);
     std::snprintf(stats[0], sizeof(stats[0]), "(min %s max %s)", a, b);
     std::snprintf(stats[1], sizeof(stats[1]), "(%s-%s)", a, b);
   }
@@ -349,15 +356,17 @@ void draw_glance_screen(u8g2_t &renderer, const DisplayValues &values) {
   }
   text_centre(renderer, area_cx, VALUE_BASE, value);
 
-  if (!valid || values.level[0] == '\0') {
+  const auto *glance = std::get_if<GlanceData>(&values.data);
+  const char *level_text = glance != nullptr ? glance->level : "";
+  if (!valid || level_text[0] == '\0') {
     u8g2_DrawBox(&renderer, MARGIN, GLANCE_FOOT_Y, w - 2 * MARGIN, 2);
     return;
   }
   // Level name in capitals, in paper colour on a filled band.
   char level[24];
   size_t i = 0;
-  for (; values.level[i] != '\0' && i + 1 < sizeof(level); ++i) {
-    const char c = values.level[i];
+  for (; level_text[i] != '\0' && i + 1 < sizeof(level); ++i) {
+    const char c = level_text[i];
     level[i] = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
   }
   level[i] = '\0';
@@ -378,7 +387,7 @@ void draw_trend_screen(u8g2_t &renderer, const DisplayValues &values) {
   constexpr int TICKS = 5;
   begin(renderer);
   view_marks(renderer, values);
-  const Plot &plot = values.plot;
+  const Plot &plot = plot_of(values);
   float lo = 0;
   float hi = 0;
   const bool have_data = plot_range(plot, lo, hi);
@@ -443,8 +452,11 @@ void draw_system_screen(u8g2_t &renderer, const DisplayValues &values) {
   begin(renderer);
   view_marks(renderer, values);
   char uptime[24];
-  format_uptime(uptime, sizeof(uptime), values.uptime_min);
-  const DeviceInfo &device = values.device;
+  const auto *system = std::get_if<SystemData>(&values.data);
+  const SystemData empty_system;
+  const SystemData &data = system != nullptr ? *system : empty_system;
+  format_uptime(uptime, sizeof(uptime), data.uptime_min);
+  const DeviceInfo &device = data.device;
   const char *const rows[ROWS][2] = {
       {"S/N", device.serial}, {"Model", device.model},           {"Firmware", device.firmware},
       {"Uptime", uptime},     {"Last reset", device.last_reset},

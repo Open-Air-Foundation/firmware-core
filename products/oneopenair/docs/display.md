@@ -29,10 +29,12 @@ unavailable. [Sensor producer](sensor_producer.md) ·
 1. At startup, after each sensor event, and after a touch input that changes
    the view, the orchestrator passes its latest readings to
    `UIManager::build_update()`. The UI manager selects the screen of the
-   current view, adds the view position and what that view needs (the level
-   name, the plot points, or the device details and uptime), and returns a
-   `DisplayUpdate` by value: the `DisplayValues` snapshot of what to draw and
-   the `RefreshRequest` of how and when to draw it.
+   current view, adds the readings, the view position and the data only that
+   screen shows, and returns a `DisplayUpdate` by value: the `DisplayValues`
+   snapshot of what to draw and the `RefreshRequest` of how and when to draw
+   it. The screen data is a `std::variant` holding one kind: the level name of
+   a glance screen, the plot of a trend screen, or the device details and
+   uptime of the System screen; Summary holds none.
    [UI manager](../main/ui/ooa_ui_manager.cpp) · [Display types](../main/display/ooa_display_types.h)
 2. The orchestrator submits the update to `DisplayService::update()`.
    The worker copies the latest pending snapshot under a mutex, then releases
