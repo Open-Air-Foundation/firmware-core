@@ -10,9 +10,11 @@
 #ifndef OOA_UI_MODEL_H
 #define OOA_UI_MODEL_H
 
+#include <cstddef>
 #include <cstdint>
 
 #include "air_quality.h"
+#include "measures_types.h"
 
 // Screen state and input handling, free of hardware so it can be host-tested.
 namespace ui_model {
@@ -52,6 +54,11 @@ Result handle(State &state, Input input);
 // Name of an air quality category, for example "Moderate"; "" for Invalid.
 const char *level_name(air_quality::Co2Category category);
 const char *level_name(air_quality::UsAqiCategory category);
+
+// Sensor status for the System view: "All OK", or "Check " and the sensors
+// without a valid reading, for example "Check CO2, PM2.5". VOC counts as
+// valid once the SGP41 reports a raw signal, before its index is ready.
+void sensor_status(char *out, size_t size, const Measures &readings);
 
 } // namespace ui_model
 

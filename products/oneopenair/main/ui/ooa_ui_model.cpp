@@ -9,6 +9,9 @@
 
 #include "ooa_ui_model.h"
 
+#include <cstdio>
+#include <cstring>
+
 namespace ui_model {
 namespace {
 
@@ -32,6 +35,29 @@ Result handle(State &state, Input input) {
     break;
   }
   return {};
+}
+
+void sensor_status(char *out, size_t size, const Measures &readings) {
+  const struct {
+    bool ok;
+    const char *name;
+  } sensors[] = {
+      {readings.co2.is_valid(), "CO2"},
+      {readings.pm_a.is_pm_25_valid(), "PM2.5"},
+      {readings.temp_hum_a.is_valid(), "T/RH"},
+      {readings.tvoc_nox.is_tvoc_raw_valid(), "VOC"},
+      {readings.pressure.is_pressure_valid(), "hPa"},
+  };
+  std::snprintf(out, size, "All OK");
+  bool first = true;
+  for (const auto &sensor : sensors) {
+    if (sensor.ok) {
+      continue;
+    }
+    const size_t used = first ? 0 : std::strlen(out);
+    std::snprintf(out + used, size - used, first ? "Check %s" : ", %s", sensor.name);
+    first = false;
+  }
 }
 
 const char *level_name(air_quality::Co2Category category) {

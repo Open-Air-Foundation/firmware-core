@@ -16,8 +16,10 @@ around.
 - **CO₂, PM2.5, temperature and humidity trends.** The last hour as a line,
   with the range and the current value above it. Before the first point the
   plot shows "Collecting data".
-- **System.** Serial number, model, firmware version, uptime and the reason
-  for the last reset.
+- **System.** Serial number, model, firmware version, uptime, the reason
+  for the last reset, and the sensor status: "All OK", or "Check" and the
+  sensors without a valid reading (VOC counts once the SGP41 reports a raw
+  signal).
 
 A mark row at the top shows which view is open. Each value shows `-` until
 its first valid average and returns to `-` when the producer reports it as

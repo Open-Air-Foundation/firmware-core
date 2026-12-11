@@ -448,7 +448,7 @@ void draw_trend_screen(u8g2_t &renderer, const DisplayValues &values) {
 void draw_system_screen(u8g2_t &renderer, const DisplayValues &values) {
   constexpr int FIRST_BASE = HOME_TOP + 12;
   constexpr int ROW_H = 15;
-  constexpr int ROWS = 5;
+  constexpr int ROWS = 6;
   begin(renderer);
   view_marks(renderer, values);
   char uptime[24];
@@ -459,7 +459,7 @@ void draw_system_screen(u8g2_t &renderer, const DisplayValues &values) {
   const DeviceInfo &device = data.device;
   const char *const rows[ROWS][2] = {
       {"S/N", device.serial}, {"Model", device.model},           {"Firmware", device.firmware},
-      {"Uptime", uptime},     {"Last reset", device.last_reset},
+      {"Uptime", uptime},     {"Last reset", device.last_reset}, {"Sensors", data.sensors},
   };
   const int w = width(renderer);
   for (int i = 0; i < ROWS; ++i) {

@@ -157,9 +157,12 @@ DisplayUpdate UIManager::build_update(const Measures &readings, uint64_t now_ms,
   case ui_model::View::RhTrend:
     values.data = TrendData{make_plot(trend(Metric::Rh), RH_PLOT)};
     break;
-  case ui_model::View::System:
-    values.data = SystemData{_device, static_cast<uint32_t>(now_ms / MS_PER_MINUTE)};
+  case ui_model::View::System: {
+    SystemData system{_device, static_cast<uint32_t>(now_ms / MS_PER_MINUTE)};
+    ui_model::sensor_status(system.sensors, sizeof(system.sensors), readings);
+    values.data = system;
     break;
+  }
   case ui_model::View::Summary:
   case ui_model::View::Count:
     break;

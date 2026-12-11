@@ -56,6 +56,7 @@ struct TrendData {
 struct SystemData {
   DeviceInfo device;
   uint32_t uptime_min = 0;
+  char sensors[48] = ""; // "All OK", or "Check " and the sensors to check
 };
 // Summary needs no data beyond the readings: std::monostate.
 using ScreenData = std::variant<std::monostate, GlanceData, TrendData, SystemData>;

@@ -42,6 +42,27 @@ TEST_CASE("Home: middle and hold change nothing", "[oneopenair][ui_model]") {
   CHECK(state.view == View::Co2);
 }
 
+TEST_CASE("Sensor status names the sensors without a valid reading", "[oneopenair][ui_model]") {
+  Measures readings;
+  readings.co2.co2 = 600;
+  readings.pm_a.pm_25 = 5.0f;
+  readings.temp_hum_a.temperature = 22.0f;
+  readings.temp_hum_a.humidity = 40.0f;
+  readings.tvoc_nox.tvoc_raw = 30000;
+  readings.pressure.pressure = 1013.0f;
+  char status[48];
+  ui_model::sensor_status(status, sizeof(status), readings);
+  CHECK(std::string(status) == "All OK");
+
+  readings.pm_a.pm_25 = MeasuresInvalid::PM;
+  ui_model::sensor_status(status, sizeof(status), readings);
+  CHECK(std::string(status) == "Check PM2.5");
+
+  readings.pressure.pressure = MeasuresInvalid::PRESSURE;
+  ui_model::sensor_status(status, sizeof(status), readings);
+  CHECK(std::string(status) == "Check PM2.5, hPa");
+}
+
 TEST_CASE("Air quality categories have display names", "[oneopenair][ui_model]") {
   using air_quality::Co2Category;
   using air_quality::UsAqiCategory;

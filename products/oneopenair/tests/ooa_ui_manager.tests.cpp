@@ -169,4 +169,6 @@ TEST_CASE("The System snapshot carries the device and uptime", "[oneopenair][ui_
   CHECK(std::string(std::get<SystemData>(values.data).device.serial) == "abc123");
   CHECK(std::string(std::get<SystemData>(values.data).device.model) == "I-10PSL-DE");
   CHECK(std::get<SystemData>(values.data).uptime_min == 125);
+  CHECK(std::string(std::get<SystemData>(values.data).sensors) ==
+        "Check CO2, PM2.5, T/RH, VOC, hPa");
 }
