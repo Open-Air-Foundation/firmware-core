@@ -35,7 +35,8 @@ manual verification.
 ## Prerequisites
 
 - A native C/C++ toolchain supporting C11 and C++17, CMake 3.16 or newer, Git,
-  and a build tool such as Make or Ninja.
+  and a build tool such as Make or Ninja. Building the OneOpenAir host tests
+  requires C++20 or newer.
 - Network access on initial configuration for CMake's pinned Catch2 v3.5.0,
   Trompeloeil v47, and cJSON v1.7.18 dependencies, as required by the targets.
 - Initialized Git submodules, including the nested `libnmea` sources used by

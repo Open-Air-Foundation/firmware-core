@@ -45,12 +45,15 @@ A partial refresh sends the whole frame as its region.
 
 ## Frontlight
 
-The board initializes the frontlight at 0% duty. The orchestrator requests
-10% at startup. `set_frontlight_brightness(percent)` accepts 0–100 and
-applies the change directly through the borrowed frontlight driver. GPIO3
-drives active-high PWM at 5 kHz. The percentage specifies duty cycle, so a
-10% setting can still look bright. Changing brightness requires no panel
-refresh. An unavailable frontlight, an out-of-range value, or a failed write
+The board initializes the frontlight at 0% duty. At startup the
+orchestrator applies the saved `display_brightness`, which defaults to 100%.
+[Persistent settings](settings.md)
+
+`set_frontlight_brightness(percent)` accepts 0–100. The driver maps this
+range linearly to 0–15% duty on GPIO3 using active-high PWM at 5 kHz.
+Zero turns the light off. At 100% brightness, the output uses 153 of 1024
+ticks per period (14.94% duty). Brightness changes take effect independently
+of panel refresh. An unavailable frontlight, an out-of-range value, or a failed write
 returns `false`. A frontlight initialization failure still allows the panel
 to start. [LEDC frontlight](../main/display/ooa_ledc_frontlight.cpp)
 

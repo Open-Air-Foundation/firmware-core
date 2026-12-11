@@ -10,8 +10,9 @@ and the orchestrator coordinates how services respond.
 
 | Owner | What It Owns | Responsibility |
 |---|---|---|
-| [Application entry point](main/main.cpp) | Board, application event queue, sensor producer, orchestrator | Composes the application and runs the event loop. |
-| [Board](docs/board.md) | Buses, peripheral drivers, display, touch and LED service instances, watchdog timer | Identifies the model, configures its wiring, and lends initialized drivers to services. |
+| [Application entry point](main/main.cpp) | Board, application event queue, settings, sensor producer, orchestrator | Composes the application and runs the event loop. |
+| [Board](docs/board.md) | Buses, peripheral drivers, NVS settings store, display, touch and LED service instances, watchdog timer | Identifies the model, configures its wiring, and lends initialized drivers to services. |
+| [Settings](docs/settings.md) | Active settings and defaults | Restores and logs settings at boot, checks write ownership, and persists accepted changes through the board’s store. |
 | [SensorProducer](main/sensor/ooa_sensor_producer.cpp) | Sampling task, per-sensor timers, averaging windows, and optional gas sampler | Reads the sensors, collects queued gas samples, and publishes each sensor’s averaged measurements. [Sensor acquisition](docs/sensor_producer.md) |
 | [TouchService](main/touch/ooa_touch_service.cpp) | Touch task, interrupt handler, wake queue, last reported pad states | Reads the CAP1133 and publishes pad transitions. [Touch](docs/touch.md) |
 | [Orchestrator](docs/orchestrator.md) | Latest readings and UI manager | Dispatches events, logs readings and touch transitions, submits display snapshots, requests LED indications, and services the watchdog. |
@@ -25,11 +26,15 @@ and the orchestrator coordinates how services respond.
    checks the model identity before configuring any product pins. A supported
    board initializes its hardware and exposes the available services.
    [Board identification and initialization](docs/board.md)
-2. The entry point creates the application event queue, constructs the sensor
-   producer with the available sensor interfaces, and passes the queue and
-   service references to the orchestrator. If queue creation fails, startup
-   ends here. [Application entry point](main/main.cpp)
-3. The orchestrator starts the workers and submits the initial screen.
+2. The entry point creates the application event queue. If allocation fails,
+   startup ends here. Otherwise it constructs `Settings` with the board’s
+   store and loads the effective configuration before starting any workers.
+   [Persistent settings](docs/settings.md)
+3. The entry point constructs the sensor producer and passes the queue,
+   services, and a read-only settings reference to the orchestrator.
+   [Application entry point](main/main.cpp)
+4. The orchestrator applies the restored frontlight brightness, starts the
+   workers, and submits the initial screen.
    It then runs the event loop on the ESP-IDF main task.
    [Orchestrator startup](docs/orchestrator.md#startup)
 

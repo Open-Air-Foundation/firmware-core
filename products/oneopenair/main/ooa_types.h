@@ -1,7 +1,7 @@
 /**
  * AirGradient OneOpenAir — Shared product types
  *
- * Defines touch pad identifiers and tagged sensor readings.
+ * Defines product modes, touch pad identifiers, and tagged sensor readings.
  *
  * AirGradient
  * https://airgradient.com
@@ -15,6 +15,11 @@
 #include <cstdint>
 
 #include "measures_types.h"
+
+enum class TemperatureUnit { Celsius = 0, Fahrenheit = 1 };
+enum class PmStandard { ugm3 = 0, UsAqi = 1 };
+enum class LedMode { Co2 = 0, Pm = 1, Iaqs = 2, Off = 3 };
+enum class ConfigurationControl { Cloud = 0, Local = 1, Both = 2 };
 
 enum class TouchPad : uint8_t { Left, Select, Right };
 
