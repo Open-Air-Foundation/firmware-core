@@ -17,6 +17,9 @@ available services can continue. [Persistent settings](settings.md) ·
 
 ## Event Handling
 
+`process_next_event()` passes each event to its handler,
+`handle_sensor_data()` or `handle_touch()`.
+
 - **`SensorDataReady`.** The orchestrator stores the producer’s averaged
   fields for the tagged sensor. A CO₂ event replaces the previous CO₂
   value, including when the producer publishes it as unavailable. A gas
@@ -26,9 +29,9 @@ available services can continue. [Persistent settings](settings.md) ·
   the display service. During bring-up,
   each sensor event also requests the green `WifiConnected` LED indication.
   [Sensor producer](sensor_producer.md) · [Display and UI](display.md) · [RGB bar](led.md)
-- **`TouchChanged`.** The orchestrator logs the named pad and whether it was
-  pressed or released, then passes the transition to the UI manager. When the
-  input changes the view, it submits a new snapshot to the display service.
+- **`TouchChanged`.** The orchestrator logs the named pad and its action,
+  then passes the event to the UI manager. When the input changes the view,
+  it submits a new snapshot to the display service.
   The touch service has already translated the physical channel into a pad
   before the event reaches the queue.
   [Touch service](touch.md) · [Touch input](display.md#touch-input)

@@ -109,10 +109,20 @@ bool TouchService::publish_changes(RtosQueueHandle events, const TouchData &data
   for (unsigned channel = 0; channel < _pads.size(); ++channel) {
     const uint8_t bit = 1u << channel;
     if (changed & bit) {
+      const bool touched = (data.touched & bit) != 0;
+      const uint64_t now_ms = RTOS::get_time_ms();
+      TouchAction action = TouchAction::Pressed;
+      if (!touched) {
+        action = now_ms - _pressed_ms[channel] >= LONG_PRESS_MS ? TouchAction::LongPress
+                                                                : TouchAction::ShortPress;
+      }
       const Event event{.type = EventType::TouchChanged,
-                        .touch = {.pad = _pads[channel], .pressed = (data.touched & bit) != 0}};
+                        .touch = {.pad = _pads[channel], .action = action}};
       if (!RTOS::queue_send(events, &event)) {
         return false;
+      }
+      if (touched) {
+        _pressed_ms[channel] = now_ms;
       }
       _reported ^= bit;
     }

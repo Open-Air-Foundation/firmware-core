@@ -14,9 +14,9 @@ and the orchestrator coordinates how services respond.
 | [Board](docs/board.md) | Buses, peripheral drivers, NVS settings store, display, touch and LED service instances, watchdog timer | Identifies the model, configures its wiring, and lends initialized drivers to services. |
 | [Settings](docs/settings.md) | Active settings and defaults | Restores and logs settings at boot, checks write ownership, and persists accepted changes through the board’s store. |
 | [SensorProducer](main/sensor/ooa_sensor_producer.cpp) | Sampling task, per-sensor timers, averaging windows, and optional gas sampler | Reads the sensors, collects queued gas samples, and publishes each sensor’s averaged measurements. [Sensor acquisition](docs/sensor_producer.md) |
-| [TouchService](main/touch/ooa_touch_service.cpp) | Touch task, interrupt handler, wake queue, last reported pad states | Reads the CAP1133 and publishes pad transitions. [Touch](docs/touch.md) |
-| [Orchestrator](docs/orchestrator.md) | Latest readings and UI manager | Dispatches events, logs readings and touch transitions, passes touch transitions to the UI manager, submits display snapshots, requests LED indications, and services the watchdog. |
-| [UIManager](main/ui/ooa_ui_manager.cpp) | UI state: current Home view, middle-pad hold timing, one-hour trend history and device details | Turns touch transitions into UI inputs, applies them to the UI state, records published averages in the trends, and builds a snapshot of the current view and its values on the orchestrator task. [Display and UI](docs/display.md) |
+| [TouchService](main/touch/ooa_touch_service.cpp) | Touch task, interrupt handler, wake queue, last reported pad states and press times | Reads the CAP1133 and publishes each pad's press, short press and long press. [Touch](docs/touch.md) |
+| [Orchestrator](docs/orchestrator.md) | Latest readings and UI manager | Dispatches events, logs readings and touch actions, passes touch actions to the UI manager, submits display snapshots, requests LED indications, and services the watchdog. |
+| [UIManager](main/ui/ooa_ui_manager.cpp) | UI state: current Home view, one-hour trend history and device details | Turns touch actions into UI inputs, applies them to the UI state, records published averages in the trends, and builds a snapshot of the current view and its values on the orchestrator task. [Display and UI](docs/display.md) |
 | [DisplayService](main/display/ooa_display_service.cpp) | Display task, pending snapshot, u8g2 renderer, framebuffer and refresh policy | Calls the selected screen’s drawing function, drives the borrowed panel with the refresh `RefreshPolicy` chooses, and applies frontlight brightness. [Display and UI](docs/display.md) |
 | [LedService](main/led/ooa_led_service.cpp) | RGB bar task and indication handling | Translates an indication into a color and writes it through the borrowed LED bar driver. [RGB bar](docs/led.md) |
 
@@ -47,8 +47,8 @@ flowchart LR
     Sensor -->|SensorDataReady| Queue[Event queue]
     Touch[TouchService] -->|TouchChanged| Queue
     Queue --> Main[Orchestrator]
-    Main -->|Readings and touch transitions| Log[Serial log]
-    Main -->|Latest readings and touch transitions| UI[UIManager]
+    Main -->|Readings and touch actions| Log[Serial log]
+    Main -->|Latest readings and touch actions| UI[UIManager]
     UI -->|DisplayUpdate| Main
     Main -->|Submit snapshot| Display[Display worker]
     Main -->|Show indication| LED[RGB bar worker]

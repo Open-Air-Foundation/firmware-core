@@ -58,7 +58,8 @@ TEST_CASE_METHOD(EventQueueFixture,
   CHECK(rtos.last_timeout_ms == 0);
   CHECK(feeds == 2);
 
-  const Event touch{.type = EventType::TouchChanged, .touch = {TouchPad::Select, true}};
+  const Event touch{.type = EventType::TouchChanged,
+                    .touch = {TouchPad::Select, TouchAction::Pressed}};
   REQUIRE(RTOS::queue_send(events, &touch));
   rtos.now_ms = 300;
   REQUIRE(orchestrator.process_next_event());

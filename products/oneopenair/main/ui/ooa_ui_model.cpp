@@ -12,22 +12,6 @@
 namespace ui_model {
 namespace {
 
-// Upper limit of each level (inclusive), from the AirGradient LED bar
-// documentation. Above the last limit is the last level.
-constexpr int CO2_LIMITS[] = {600, 800, 1000, 1250, 1500, 1750, 2000, 3000};
-constexpr float PM25_LIMITS[] = {5, 9, 20, 35.4f, 45, 55.4f, 100, 125.4f, 225.4f};
-constexpr int CO2_LEVELS = sizeof(CO2_LIMITS) / sizeof(CO2_LIMITS[0]) + 1;    // 9
-constexpr int PM25_LEVELS = sizeof(PM25_LIMITS) / sizeof(PM25_LIMITS[0]) + 1; // 10
-
-// Level names by LED colour: green, yellow / orange, red, purple, and
-// alternating purple-red.
-constexpr const char *CO2_NAMES[CO2_LEVELS] = {"Good",      "Acceptable",     "Moderate",
-                                               "Moderate",  "Moderate",       "Unhealthy",
-                                               "Unhealthy", "Very unhealthy", "Hazardous"};
-constexpr const char *PM25_NAMES[PM25_LEVELS] = {
-    "Excellent", "Good",      "Moderate",  "Moderate",       "Moderate",
-    "Moderate",  "Unhealthy", "Unhealthy", "Very unhealthy", "Hazardous"};
-
 View step_view(View view, int offset) {
   const int next = (static_cast<int>(view) + offset + VIEW_COUNT) % VIEW_COUNT;
   return static_cast<View>(next);
@@ -50,30 +34,46 @@ Result handle(State &state, Input input) {
   return {};
 }
 
-int co2_level(int ppm) {
-  for (int i = 0; i < CO2_LEVELS - 1; ++i) {
-    if (ppm <= CO2_LIMITS[i]) {
-      return i + 1;
-    }
+const char *level_name(air_quality::Co2Category category) {
+  using air_quality::Co2Category;
+  switch (category) {
+  case Co2Category::Excellent:
+    return "Excellent";
+  case Co2Category::Acceptable:
+    return "Acceptable";
+  case Co2Category::NotIdeal:
+    return "Not ideal";
+  case Co2Category::ToBeAvoided:
+    return "To be avoided";
+  case Co2Category::Unhealthy:
+    return "Unhealthy";
+  case Co2Category::VeryUnhealthy:
+    return "Very unhealthy";
+  case Co2Category::Invalid:
+    break;
   }
-  return CO2_LEVELS;
+  return "";
 }
 
-int pm25_level(float ugm3) {
-  for (int i = 0; i < PM25_LEVELS - 1; ++i) {
-    if (ugm3 <= PM25_LIMITS[i]) {
-      return i + 1;
-    }
+const char *level_name(air_quality::UsAqiCategory category) {
+  using air_quality::UsAqiCategory;
+  switch (category) {
+  case UsAqiCategory::Good:
+    return "Good";
+  case UsAqiCategory::Moderate:
+    return "Moderate";
+  case UsAqiCategory::UnhealthySensitive:
+    return "Unhealthy (sensitive)";
+  case UsAqiCategory::Unhealthy:
+    return "Unhealthy";
+  case UsAqiCategory::VeryUnhealthy:
+    return "Very unhealthy";
+  case UsAqiCategory::Hazardous:
+    return "Hazardous";
+  case UsAqiCategory::Invalid:
+    break;
   }
-  return PM25_LEVELS;
-}
-
-const char *co2_level_name(int level) {
-  return level >= 1 && level <= CO2_LEVELS ? CO2_NAMES[level - 1] : "";
-}
-
-const char *pm25_level_name(int level) {
-  return level >= 1 && level <= PM25_LEVELS ? PM25_NAMES[level - 1] : "";
+  return "";
 }
 
 } // namespace ui_model

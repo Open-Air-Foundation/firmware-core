@@ -51,12 +51,13 @@ Screen screen_for(ui_model::View view) {
 const char *level_name(ui_model::View view, const Measures &readings) {
   switch (view) {
   case ui_model::View::Co2:
-    return readings.co2.is_valid() ? ui_model::co2_level_name(ui_model::co2_level(readings.co2.co2))
-                                   : "";
-  case ui_model::View::Pm25:
-    return readings.pm_a.is_pm_25_valid()
-               ? ui_model::pm25_level_name(ui_model::pm25_level(readings.pm_a.pm_25))
+    return readings.co2.is_valid()
+               ? ui_model::level_name(air_quality::co2_to_category(readings.co2.co2))
                : "";
+  case ui_model::View::Pm25:
+    return readings.pm_a.is_pm_25_valid() ? ui_model::level_name(air_quality::us_aqi_to_category(
+                                                air_quality::pm25_to_us_aqi(readings.pm_a.pm_25)))
+                                          : "";
   default:
     break;
   }
@@ -171,24 +172,26 @@ DisplayUpdate UIManager::build_update(const Measures &readings, uint64_t now_ms,
   return update;
 }
 
-ui_model::Result UIManager::handle_touch(const TouchEvent &touch, uint64_t now_ms) {
-  switch (touch.pad) {
-  case TouchPad::Left:
-    return touch.pressed ? ui_model::handle(_state, ui_model::Input::Left) : ui_model::Result{};
-  case TouchPad::Right:
-    return touch.pressed ? ui_model::handle(_state, ui_model::Input::Right) : ui_model::Result{};
-  case TouchPad::Select:
-    if (touch.pressed) {
-      _select_down = true;
-      _select_down_ms = now_ms;
-      return {};
+ui_model::Result UIManager::handle_touch(const TouchEvent &touch) {
+  switch (touch.action) {
+  case TouchAction::Pressed:
+    if (touch.pad == TouchPad::Left) {
+      return ui_model::handle(_state, ui_model::Input::Left);
     }
-    if (!_select_down) {
-      return {};
+    if (touch.pad == TouchPad::Right) {
+      return ui_model::handle(_state, ui_model::Input::Right);
     }
-    _select_down = false;
-    return ui_model::handle(_state, now_ms - _select_down_ms >= HOLD_MS ? ui_model::Input::Hold
-                                                                        : ui_model::Input::Middle);
+    break;
+  case TouchAction::ShortPress:
+    if (touch.pad == TouchPad::Select) {
+      return ui_model::handle(_state, ui_model::Input::Middle);
+    }
+    break;
+  case TouchAction::LongPress:
+    if (touch.pad == TouchPad::Select) {
+      return ui_model::handle(_state, ui_model::Input::Hold);
+    }
+    break;
   }
   return {};
 }

@@ -22,6 +22,8 @@
 class TouchService {
 public:
   using PadMap = std::array<TouchPad, 3>; // Touch channels 1, 2, 3 in order.
+  // A pad released after this long or longer is a long press.
+  static constexpr uint64_t LONG_PRESS_MS = 1000;
 
   explicit TouchService(const gpio::Hal &gpio) : _gpio(gpio) {}
   ~TouchService();
@@ -45,6 +47,7 @@ private:
   int _interrupt_pin = gpio::INVALID_PIN;
   PadMap _pads{};
   uint8_t _reported = 0;
+  std::array<uint64_t, 3> _pressed_ms{}; // when each reported press was published
   RtosQueueHandle _events = nullptr;
   RtosQueueHandle _signals = nullptr;
   RtosTaskHandle _task = nullptr;

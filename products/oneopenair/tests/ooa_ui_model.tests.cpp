@@ -42,30 +42,16 @@ TEST_CASE("Home: middle and hold change nothing", "[oneopenair][ui_model]") {
   CHECK(state.view == View::Co2);
 }
 
-TEST_CASE("CO2 levels follow the LED bar ranges", "[oneopenair][ui_model]") {
-  CHECK(ui_model::co2_level(400) == 1);
-  CHECK(ui_model::co2_level(600) == 1);
-  CHECK(ui_model::co2_level(601) == 2);
-  CHECK(ui_model::co2_level(1000) == 3);
-  CHECK(ui_model::co2_level(2000) == 7);
-  CHECK(ui_model::co2_level(3000) == 8);
-  CHECK(ui_model::co2_level(3001) == 9);
-  CHECK(std::string(ui_model::co2_level_name(1)) == "Good");
-  CHECK(std::string(ui_model::co2_level_name(3)) == "Moderate");
-  CHECK(std::string(ui_model::co2_level_name(9)) == "Hazardous");
-  CHECK(std::string(ui_model::co2_level_name(0)).empty());
-  CHECK(std::string(ui_model::co2_level_name(10)).empty());
-}
-
-TEST_CASE("PM2.5 levels follow the LED bar ranges", "[oneopenair][ui_model]") {
-  CHECK(ui_model::pm25_level(0.0f) == 1);
-  CHECK(ui_model::pm25_level(5.0f) == 1);
-  CHECK(ui_model::pm25_level(5.1f) == 2);
-  CHECK(ui_model::pm25_level(35.4f) == 4);
-  CHECK(ui_model::pm25_level(225.4f) == 9);
-  CHECK(ui_model::pm25_level(300.0f) == 10);
-  CHECK(std::string(ui_model::pm25_level_name(1)) == "Excellent");
-  CHECK(std::string(ui_model::pm25_level_name(7)) == "Unhealthy");
-  CHECK(std::string(ui_model::pm25_level_name(10)) == "Hazardous");
-  CHECK(std::string(ui_model::pm25_level_name(11)).empty());
+TEST_CASE("Air quality categories have display names", "[oneopenair][ui_model]") {
+  using air_quality::Co2Category;
+  using air_quality::UsAqiCategory;
+  CHECK(std::string(ui_model::level_name(Co2Category::Excellent)) == "Excellent");
+  CHECK(std::string(ui_model::level_name(Co2Category::NotIdeal)) == "Not ideal");
+  CHECK(std::string(ui_model::level_name(Co2Category::VeryUnhealthy)) == "Very unhealthy");
+  CHECK(std::string(ui_model::level_name(Co2Category::Invalid)).empty());
+  CHECK(std::string(ui_model::level_name(UsAqiCategory::Good)) == "Good");
+  CHECK(std::string(ui_model::level_name(UsAqiCategory::UnhealthySensitive)) ==
+        "Unhealthy (sensitive)");
+  CHECK(std::string(ui_model::level_name(UsAqiCategory::Hazardous)) == "Hazardous");
+  CHECK(std::string(ui_model::level_name(UsAqiCategory::Invalid)).empty());
 }

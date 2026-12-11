@@ -364,7 +364,9 @@ void draw_glance_screen(u8g2_t &renderer, const DisplayValues &values) {
   u8g2_DrawBox(&renderer, 0, GLANCE_FOOT_Y, w, height(renderer) - GLANCE_FOOT_Y);
   u8g2_SetDrawColor(&renderer, PAPER);
   u8g2_SetFont(&renderer, u8g2_font_helvB12_tf);
-  text_centre(renderer, area_cx, height(renderer) - 6, level);
+  // A name wider than the value area is centred on the panel instead.
+  const int level_cx = text_width(renderer, level) > w - MARGIN - area_x ? w / 2 : area_cx;
+  text_centre(renderer, level_cx, height(renderer) - 6, level);
   u8g2_SetDrawColor(&renderer, INK);
 }
 

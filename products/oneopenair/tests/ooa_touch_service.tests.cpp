@@ -58,12 +58,12 @@ struct TouchFixture : EventQueueFixture {
   TouchService touch_service{gpio::Hal{operations}};
 
   bool sample() { return TouchServiceTestAccess::read_touch(touch_service, events); }
-  void expect(TouchPad pad, bool pressed) {
+  void expect(TouchPad pad, TouchAction action) {
     Event event{};
     REQUIRE(RTOS::queue_receive(events, &event, 0));
     REQUIRE(event.type == EventType::TouchChanged);
     CHECK(event.touch.pad == pad);
-    CHECK(event.touch.pressed == pressed);
+    CHECK(event.touch.action == action);
   }
 };
 
@@ -72,7 +72,7 @@ TEST_CASE_METHOD(TouchFixture, "Touch publishes mapped presses and releases and 
   REQUIRE(touch_service.init(sensor, 25, pads));
   sensor.latched = sensor.settled = {TouchChannel::CH2 | TouchChannel::CH3, TouchChannel::CH3};
   REQUIRE(sample());
-  expect(TouchPad::Left, true);
+  expect(TouchPad::Left, TouchAction::Pressed);
   REQUIRE(sample());
   // Noise on a held pad does not release it.
   sensor.latched = sensor.settled = {0, TouchChannel::CH2};
@@ -81,7 +81,28 @@ TEST_CASE_METHOD(TouchFixture, "Touch publishes mapped presses and releases and 
   CHECK_FALSE(RTOS::queue_receive(events, &event, 0));
   sensor.latched = sensor.settled = {};
   REQUIRE(sample());
-  expect(TouchPad::Left, false);
+  expect(TouchPad::Left, TouchAction::ShortPress);
+}
+
+TEST_CASE_METHOD(TouchFixture, "A release after the long-press time is a long press",
+                 "[oneopenair][touch]") {
+  REQUIRE(touch_service.init(sensor, 25, pads));
+  rtos.now_ms = 1000;
+  sensor.latched = sensor.settled = {TouchChannel::CH3, 0};
+  REQUIRE(sample());
+  expect(TouchPad::Select, TouchAction::Pressed);
+  rtos.now_ms += TouchService::LONG_PRESS_MS - 1;
+  sensor.latched = sensor.settled = {};
+  REQUIRE(sample());
+  expect(TouchPad::Select, TouchAction::ShortPress);
+
+  sensor.latched = sensor.settled = {TouchChannel::CH3, 0};
+  REQUIRE(sample());
+  expect(TouchPad::Select, TouchAction::Pressed);
+  rtos.now_ms += TouchService::LONG_PRESS_MS;
+  sensor.latched = sensor.settled = {};
+  REQUIRE(sample());
+  expect(TouchPad::Select, TouchAction::LongPress);
 }
 
 TEST_CASE_METHOD(TouchFixture, "A quick tap survives a full queue and acknowledgement failure",
@@ -94,9 +115,9 @@ TEST_CASE_METHOD(TouchFixture, "A quick tap survives a full queue and acknowledg
   sensor.ack_ok = true;
   // The press is still in the one-slot application queue when the release is observed.
   CHECK_FALSE(sample());
-  expect(TouchPad::Right, true);
+  expect(TouchPad::Right, TouchAction::Pressed);
   REQUIRE(sample());
-  expect(TouchPad::Right, false);
+  expect(TouchPad::Right, TouchAction::ShortPress);
 }
 
 TEST_CASE_METHOD(TouchFixture, "Touch retries unread or partially published channels",
@@ -108,10 +129,10 @@ TEST_CASE_METHOD(TouchFixture, "Touch retries unread or partially published chan
   CHECK(sensor.acks == 0);
   sensor.read_ok = true;
   CHECK_FALSE(sample());
-  expect(TouchPad::Right, true);
+  expect(TouchPad::Right, TouchAction::Pressed);
   CHECK(sensor.acks == 0);
   REQUIRE(sample());
-  expect(TouchPad::Select, true);
+  expect(TouchPad::Select, TouchAction::Pressed);
   CHECK(sensor.acks == 1);
 }
 

@@ -35,6 +35,7 @@ add_executable(oneopenair_orchestrator_tests
     ../main/ooa_orchestrator.cpp
     ../main/sensor/ooa_sensor_producer.cpp
     ../main/touch/ooa_touch_service.cpp
+    "${AIRGRADIENT_REPO_ROOT}/components/airgradient-common/air_quality.cpp"
 )
 target_compile_features(oneopenair_orchestrator_tests PRIVATE cxx_std_20)
 target_include_directories(oneopenair_orchestrator_tests PRIVATE ../main

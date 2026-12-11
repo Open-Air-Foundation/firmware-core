@@ -7,8 +7,10 @@ around.
 - **Summary.** CO₂ and PM2.5 side by side, then temperature, humidity,
   pressure, and the VOC and NOx indices in a strip of five cells.
 - **CO₂ and PM2.5 glance.** One reading in large digits, with its air
-  quality level in a band at the bottom. The levels follow the LED bar
-  ranges. [Levels](../main/ui/ooa_ui_model.cpp)
+  quality level in a band at the bottom: the CO₂ category, or the US AQI
+  category of PM2.5, from the shared air quality functions.
+  [Air quality](../../../components/airgradient-common/include/air_quality.h) ·
+  [Level names](../main/ui/ooa_ui_model.cpp)
 - **CO₂, PM2.5, temperature and humidity trends.** The last hour as a line,
   with the range and the current value above it. Before the first point the
   plot shows "Collecting data".
@@ -79,11 +81,12 @@ A partial refresh sends the whole frame as its region.
 
 ## Touch Input
 
-The UI manager turns pad transitions into UI inputs: **Left** and **Right**
-act when pressed, **Select** when released, as a select after a short touch
-or a hold after 1 s or longer. The UI model applies the input to the UI
-state and reports which refresh the screen needs, if any. Select and hold
-do not change the Home view.
+The touch service reports each pad as pressed, then as a short or long
+press when released. [Touch service](touch.md) The UI manager turns these
+actions into UI inputs: **Left** and **Right** act when pressed, **Select**
+on its short press (select) or long press (hold). The UI model applies the
+input to the UI state and reports which refresh the screen needs, if any.
+Select and hold do not change the Home view.
 [UI manager](../main/ui/ooa_ui_manager.cpp) · [UI model](../main/ui/ooa_ui_model.h)
 
 ## Frontlight
@@ -105,7 +108,7 @@ refresh batching, refresh modes, failure recovery, and independent brightness co
 [Refresh policy tests](../tests/ooa_refresh_policy.tests.cpp) cover the interval,
 merging, immediate requests, and when a refresh becomes full.
 [UI manager tests](../tests/ooa_ui_manager.tests.cpp) check that each
-snapshot preserves its own copy of the readings, that pad transitions become
+snapshot preserves its own copy of the readings, that touch actions become
 the expected inputs, that glance updates carry their level and refresh,
 and that trend and System snapshots carry their points and device details.
 [Trend tests](../tests/ooa_trend.tests.cpp) cover bucket means, gaps and the

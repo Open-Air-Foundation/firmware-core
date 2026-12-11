@@ -12,10 +12,12 @@
 
 #include <cstdint>
 
+#include "air_quality.h"
+
 // Screen state and input handling, free of hardware so it can be host-tested.
 namespace ui_model {
 
-// Hold: the middle pad kept touched for UIManager::HOLD_MS.
+// Middle and Hold: a short and a long press of the middle pad.
 enum class Input : uint8_t { Left, Middle, Right, Hold };
 
 // Home views, in scroll order.
@@ -47,12 +49,9 @@ struct Result {
 // and wrap around. Middle and Hold do nothing yet.
 Result handle(State &state, Input input);
 
-// Air quality level (1-based) from the LED bar ranges: CO2 1..9, PM2.5 1..10.
-int co2_level(int ppm);
-int pm25_level(float ugm3);
-// Level name, for example "Moderate"; "" for a level out of range.
-const char *co2_level_name(int level);
-const char *pm25_level_name(int level);
+// Name of an air quality category, for example "Moderate"; "" for Invalid.
+const char *level_name(air_quality::Co2Category category);
+const char *level_name(air_quality::UsAqiCategory category);
 
 } // namespace ui_model
 

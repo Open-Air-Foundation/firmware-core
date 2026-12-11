@@ -37,34 +37,29 @@ TEST_CASE("The UI manager builds independent Summary snapshots", "[oneopenair][u
   CHECK_FALSE(startup.readings.temp_hum_a.is_hum_valid());
 }
 
-TEST_CASE("The UI manager turns pad transitions into UI inputs", "[oneopenair][ui_manager]") {
+TEST_CASE("The UI manager turns touch actions into UI inputs", "[oneopenair][ui_manager]") {
   using ui_model::View;
   UIManager ui;
   REQUIRE(ui.state().view == View::Summary);
 
   // Left and right act on press; their release does nothing.
-  ui_model::Result r = ui.handle_touch({TouchPad::Right, true}, 0);
+  ui_model::Result r = ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
   CHECK(r.redraw == ui_model::Redraw::Fast);
   CHECK(ui.state().view == View::Co2);
-  r = ui.handle_touch({TouchPad::Right, false}, 10);
+  r = ui.handle_touch({TouchPad::Right, TouchAction::ShortPress});
   CHECK(r.redraw == ui_model::Redraw::None);
-  ui.handle_touch({TouchPad::Left, true}, 20);
+  ui.handle_touch({TouchPad::Left, TouchAction::Pressed});
   CHECK(ui.state().view == View::Summary);
 
-  // The middle pad acts on release, as a short touch or a hold; neither
-  // changes the Home view.
-  r = ui.handle_touch({TouchPad::Select, true}, 100);
+  // The middle pad acts on its short or long press, not on the press itself;
+  // neither changes the Home view.
+  r = ui.handle_touch({TouchPad::Select, TouchAction::Pressed});
   CHECK(r.redraw == ui_model::Redraw::None);
-  r = ui.handle_touch({TouchPad::Select, false}, 100 + UIManager::HOLD_MS - 1);
+  r = ui.handle_touch({TouchPad::Select, TouchAction::ShortPress});
   CHECK(r.redraw == ui_model::Redraw::None);
-  ui.handle_touch({TouchPad::Select, true}, 5000);
-  r = ui.handle_touch({TouchPad::Select, false}, 5000 + UIManager::HOLD_MS);
+  r = ui.handle_touch({TouchPad::Select, TouchAction::LongPress});
   CHECK(r.redraw == ui_model::Redraw::None);
   CHECK(ui.state().view == View::Summary);
-
-  // A release without a press is ignored.
-  r = ui.handle_touch({TouchPad::Select, false}, 9000);
-  CHECK(r.redraw == ui_model::Redraw::None);
 }
 
 TEST_CASE("Glance snapshots name the view, its level and the refresh", "[oneopenair][ui_manager]") {
@@ -73,15 +68,15 @@ TEST_CASE("Glance snapshots name the view, its level and the refresh", "[oneopen
   readings.co2.co2 = 900;
   readings.pm_a.pm_25 = 30.0f;
 
-  ui.handle_touch({TouchPad::Right, true}, 0);
+  ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
   DisplayUpdate update = ui.build_update(readings, 0, ui_model::Redraw::Fast);
   CHECK(update.values.screen == Screen::Co2Glance);
   CHECK(update.values.page == 1);
-  CHECK(std::string(update.values.level) == "Moderate");
+  CHECK(std::string(update.values.level) == "Acceptable");
   CHECK(update.refresh.refresh == Refresh::Fast);
   CHECK(update.refresh.immediate);
 
-  ui.handle_touch({TouchPad::Right, true}, 10);
+  ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
   update = ui.build_update(readings, 0, ui_model::Redraw::Partial);
   CHECK(update.values.screen == Screen::Pm25Glance);
   CHECK(update.values.page == 2);
@@ -107,7 +102,7 @@ SensorData co2_sample(int ppm) {
 
 void show(UIManager &ui, ui_model::View view) {
   while (ui.state().view != view) {
-    ui.handle_touch({TouchPad::Right, true}, 0);
+    ui.handle_touch({TouchPad::Right, TouchAction::Pressed});
   }
 }
 } // namespace

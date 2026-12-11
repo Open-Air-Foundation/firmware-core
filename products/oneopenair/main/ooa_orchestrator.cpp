@@ -85,6 +85,21 @@ void Orchestrator::run() {
   }
 }
 
+void Orchestrator::handle_sensor_data(const SensorData &data) {
+  record_sensor_reading(data);
+  _ui_manager.add_sample(data, RTOS::get_time_ms());
+  update_display();
+  _svc.led_service.show(LedIndication::WifiConnected);
+}
+
+void Orchestrator::handle_touch(const TouchEvent &touch) {
+  AG_LOGI(TAG, "Touch %s %s", touch_pad_name(touch.pad), touch_action_name(touch.action));
+  if (const ui_model::Redraw redraw = _ui_manager.handle_touch(touch).redraw;
+      redraw != ui_model::Redraw::None) {
+    update_display(redraw);
+  }
+}
+
 bool Orchestrator::process_next_event() {
   const uint32_t timeout_ms = _svc.watchdog.remaining_ms(RTOS::get_time_ms());
   Event event{};
@@ -92,19 +107,10 @@ bool Orchestrator::process_next_event() {
   if (received) {
     switch (event.type) {
     case EventType::SensorDataReady:
-      record_sensor_reading(event.sensor_data);
-      _ui_manager.add_sample(event.sensor_data, RTOS::get_time_ms());
-      update_display();
-      _svc.led_service.show(LedIndication::WifiConnected);
+      handle_sensor_data(event.sensor_data);
       break;
     case EventType::TouchChanged:
-      AG_LOGI(TAG, "Touch %s %s", touch_pad_name(event.touch.pad),
-              event.touch.pressed ? "pressed" : "released");
-      if (const ui_model::Redraw redraw =
-              _ui_manager.handle_touch(event.touch, RTOS::get_time_ms()).redraw;
-          redraw != ui_model::Redraw::None) {
-        update_display(redraw);
-      }
+      handle_touch(event.touch);
       break;
     }
   }

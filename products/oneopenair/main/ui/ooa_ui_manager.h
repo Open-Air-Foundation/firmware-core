@@ -20,8 +20,6 @@
 
 class UIManager {
 public:
-  // The middle pad held at least this long is a Hold.
-  static constexpr uint64_t HOLD_MS = 1000;
   // The trend views show the last hour; each point covers 1/180 of it.
   static constexpr uint32_t PLOT_SPAN_MIN = 60;
   static constexpr uint64_t PLOT_SPAN_MS = PLOT_SPAN_MIN * 60ull * 1000;
@@ -40,10 +38,10 @@ public:
   DisplayUpdate build_update(const Measures &readings, uint64_t now_ms,
                              ui_model::Redraw redraw = ui_model::Redraw::None) const;
 
-  // Turns a pad transition into a UI input and applies it to the UI state.
-  // Left and right act when pressed. The middle pad acts when released:
-  // Middle after a short touch, Hold after HOLD_MS or longer.
-  ui_model::Result handle_touch(const TouchEvent &touch, uint64_t now_ms);
+  // Turns a touch action into a UI input and applies it to the UI state.
+  // Left and right act when pressed; the middle pad's short press is Middle
+  // and its long press Hold.
+  ui_model::Result handle_touch(const TouchEvent &touch);
 
   const ui_model::State &state() const { return _state; }
 
@@ -57,8 +55,6 @@ private:
   void close_buckets(uint64_t now_ms);
 
   ui_model::State _state;
-  bool _select_down = false;
-  uint64_t _select_down_ms = 0;
   DeviceInfo _device;
   Trend _trends[METRIC_COUNT];
   uint64_t _bucket_end_ms = 0;

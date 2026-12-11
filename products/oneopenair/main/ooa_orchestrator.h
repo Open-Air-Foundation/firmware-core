@@ -47,6 +47,8 @@ public:
 
 private:
   void record_sensor_reading(const SensorData &reading);
+  void handle_sensor_data(const SensorData &data);
+  void handle_touch(const TouchEvent &touch);
   void update_display(ui_model::Redraw redraw = ui_model::Redraw::None);
 
   Measures _readings{};
