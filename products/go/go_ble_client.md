@@ -2,8 +2,8 @@
 
 Current protocol reference for mobile app developers integrating with the
 AirGradient Go (AGo) BLE peripheral. Covers discovery, pairing, GATT
-operations, payload decoding, sleep-cycle measurement broadcasts, history
-downloads, Wi-Fi provisioning, and firmware updates.
+operations, automatic reconnection, payload decoding, sleep-cycle measurement
+broadcasts, history downloads, Wi-Fi provisioning, and firmware updates.
 
 Describe requests, responses, timing, errors, and behavior the app must handle.
 Use Go or the client as the subject when describing behavior. Use direct
@@ -14,7 +14,7 @@ Explain firmware internals only when they affect client behavior.
 
 ## Table of Contents
 
-1. [Discovery and Connection](#1-discovery-and-connection)
+1. [Discovery and Connection](#1-discovery-and-connection) — [App Connection Flow](#app-connection-flow)
 2. [Pairing and Security](#2-pairing-and-security)
 3. [GATT Service Overview](#3-gatt-service-overview)
 4. [Serialization](#4-serialization)
@@ -55,11 +55,6 @@ advertising payload, with no Flags, local name, or scan response:
 |---|---|---|
 | Complete List of 128-bit Service UUIDs | `0x07` | 18: header + broadcast UUID |
 | Manufacturer Specific Data | `0xFF` | 13: header + 2-byte little-endian company ID + 9-byte payload |
-
-For normal iOS background scanning, enable `bluetooth-central` and scan for
-the service UUID. Background discoveries may be coalesced and scanning less
-frequent; the UUID list enables filtering, not guaranteed delivery. See
-[Apple's scanning API](https://developer.apple.com/documentation/corebluetooth/cbcentralmanager/scanforperipherals(withservices:options:)).
 
 The 9-byte **v1** payload follows the company ID. Fields are unsigned and
 bit-packed: bit `n` is bit `n % 8` of byte `n / 8`, least significant bit first.
@@ -123,9 +118,9 @@ connection and GATT sections below describe connecting to Go over BLE.
 When Go is Locked and tracking is Idle (neither Recording nor Paused), an
 existing BLE connection times out after **60 seconds of inactivity**. Subscribe
 to Status for the best-effort `{"disc":"idle_timeout"}` notice. Go allows
-200 ms for delivery before closing the link. If the notice arrives, treat the
-ensuing disconnect as expected and ask the user to unlock Go before reconnecting.
-Go may resume Wi-Fi or sleep (to save power) afterward.
+200 ms for delivery before closing the link. Go may then resume Wi-Fi or
+sleep, so `idle_timeout` does not confirm that Go is asleep. Automatic
+reconnection follows the [App Connection Flow](#app-connection-flow).
 
 For app integration:
 
@@ -167,12 +162,62 @@ The complete local name is placed in the scan response data.
 ### Scanning Recommendations
 
 - **Preferred**: filter by the service UUID above for reliable discovery.
-  This is robust to future name format changes.
+  This is robust to future name format changes. To also receive measurement
+  broadcasts while waiting to connect, scan for either of the two UUIDs in
+  [App Connection Flow](#app-connection-flow).
 - **Fallback**: filter by name prefix `"AirGradient Go "` (note the trailing
   space).
 - The device supports a single concurrent connection. While a client is
   connected, the device stops advertising. Advertising resumes after
   disconnect only while BLE remains available under the policy above.
+
+### App Connection Flow
+
+For an onboarded Go, scanning for **either UUID** allows the app to receive
+measurement broadcasts while waiting for a connection to become available.
+
+| Advertised Service UUID | Meaning |
+|---|---|
+| `d1c0c0a0-6b48-4b2a-9b1d-59f9f2b0a1e1` | Go accepts a GATT connection |
+| `992f1fe6-4519-4d4f-8ca7-546d36126ee8` | Measurements only; Go does not accept a connection |
+
+These UUIDs are shared by all Go devices. The flow below refers to the same
+Go and assumes automatic reconnection is enabled in the app.
+
+```mermaid
+sequenceDiagram
+    participant App
+    participant Go
+    Go-->>App: Connectable advertisement
+    App->>Go: Connect and authenticate
+    App->>Go: Subscribe to notifications and read Status
+    Go-->>App: Measurements and status updates
+    Note over Go: Locked and inactive connection reaches idle timeout
+    opt Disconnect notice delivered
+        Go-->>App: Status disc = idle_timeout
+    end
+    Go-->>App: BLE disconnect
+    Note over App: Pause connection attempts, keep scanning for either UUID
+    loop Eligible measurement wakes
+        Go-->>App: Non-connectable measurement broadcast
+    end
+    Note over Go: User unlocks Go
+    Go-->>App: Connectable advertisement
+    App->>Go: Reconnect and authenticate
+    App->>Go: Subscribe to notifications and read Status
+```
+
+After an idle disconnect, measurement broadcasts remain readable without a
+connection. They do not indicate that Go is ready to connect. The same Go's
+**connectable advertisement is the signal to resume connection attempts**;
+no manual reconnect action is needed. Advertising may take a few seconds to
+appear after unlocking.
+
+Existing bonds allow reconnection without entering a new passkey; see
+[Pairing and Security](#2-pairing-and-security). Each connection needs its
+notification subscriptions and a [Status Read](#read-is-authoritative) to
+establish the current state. The disconnect notice is best-effort, so the flow
+also applies when the BLE link closes without a notice.
 
 ### Connection Parameters
 
