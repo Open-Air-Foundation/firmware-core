@@ -9,6 +9,8 @@ around.
 - **CO₂ and PM2.5 glance.** One reading in large digits, with its air
   quality level in a band at the bottom: the CO₂ category, or the US AQI
   category of PM2.5, from the shared air quality functions.
+  "Unhealthy for sensitive groups" is shown as "Unhealthy (sensitive)" to
+  fit the band, and a name wider than the value area is centred on the panel.
   [Air quality](../../../components/airgradient-common/include/air_quality.h) ·
   [Level names](../main/ui/ooa_ui_model.cpp)
 - **CO₂, PM2.5, temperature and humidity trends.** The last hour as a line,

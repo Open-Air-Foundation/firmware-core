@@ -1,7 +1,8 @@
 /**
  * AirGradient OneOpenAir — Touch service
  *
- * Publishes pad transitions from a board-supplied touch sensor.
+ * Publishes pad presses, short presses and long presses from a board-supplied
+ * touch sensor.
  *
  * AirGradient
  * https://airgradient.com

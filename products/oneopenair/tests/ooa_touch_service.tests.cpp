@@ -1,7 +1,7 @@
 /**
  * AirGradient OneOpenAir — Touch service tests
  *
- * Checks pad transitions, interrupt acknowledgement, and recovery with a simulated controller.
+ * Checks touch actions, interrupt acknowledgement, and recovery with a simulated controller.
  *
  * AirGradient
  * https://airgradient.com

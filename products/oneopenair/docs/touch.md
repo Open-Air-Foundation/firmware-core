@@ -4,7 +4,8 @@
 On Gen 10, the board maps channels 1, 2, and 3 to **Left**, **Select**, and
 **Right**, respectively. Each event names the pad and its action:
 `Pressed` when touched, then `ShortPress` or `LongPress` when released,
-depending on whether the pad was held for `LONG_PRESS_MS` (1 s). The
+depending on whether `LONG_PRESS_MS` (1 s) passed between queuing the
+press and seeing the release. The
 orchestrator logs each pad name with its action and passes the event to the
 UI manager.
 [Board mapping](../main/board/ooa_board.cpp) ·
