@@ -11,8 +11,9 @@
 #define OOA_DISPLAY_SERVICE_H
 
 #include "epaper_panel.h"
-#include "ooa_display_values.h"
+#include "ooa_display_types.h"
 #include "ooa_frontlight.h"
+#include "ooa_refresh_policy.h"
 #include "rtos.h"
 #include "u8g2.h"
 
@@ -24,7 +25,9 @@ public:
   bool set_frontlight_brightness(uint8_t percent);
   bool start();
   // Called by the orchestrator. The worker owns all rendering and panel transfers.
-  void update(const DisplayValues &values);
+  // Snapshots that arrive before the worker draws merge into the latest values;
+  // RefreshPolicy decides when the worker draws and with which refresh.
+  void update(const DisplayUpdate &update);
   void stop();
   ~DisplayService() { stop(); }
 
@@ -41,7 +44,7 @@ private:
   static uint8_t setup_geometry(u8x8_t *display, uint8_t message, uint8_t, void *);
   static void task_entry(void *arg);
   uint32_t refresh_if_due();
-  bool show_frame(const DisplayValues &values);
+  bool show_frame(const DisplayValues &values, Refresh refresh);
 
   EpaperPanel *_panel = nullptr;
   Frontlight *_frontlight = nullptr;
@@ -49,8 +52,7 @@ private:
   uint8_t _frame[TILE_ROWS * 8 * TILE_COLUMNS]{};
   RtosMutex _values_mutex;
   DisplayValues _latest{};
-  bool _dirty = false;
-  uint64_t _next_refresh_ms = 0;
+  RefreshPolicy _policy; // guarded by _values_mutex
   RtosTaskHandle _task = nullptr;
   RtosBinarySemaphore _finished;
 };

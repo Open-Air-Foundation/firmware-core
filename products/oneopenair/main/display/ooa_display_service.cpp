@@ -21,7 +21,6 @@ namespace {
 constexpr char TAG[] = "DisplayService";
 constexpr uint32_t TASK_STACK_BYTES = 4096;
 constexpr uint32_t TASK_PRIORITY = 3;
-constexpr uint32_t REFRESH_INTERVAL_MS = 10000;
 constexpr uint32_t MIN_WAIT_MS = 10; // One tick at the product's 100 Hz scheduler rate.
 enum class Signal : uint32_t { Update, Stop };
 
@@ -79,8 +78,7 @@ bool DisplayService::start() {
   if (!_values_mutex.is_valid() || !_finished.create()) {
     return false;
   }
-  _dirty = false;
-  _next_refresh_ms = 0;
+  _policy.reset_pending();
   if (!RTOS::task_create(task_entry, "display_service", TASK_STACK_BYTES, this, TASK_PRIORITY,
                          &_task)) {
     _finished.destroy();
@@ -98,14 +96,14 @@ void DisplayService::stop() {
   }
 }
 
-void DisplayService::update(const DisplayValues &values) {
+void DisplayService::update(const DisplayUpdate &update) {
   if (!_task) {
     return;
   }
+  const RefreshRequest &request = update.refresh;
   _values_mutex.lock();
-  _latest = values;
-  const bool wake_worker = !_dirty;
-  _dirty = true;
+  _latest = update.values;
+  const bool wake_worker = _policy.request(request.refresh, request.immediate);
   _values_mutex.unlock();
   if (wake_worker) {
     RTOS::task_notify_send(_task, static_cast<uint32_t>(Signal::Update));
@@ -127,32 +125,32 @@ void DisplayService::task_entry(void *arg) {
 
 uint32_t DisplayService::refresh_if_due() {
   _values_mutex.lock();
-  if (!_dirty) {
+  const uint64_t now_ms = RTOS::get_time_ms();
+  const uint32_t wait_ms = _policy.wait_ms(now_ms);
+  if (wait_ms == RefreshPolicy::NOTHING_PENDING) {
     _values_mutex.unlock();
     return UINT32_MAX;
   }
-  const uint64_t now = RTOS::get_time_ms();
-  if (now < _next_refresh_ms) {
+  if (wait_ms > 0) {
     _values_mutex.unlock();
-    return std::max(MIN_WAIT_MS, static_cast<uint32_t>(_next_refresh_ms - now));
+    return std::max(MIN_WAIT_MS, wait_ms);
   }
   // Copy before rendering so an update during a transfer belongs to the next frame.
   const DisplayValues values = _latest;
-  _dirty = false;
+  const Refresh refresh = _policy.take(now_ms);
   _values_mutex.unlock();
-  const bool ok = show_frame(values);
-  _next_refresh_ms = RTOS::get_time_ms() + REFRESH_INTERVAL_MS;
+  const bool ok = show_frame(values, refresh);
+  _values_mutex.lock();
+  _policy.finished(refresh, ok, RTOS::get_time_ms());
+  _values_mutex.unlock();
   if (!ok) {
     AG_LOGW(TAG, "Display refresh failed");
-    _values_mutex.lock();
-    _dirty = true;
-    _values_mutex.unlock();
-    return REFRESH_INTERVAL_MS;
+    return RefreshPolicy::INTERVAL_MS;
   }
   return UINT32_MAX;
 }
 
-bool DisplayService::show_frame(const DisplayValues &values) {
+bool DisplayService::show_frame(const DisplayValues &values, Refresh refresh) {
   std::memset(_frame, 0xff, sizeof(_frame));
   switch (values.screen) {
   case Screen::Diagnostic:
@@ -160,5 +158,16 @@ bool DisplayService::show_frame(const DisplayValues &values) {
     break;
   }
   // Only the 250 visible rows of the tile-aligned framebuffer go to the panel.
-  return _panel->refresh_full(_frame, PANEL_HEIGHT * TILE_COLUMNS);
+  constexpr size_t frame_bytes = PANEL_HEIGHT * TILE_COLUMNS;
+  switch (refresh) {
+  case Refresh::Partial:
+    return _panel->refresh_partial(
+        {0, 0, static_cast<uint16_t>(TILE_COLUMNS * 8), static_cast<uint16_t>(PANEL_HEIGHT)},
+        _frame, frame_bytes);
+  case Refresh::Fast:
+    return _panel->refresh_fast(_frame, frame_bytes);
+  case Refresh::Full:
+    break;
+  }
+  return _panel->refresh_full(_frame, frame_bytes);
 }

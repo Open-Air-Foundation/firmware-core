@@ -9,6 +9,7 @@ target_include_directories(oneopenair_test_u8g2 PUBLIC "${U8G2_DIR}/src")
 add_executable(oneopenair_orchestrator_tests
     ooa_board_identity.tests.cpp
     ooa_display_service.tests.cpp
+    ooa_refresh_policy.tests.cpp
     ooa_led_service.tests.cpp
     ooa_orchestrator.tests.cpp
     ooa_sensor_producer.tests.cpp
@@ -18,6 +19,7 @@ add_executable(oneopenair_orchestrator_tests
     ../main/ui/ooa_ui_manager.cpp
     ../main/display/screens/ooa_diagnostic_screen.cpp
     ../main/display/ooa_display_service.cpp
+    ../main/display/ooa_refresh_policy.cpp
     ../main/sensor/ooa_gas_sampler.cpp
     ../main/ooa_orchestrator.cpp
     ../main/sensor/ooa_sensor_producer.cpp
