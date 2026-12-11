@@ -85,10 +85,11 @@ A partial refresh sends the whole frame as its region.
 
 ## Touch Input
 
-The touch service reports each pad as pressed, then as a short or long
-press when released. [Touch service](touch.md) The UI manager turns these
-actions into UI inputs: **Left** and **Right** act when pressed, **Select**
-on its short press (select) or long press (hold). The UI model applies the
+The touch service reports each pad as pressed, then as a short press when
+released within 1 s, or as a long press once it has been held 1 s.
+[Touch service](touch.md) The UI manager turns these actions into UI
+inputs: **Left** and **Right** act when pressed, **Select** on its short
+press (select) or, while still held, its long press (hold). The UI model applies the
 input to the UI state and reports which refresh the screen needs, if any.
 Select and hold do not change the Home view.
 [UI manager](../main/ui/ooa_ui_manager.cpp) · [UI model](../main/ui/ooa_ui_model.h)

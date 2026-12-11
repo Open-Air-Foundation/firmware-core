@@ -19,6 +19,12 @@ public:
   static bool read_touch(TouchService &touch_service, RtosQueueHandle events) {
     return touch_service.read_touch(events);
   }
+  static bool publish_long_presses(TouchService &touch_service, RtosQueueHandle events) {
+    return touch_service.publish_long_presses(events);
+  }
+  static uint32_t ms_to_next_long_press(const TouchService &touch_service) {
+    return touch_service.ms_to_next_long_press();
+  }
 };
 
 namespace {
@@ -103,6 +109,43 @@ TEST_CASE_METHOD(TouchFixture, "A release after the long-press time is a long pr
   sensor.latched = sensor.settled = {};
   REQUIRE(sample());
   expect(TouchPad::Select, TouchAction::LongPress);
+}
+
+TEST_CASE_METHOD(TouchFixture, "A held pad reports its long press once, while still held",
+                 "[oneopenair][touch]") {
+  REQUIRE(touch_service.init(sensor, 25, pads));
+  rtos.now_ms = 1000;
+  CHECK(TouchServiceTestAccess::ms_to_next_long_press(touch_service) == UINT32_MAX);
+  sensor.latched = sensor.settled = {TouchChannel::CH3, 0};
+  REQUIRE(sample());
+  expect(TouchPad::Select, TouchAction::Pressed);
+  CHECK(TouchServiceTestAccess::ms_to_next_long_press(touch_service) ==
+        TouchService::LONG_PRESS_MS);
+
+  rtos.now_ms += TouchService::LONG_PRESS_MS - 1;
+  REQUIRE(TouchServiceTestAccess::publish_long_presses(touch_service, events));
+  Event event{};
+  CHECK_FALSE(RTOS::queue_receive(events, &event, 0));
+  CHECK(TouchServiceTestAccess::ms_to_next_long_press(touch_service) == 1);
+
+  rtos.now_ms += 1;
+  REQUIRE(TouchServiceTestAccess::publish_long_presses(touch_service, events));
+  expect(TouchPad::Select, TouchAction::LongPress);
+  CHECK(TouchServiceTestAccess::ms_to_next_long_press(touch_service) == UINT32_MAX);
+  rtos.now_ms += 5000;
+  REQUIRE(TouchServiceTestAccess::publish_long_presses(touch_service, events));
+  CHECK_FALSE(RTOS::queue_receive(events, &event, 0));
+
+  // The release after a reported long press sends nothing; the next touch is new.
+  sensor.latched = sensor.settled = {};
+  REQUIRE(sample());
+  CHECK_FALSE(RTOS::queue_receive(events, &event, 0));
+  sensor.latched = sensor.settled = {TouchChannel::CH3, 0};
+  REQUIRE(sample());
+  expect(TouchPad::Select, TouchAction::Pressed);
+  sensor.latched = sensor.settled = {};
+  REQUIRE(sample());
+  expect(TouchPad::Select, TouchAction::ShortPress);
 }
 
 TEST_CASE_METHOD(TouchFixture, "A quick tap survives a full queue and acknowledgement failure",

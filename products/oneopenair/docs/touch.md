@@ -3,9 +3,11 @@
 `TouchService` converts CAP1133 channel changes into `TouchChanged` events.
 On Gen 10, the board maps channels 1, 2, and 3 to **Left**, **Select**, and
 **Right**, respectively. Each event names the pad and its action:
-`Pressed` when touched, then `ShortPress` or `LongPress` when released,
-depending on whether `LONG_PRESS_MS` (1 s) passed between queuing the
-press and seeing the release. The
+`Pressed` when touched, then `ShortPress` when released within
+`LONG_PRESS_MS` (1 s). A pad still held after `LONG_PRESS_MS` reports
+`LongPress` at that moment, once, and its release reports nothing. A
+release first seen after `LONG_PRESS_MS`, for example after a missed wake,
+reports `LongPress`. The
 orchestrator logs each pad name with its action and passes the event to the
 UI manager.
 [Board mapping](../main/board/ooa_board.cpp) ·
@@ -23,8 +25,10 @@ After publishing the changes, the worker acknowledges the interrupt and
 reads again to catch a release that occurred during a short tap. It records
 each transition as reported only after the application queue accepts it.
 A failed read, a full queue, or an interrupt line that stays low leads to
-another attempt within the 100 ms retry wait. With an idle controller the
-worker waits indefinitely for the next interrupt.
+another attempt within the 100 ms retry wait. While a pad is held, the
+worker also wakes when its long-press time is reached. With an idle
+controller and no pad held the worker waits indefinitely for the next
+interrupt.
 [Touch service](../main/touch/ooa_touch_service.cpp) ·
 [Touch service tests](../tests/ooa_touch_service.tests.cpp)
 

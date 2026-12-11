@@ -11,7 +11,10 @@
 
 #include "ooa_touch_service.h"
 
+#include <algorithm>
+
 #include "ooa_events.h"
+
 namespace {
 constexpr uint32_t TASK_STACK_BYTES = 3072;
 constexpr uint32_t TASK_PRIORITY = 4;
@@ -85,10 +88,12 @@ void TouchService::task_entry(void *arg) {
 void TouchService::run() {
   // Sample once on startup in case INT was already low when the handler was installed.
   for (;;) {
-    const bool idle = read_touch(_events) && _gpio.get_level(_interrupt_pin) == 1;
+    const bool idle = read_touch(_events) && publish_long_presses(_events) &&
+                      _gpio.get_level(_interrupt_pin) == 1;
+    // A held pad wakes the worker when its long-press time is reached.
+    const uint32_t wait_ms = std::min(idle ? UINT32_MAX : RETRY_MS, ms_to_next_long_press());
     Signal signal;
-    if (RTOS::queue_receive(_signals, &signal, idle ? UINT32_MAX : RETRY_MS) &&
-        signal == Signal::Stop) {
+    if (RTOS::queue_receive(_signals, &signal, wait_ms) && signal == Signal::Stop) {
       break;
     }
   }
@@ -111,6 +116,12 @@ bool TouchService::publish_changes(RtosQueueHandle events, const TouchData &data
     if (changed & bit) {
       const bool touched = (data.touched & bit) != 0;
       const uint64_t now_ms = RTOS::get_time_ms();
+      if (!touched && (_long_reported & bit)) {
+        // The long press was reported while the pad was held.
+        _long_reported &= ~bit;
+        _reported &= ~bit;
+        continue;
+      }
       TouchAction action = TouchAction::Pressed;
       if (!touched) {
         action = now_ms - _pressed_ms[channel] >= LONG_PRESS_MS ? TouchAction::LongPress
@@ -128,4 +139,34 @@ bool TouchService::publish_changes(RtosQueueHandle events, const TouchData &data
     }
   }
   return true;
+}
+
+bool TouchService::publish_long_presses(RtosQueueHandle events) {
+  const uint64_t now_ms = RTOS::get_time_ms();
+  for (unsigned channel = 0; channel < _pads.size(); ++channel) {
+    const uint8_t bit = 1u << channel;
+    if ((_reported & bit) && !(_long_reported & bit) &&
+        now_ms - _pressed_ms[channel] >= LONG_PRESS_MS) {
+      const Event event{.type = EventType::TouchChanged,
+                        .touch = {.pad = _pads[channel], .action = TouchAction::LongPress}};
+      if (!RTOS::queue_send(events, &event)) {
+        return false;
+      }
+      _long_reported |= bit;
+    }
+  }
+  return true;
+}
+
+uint32_t TouchService::ms_to_next_long_press() const {
+  const uint64_t now_ms = RTOS::get_time_ms();
+  uint32_t wait_ms = UINT32_MAX;
+  for (unsigned channel = 0; channel < _pads.size(); ++channel) {
+    const uint8_t bit = 1u << channel;
+    if ((_reported & bit) && !(_long_reported & bit)) {
+      const uint64_t due_ms = _pressed_ms[channel] + LONG_PRESS_MS;
+      wait_ms = std::min(wait_ms, due_ms > now_ms ? static_cast<uint32_t>(due_ms - now_ms) : 0u);
+    }
+  }
+  return wait_ms;
 }
