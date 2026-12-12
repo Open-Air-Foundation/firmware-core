@@ -21,7 +21,7 @@ enum class EventType : uint8_t { SensorDataReady, TouchChanged };
 
 struct TouchEvent {
   TouchPad pad;
-  bool pressed;
+  TouchAction action;
 };
 
 struct Event {

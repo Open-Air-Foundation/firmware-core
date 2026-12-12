@@ -70,6 +70,6 @@ ctest --test-dir tests/build/products_oneopenair_tests --output-on-failure
 - [Persistent settings](docs/settings.md) — defaults, configuration ownership, NVS restore and reset
 - [Orchestrator](docs/orchestrator.md) — event dispatch, latest readings, and watchdog timing
 - [Sensor Producer](docs/sensor_producer.md) — sampling intervals, rolling averages, sample expiry, and gas startup
-- [Display and UI](docs/display.md) — diagnostic screen, e-paper refresh timing, and frontlight brightness
+- [Display and UI](docs/display.md) — Home views, touch input, e-paper refresh modes and timing, and frontlight brightness
 - [Touch](docs/touch.md) — pad mapping, press and release events, and pad LEDs
 - [RGB Bar](docs/led.md) — status indications and the green bar during bring-up

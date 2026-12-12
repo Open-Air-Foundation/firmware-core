@@ -42,6 +42,8 @@ public:
   DisplayService &display_service() { return _display_service; }
   TouchService &touch_service() { return _touch_service; }
   PeriodicTimer &watchdog_timer() { return _watchdog; }
+  // Serial number, firmware version, model and last reset reason.
+  DeviceInfo device_info() const;
 
 private:
   void init_sensors();

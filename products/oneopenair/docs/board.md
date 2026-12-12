@@ -36,6 +36,8 @@ and the fitted sensors. [Persistent settings](settings.md) · [Board implementat
 - **Display.** The board deselects the panel before enabling SPI2, then
   supplies the SSD1680 and optional PWM frontlight to the display service.
   The panel can operate if the frontlight fails to initialize. [Display and UI](display.md)
+- **Device details.** `Board::device_info()` returns the serial number,
+  firmware version, model and last reset reason for the System view.
 - **Sensors.** The S8/S88 uses the low-power UART. On I²C, the board
   initializes the SHT40 and SGP41 and tries the SPL07-003 at `0x76`, then
   `0x77`. Unavailable sensors leave empty slots that the producer skips.

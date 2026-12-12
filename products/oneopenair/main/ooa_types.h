@@ -35,6 +35,22 @@ constexpr const char *touch_pad_name(TouchPad pad) {
   return "Unknown";
 }
 
+// Pressed: the pad was touched. ShortPress and LongPress: the pad was
+// released after less than or at least TouchService::LONG_PRESS_MS.
+enum class TouchAction : uint8_t { Pressed, ShortPress, LongPress };
+
+constexpr const char *touch_action_name(TouchAction action) {
+  switch (action) {
+  case TouchAction::Pressed:
+    return "pressed";
+  case TouchAction::ShortPress:
+    return "short press";
+  case TouchAction::LongPress:
+    return "long press";
+  }
+  return "unknown";
+}
+
 enum class SensorType : uint8_t { CO2, PM, Gas, TempHum, Pressure };
 
 struct SensorData {
@@ -46,6 +62,14 @@ struct SensorData {
     TempHumData temp_hum;
     PressureData pressure;
   };
+};
+
+// Facts about the device that do not change while it runs.
+struct DeviceInfo {
+  char serial[16] = "";
+  char firmware[32] = "";
+  const char *model = "";      // a string literal
+  const char *last_reset = ""; // a string literal
 };
 
 #endif // OOA_TYPES_H
